@@ -69,7 +69,7 @@ steps:
     if: known == null
     where: "tx.outlet != '' && name == tx.outlet && moka_api_from != '' && moka_api_from <= tx.date"
     as: api_open
-  # the hour of the sale for the busy-hours heatmap (contract 0075): only for an outlet whose API gate is open, so a day
+  # the hour of the sale for the busy-hours heatmap (contract 0078): only for an outlet whose API gate is open, so a day
   # imported from a file (moka_hours) is never counted twice; a refund receipt is not a sale
   - create: outlet_hour
     if: known == null && api_open != null && !tx.refunded

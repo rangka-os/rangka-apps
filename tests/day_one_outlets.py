@@ -1,4 +1,4 @@
-"""Day-one scenarios of the outlet comparison table and the busy-hours heatmap (rangka-apps#115, rangka-os contract 0075).
+"""Day-one scenarios of the outlet comparison table and the busy-hours heatmap (rangka-apps#115, rangka-os contract 0078).
 
 Loaded by tests/day_one.py (bind() hands over its helpers). demo-ritel imports the Moka file a second time as receipts
 by hour (import moka_hours) and reads dashboard banding_outlet_ritel; demo-kasir and demo-fnb read their own variants.

@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
-# One receipt with the hour it was rung up, for the outlet comparison and the busy-hours heatmap (rangka-os contract 0075,
+# One receipt with the hour it was rung up, for the outlet comparison and the busy-hours heatmap (rangka-os contract 0078,
 # rangka-apps#115). Never typed by hand: written by the Moka item-details file import `moka_hours` (the file's Date and
 # Time columns, local time, one record per receipt with a line per item) and by flow moka_transaction_staged (the Moka
 # API, a UTC instant). A site with the cashier (module pos) reads pos_sale directly (it has its own hour and weekday), so
