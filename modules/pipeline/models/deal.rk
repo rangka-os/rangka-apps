@@ -89,6 +89,11 @@ fields:
   - name: notes
     type: text
     label: {id: Catatan}
+  - name: external_ref
+    type: data
+    label: {id: Referensi sistem lain}
+    help: {id: 'Id dari sistem asal, ditulis <konektor>:<id>, misalnya hubspot:1234. Kosong bila dibuat di sini. Satu referensi hanya untuk satu catatan.'}
+    unique: true
 rules:
   - name: lost_needs_reason
     on: save

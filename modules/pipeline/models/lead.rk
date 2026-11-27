@@ -87,6 +87,11 @@ fields:
     to: deal
     label: {id: Jadi peluang}
     read_only: true
+  - name: external_ref
+    type: data
+    label: {id: Referensi sistem lain}
+    help: {id: 'Id dari sistem asal, ditulis <konektor>:<id>, misalnya hubspot:1234. Kosong bila dibuat di sini. Satu referensi hanya untuk satu catatan.'}
+    unique: true
 rules:
   - name: reach
     on: save

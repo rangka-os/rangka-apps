@@ -1,11 +1,12 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/mapping.json
 name: hubspot_lead
 label: {id: Kontak HubSpot ke lead}
-description: {id: 'Lead dicari lewat nomor telepon: kontak tanpa telepon ditolak (mapping_key_empty). Pemilik (owner_id) dipetakan di flow karena id HubSpot bukan user Rangka.'}
+description: {id: 'Lead dicari lewat external_ref (hubspot:<id>). Owner dipetakan di flow karena id vendor bukan user Rangka.'}
 source: {connector: hubspot, trigger: contact_modified}
 target: lead
-key: phone
+key: external_ref
 fields:
+  external_ref: "'hubspot:' + string(source.hubspot_id)"
   lead_name: "(source.first_name != null ? source.first_name : '') + ((source.first_name != null && source.last_name != null) ? ' ' : '') + (source.last_name != null ? source.last_name : '')"
   company_name: source.company_name
   phone: source.phone

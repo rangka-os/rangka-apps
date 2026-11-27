@@ -204,6 +204,11 @@ fields:
     default: 'true'
     in_list: true
     in_filter: true
+  - name: external_ref
+    type: data
+    label: {id: Referensi sistem lain}
+    help: {id: 'Id dari sistem asal, ditulis <konektor>:<id>, misalnya hubspot:1234. Kosong bila dibuat di sini. Satu referensi hanya untuk satu catatan.'}
+    unique: true
 rules:
   - name: npwp_16
     on: save

@@ -73,6 +73,11 @@ fields:
   - {name: service_total, type: currency, label: {id: Total harga katalog}, read_only: true, compute: "lines.map(l, l.price).sum()", in_list: true, depends_on: "kind == 'service'"}
   - {name: deposit, type: currency, label: {id: Uang muka}, default: '0', depends_on: "kind == 'service'", help: {id: 'Dibuatkan draf faktur. Dipotong dari tagihan di kasir kalau fakturnya sudah diajukan'}}
   - {name: notes, type: text, label: {id: Catatan}}
+  - name: external_ref
+    type: data
+    label: {id: Referensi sistem lain}
+    help: {id: 'Id dari sistem asal, ditulis <konektor>:<id>, misalnya hubspot:1234. Kosong bila dibuat di sini. Satu referensi hanya untuk satu catatan.'}
+    unique: true
 rules:
   - name: time_format
     on: save
