@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/mapping.json
+name: salesforce_lead
+label: {id: Lead Salesforce ke lead}
+description: {id: 'Lead dicari lewat nomor telepon. Lead yang sudah dikonversi (converted) dianggap memenuhi syarat. OwnerId dipetakan di flow.'}
+source: {connector: salesforce, trigger: lead_modified}
+target: lead
+key: phone
+fields:
+  lead_name: "(source.first_name != null ? source.first_name : '') + ((source.first_name != null && source.last_name != null) ? ' ' : '') + (source.last_name != null ? source.last_name : '')"
+  company_name: source.company_name
+  phone: source.phone
+  email: source.email
+  city: source.city
+  source:
+    from: source.source
+    values: {Referral: referral, Partner: referral, Web: website, Website: website}
+  status:
+    from: "source.converted == true ? 'Qualified' : source.lead_status"
+    values: {Open: new, Working: contacted, Qualified: qualified, Unqualified: lost}
+    default: new

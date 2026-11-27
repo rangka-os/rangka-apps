@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/mapping.json
+name: zoho_lead
+label: {id: Lead Zoho ke lead}
+description: {id: 'Lead dicari lewat nomor telepon (Phone, kalau kosong Mobile). Owner (objek id dan nama) dipetakan di flow.'}
+source: {connector: zoho_crm, trigger: lead_modified}
+target: lead
+key: phone
+fields:
+  lead_name: "(source.first_name != null ? source.first_name : '') + ((source.first_name != null && source.last_name != null) ? ' ' : '') + (source.last_name != null ? source.last_name : '')"
+  company_name: source.company_name
+  phone: "source.phone != null && source.phone != '' ? source.phone : source.mobile"
+  email: source.email
+  city: source.city
+  source:
+    from: source.source
+    values: {Employee Referral: referral, External Referral: referral, Partner: referral, Web Download: website, Web Research: website, Online Store: website}
+  status:
+    from: source.lead_status
+    values: {Contacted: contacted, Qualified: qualified, Lost Lead: lost, Junk Lead: lost}
+    default: new
