@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/mapping.json
+name: talenta_employee
+label: {id: Karyawan Talenta ke tenaga kerja}
+description: {id: 'Hanya nama, telepon, nomor pegawai, jabatan dan status aktif (UU PDP: tanpa KTP, tanggal lahir atau alamat). Email dipakai flow untuk mencari akun user, bukan disalin.'}
+source: {connector: talenta, action: get_employee}
+target: worker
+key: employee_no
+fields:
+  worker_name: "(source.first_name != null ? source.first_name : '') + ((source.first_name != null && source.last_name != null) ? ' ' : '') + (source.last_name != null ? source.last_name : '')"
+  employee_no: source.employee_id
+  role_title: source.job_position
+  phone: source.mobile_phone
+  active: "source.resign_date == null || source.resign_date == ''"
