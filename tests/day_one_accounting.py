@@ -70,9 +70,15 @@ def expected_pl(api, d0, d1):
             e["other_income"] += s["rounding"]                                                  # rounding books on 4-9400
             e["cogs"] += s["cogs_total"]
             e["tax_expense"] += s["pph_final"]
+    sale_cash = defaultdict(int)
+    for s in docs(api, "pos_sale"):
+        sale_cash[s.get("shift") or ""] += s["cash_amount"]
     for sh in docs(api, "pos_shift_close"):             # a shift's counted drawer: selisih kas (6-1300)
         if inm(sh["close_date"]):
             e["operating_expenses"] -= sh["cash_difference"]
+            # a device receipt that arrived after head office closed its shift (late receipt, t_d7335f28): the
+            # counted drawer held its cash, so the close booked it as a surplus; the receipt takes it back
+            e["operating_expenses"] += sale_cash[sh["shift"]] - sh["cash_total"]
     for i in docs(api, "sales_invoice"):
         if inm(i["posting_date"]) and i["kind"] == "regular":
             e["revenue"] += i["subtotal"] - i["discount_amount"]

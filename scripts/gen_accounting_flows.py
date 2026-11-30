@@ -162,7 +162,19 @@ POSTINGS = {
                ("'21400'", "event.deposit_used", {"party": "event.member"}),
                ("'41300'", "0 - event.service_charge"),
                ("'21330'", "0 - event.pbjt"),
-               ("'49400'", "0 - event.rounding")]),
+               ("'49400'", "0 - event.rounding"),
+               # A late receipt (rangka-os contract 0058 §10): a paired device's sale that reaches the kernel after head
+               # office closed its shift. The close never read it (flow pos_sale_on_submit leaves a closed shift's
+               # totals as counted), so its cash sits in 1-1150 while the counted drawer already held it and the close
+               # booked it as a surplus in 6-1300. Lines 12 to 14 post the settlement the close would have made: the
+               # cash takes back that surplus, the QRIS goes to Bank, and 1-1150 is cleared. A void of the sale
+               # reverses them with the rest (gl_pos_sale_reverse). A shift head office reopened is open again, so a
+               # sale on it is not late.
+               # The find has no `if`: a skipped find leaves its name undeclared and every line reading it would fail.
+               ("'61300'", "device.event && late != null ? event.cash_amount : 0"),
+               ("'11200'", "device.event && late != null ? event.qris_amount : 0"),
+               ("'11150'", "device.event && late != null ? 0 - (event.cash_amount + event.qris_amount) : 0")],
+        extra=["  - find: pos_shift", "    where: name == event.shift && state != 'open'", "    as: late"]),
     "pos_shift_close": dict(
         label="Jurnal tutup sesi kasir", date="event.close_date", outlet="event.outlet",
         # Closing the shift settles what its receipts held in Kas outlet belum disetor: the cash counted (less the float,

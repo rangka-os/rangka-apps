@@ -25,6 +25,8 @@ import http.cookiejar
 import json
 import urllib.request
 
+from day_one_pos import gl
+
 H = {}
 DGO, HQ_OUT, RIU = "OUT-02", "OUT-01", "OUT-03"
 TOTALS = ("sales_count", "gross_total", "net_total", "cash_total", "qris_total", "cogs_total")
@@ -156,6 +158,7 @@ def scenario_device_sale_named(api):
     name = f"STRK-DGO-{dcode}-{ym}-00001"
     r = dev.send({"screen": "kasir", "model": "pos_sale", "op": "create", "submit": True, "name": name, "body": body}, actor, at=pressed)
     check("device sale accepted", r.get("status") == "accepted", r)
+    CTX["dev_sale"] = name
     s = api.get("pos_sale", name) or {}
     eq("the receipt keeps the device's number, paid", (s.get("name"), s.get("docstatus")), (name, 1))
     eq("its totals are the device's", (s.get("grand_total"), s.get("change_amount")), (body["grand_total"], body["change_amount"]))
@@ -233,6 +236,20 @@ def scenario_device_offline_after_close(api):
     check("rule_overridden shift_open for head office", len(over) >= 1, over)
     after = api.get("pos_shift", shift) or {}
     eq("the closed shift keeps its counted totals", (after.get("state"), after.get("net_total")), ("closed", before.get("net_total")))
+    # t_d7335f28: the late receipt posts the settlement the close would have made, so 1-1150 holds nothing of it and
+    # the surplus the close booked for its cash in 6-1300 is taken back
+    g = gl(api, "pos_sale", name)
+    check("late receipt journalled (demo-kasir has accounting)", "11150" in g, g)
+    if g:
+        sale = api.get("pos_sale", name) or {}
+        cash, qris = sale.get("cash_amount", 0), sale.get("qris_amount", 0)
+        eq("late receipt: 1-1150 cleared by its own journal", round(g.get("11150", 0), 2), 0)
+        eq("late receipt: cash takes back the close's surplus (6-1300)", round(g.get("61300", 0), 2), round(cash, 2))
+        eq("late receipt: QRIS to Bank (1-1200)", round(g.get("11200", 0), 2), round(qris, 2))
+        eq("late receipt: the voucher sums to 0", round(sum(g.values()), 2), 0)
+        # an on-time device receipt posts no settlement lines (its shift's close settles it)
+        on_time = gl(api, "pos_sale", CTX.get("dev_sale", ""))
+        check("on-time device receipt: no 6-1300 or 1-1200 lines", "61300" not in on_time and "11200" not in on_time, on_time)
 
 
 def scenario_device_second_shift(api):

@@ -4,6 +4,9 @@ name: gl_pos_sale_post
 label: {id: Jurnal transaksi kasir}
 on: pos_sale.submitted
 steps:
+  - find: pos_shift
+    where: name == event.shift && state != 'open'
+    as: late
   - find_all: period_close
     where: docstatus == 1
     sort: -closed_until
@@ -140,5 +143,41 @@ steps:
       voucher: event.name
       entry: "'post'"
       line: "'11'"
+      outlet: "event.outlet"
+      lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - create: gl_entry
+    if: "(device.event && late != null ? event.cash_amount : 0) != 0"
+    set:
+      posting_date: "event.date"
+      account: "'61300'"
+      amount: "device.event && late != null ? event.cash_amount : 0"
+      voucher_type: event.model
+      voucher: event.name
+      entry: "'post'"
+      line: "'12'"
+      outlet: "event.outlet"
+      lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - create: gl_entry
+    if: "(device.event && late != null ? event.qris_amount : 0) != 0"
+    set:
+      posting_date: "event.date"
+      account: "'11200'"
+      amount: "device.event && late != null ? event.qris_amount : 0"
+      voucher_type: event.model
+      voucher: event.name
+      entry: "'post'"
+      line: "'13'"
+      outlet: "event.outlet"
+      lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - create: gl_entry
+    if: "(device.event && late != null ? 0 - (event.cash_amount + event.qris_amount) : 0) != 0"
+    set:
+      posting_date: "event.date"
+      account: "'11150'"
+      amount: "device.event && late != null ? 0 - (event.cash_amount + event.qris_amount) : 0"
+      voucher_type: event.model
+      voucher: event.name
+      entry: "'post'"
+      line: "'14'"
       outlet: "event.outlet"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
