@@ -69,17 +69,21 @@ steps:
     if: known == null
     where: "tx.outlet != '' && name == tx.outlet && moka_api_from != '' && moka_api_from <= tx.date"
     as: api_open
-  # the hour of the sale for the busy-hours heatmap (contract 0078): only for an outlet whose API gate is open, so a day
-  # imported from a file (moka_hours) is never counted twice; a refund receipt is not a sale
+  # the hour of the sale for the busy-hours heatmap (contract 0078): only for an outlet whose API gate is open (a held
+  # transaction gets its hour when the gate opens, flow moka_api_opened; a day before the gate takes hours from the file,
+  # moka_hours). The amount is net sales before tax, the refunded share netted, as the file's Net Sales (audit of 22 Nov,
+  # F2/F3): per checkout total_price - discount, less the refund the sale lines below book. A receipt refunded at its
+  # first poll keeps its record (the file keeps it too, its refund row joined).
   - create: outlet_hour
-    if: known == null && api_open != null && !tx.refunded
+    if: known == null && api_open != null
     set:
       outlet: tx.outlet
       source: "'moka_api'"
+      transaction: tx.name
       receipt_no: tx.receipt_no
       date: tx.date
       sold_at: tx.sold_at
-      direct_amount: tx.total_collected
+      direct_amount: "event.checkouts.map(c, c.quantity > 0 && c.total_price >= 0 ? (c.total_price - min('discount_amount' in c ? c.discount_amount : 0, c.total_price)) - ('refunded_quantity' in c && c.refunded_quantity != null && c.refunded_quantity > 0 ? round((c.total_price - min('discount_amount' in c ? c.discount_amount : 0, c.total_price)) * min(c.refunded_quantity, c.quantity) / c.quantity) : 0) : 0).sum()"
   - for_each: event.checkouts
     if: known == null
     as: c
@@ -177,6 +181,16 @@ steps:
         if: "sold != null && 'refunded_quantity' in c && c.refunded_quantity != null && min(c.refunded_quantity, sold.qty) + returned.map(l, l.qty).sum() > 0 && round((sold.gross - sold.discount) * (min(c.refunded_quantity, sold.qty) + returned.map(l, l.qty).sum()) / sold.qty) > 0"
         channel: email
         template: {id: 'Moka {known.receipt_no} ({known.moka_outlet}): retur susulan {sold.description} dicatat di Baris penjualan Moka'}
+  # a refund Moka reports later lowers the receipt's amount on the heatmap and the comparison (audit of 22 Nov, F3):
+  # refunded_quantity is cumulative in every event, so the amount is computed again from the whole event
+  - find: outlet_hour
+    if: known != null
+    where: "transaction == known.name"
+    as: known_hour
+  - update: known_hour
+    if: known != null && known_hour != null
+    set:
+      direct_amount: "event.checkouts.map(c, c.quantity > 0 && c.total_price >= 0 ? (c.total_price - min('discount_amount' in c ? c.discount_amount : 0, c.total_price)) - ('refunded_quantity' in c && c.refunded_quantity != null && c.refunded_quantity > 0 ? round((c.total_price - min('discount_amount' in c ? c.discount_amount : 0, c.total_price)) * min(c.refunded_quantity, c.quantity) / c.quantity) : 0) : 0).sum()"
   - update: known
     if: "known != null && 'is_refunded' in event && event.is_refunded == true && !known.refunded"
     set:

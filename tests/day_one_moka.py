@@ -17,7 +17,7 @@ PORSI_UOM = "UOM-006"
 
 
 def bind(m):
-    for k in ("ok", "fail", "check", "eq", "CTX", "denied", "kernel_today"):
+    for k in ("ok", "fail", "check", "eq", "CTX", "denied", "kernel_today", "preview", "read_sample"):
         H[k] = getattr(m, k)
     globals().update(H)
     # head office reads the Moka staging records and maps unmapped lines (write while not posted); nobody else sees them
@@ -427,4 +427,59 @@ def scenario_moka_recap_resilience(api):
     check("an idle recap reads moka_sale_line once", st == 200 and len(scans) == 1, (st, scans, out.get("steps", [])[:5]))
 
 
-SCENARIOS = [scenario_moka_api, scenario_moka_late_refund, scenario_moka_recap_resilience]
+def scenario_moka_hours(api):
+    """Audit of 22 Nov on rangka-apps#115 (F2-F4): the API's outlet_hour counts net sales before tax with refunds netted,
+    as the file does; a later refund lowers it; a transaction held before the gate gets its hour when the gate opens; a
+    file hour on a day the API already counts is refused."""
+    hq = CTX.get("hq")
+    today = kernel_today()
+    d = [(today - datetime.timedelta(days=k)).isoformat() for k in range(0, 45)]
+
+    def hours_of(tid):
+        tx = api.find("moka_transaction", f"transaction_id == '{tid}'")
+        return api.find("outlet_hour", f"transaction == '{tx[0]['name']}'") if tx else []
+
+    braga = api.get("outlet", BRAGA)
+    check("Braga counts the API from 30 days back", (braga.get("moka_api_from") or "") != "" and braga["moka_api_from"] <= d[3], braga.get("moka_api_from"))
+    # F2: a discount and a partial refund at the first poll; total_collected carries tax and is not read
+    ev = event(93000001, d[3], [line("Tahu goreng original", "TH-ORI", 2, 15000, discount=2000, refunded=1), line("Tahu goreng pedas", "TH-PDS", 1, 18000)])
+    ev["total_collected"] = 99999
+    st, out = run(api, "moka_transaction_staged", ev)
+    h = hours_of(93000001)
+    eq("API hour: one record, net before tax less the refunded share (28000 - 14000 + 18000)", [(r["source"], r["amount"], r["hour"]) for r in h], [("moka_api", 32000, 11)])
+    # F3: a receipt refunded whole at its first poll keeps its record (as the file keeps it), amount 0
+    run(api, "moka_transaction_staged", event(93000002, d[3], [line("Tahu goreng original", "TH-ORI", 1, 15000, refunded=1)], refunded=True))
+    eq("refunded at first poll: kept, amount 0", [r["amount"] for r in hours_of(93000002)], [0])
+    # F3: a refund Moka reports after the first poll lowers the amount; the record stays one
+    sold = line("Tahu goreng original", "TH-ORI", 2, 15000)
+    run(api, "moka_transaction_staged", event(93000003, d[3], [sold]))
+    eq("before the late refund: 30000", [r["amount"] for r in hours_of(93000003)], [30000])
+    later = dict(sold, refunded_quantity=1)
+    st, out = run(api, "moka_transaction_staged", event(93000003, d[3], [later], refunded=True, refunded_at=f"{d[2]}T10:00:00+07:00"))
+    eq("after the late refund: one record, 15000", [r["amount"] for r in hours_of(93000003)], [15000])
+    # F4: a transaction polled while the gate was closed gets its hour when it opens, once
+    api_from = braga["moka_api_from"]
+    st, resp = api.patch("outlet", BRAGA, {"moka_api_from": ""})
+    check("Braga's gate closed for the test", st == 200, (st, resp))
+    run(api, "moka_transaction_staged", event(93000004, d[4], [line("Tahu goreng pedas", "TH-PDS", 2, 18000, discount=1000)]))
+    eq("held: no hour yet", hours_of(93000004), [])
+    st, resp = api.patch("outlet", BRAGA, {"moka_api_from": api_from})
+    check("Braga's gate opened again", st == 200, (st, resp))
+    run(api, "moka_api_opened", api.get("outlet", BRAGA))
+    eq("gate opened: the held transaction has one hour, its lines' net", [(r["source"], r["amount"]) for r in hours_of(93000004)], [("moka_api", 35000)])
+    eq("the transaction held in scenario_moka_api (day 25) has one hour", len(hours_of(91000000)), 1)
+    # F4: a file hour on a day the API counts is refused; a day before the gate is taken
+    if hq is not None:
+        sample = read_sample("moka-sample.csv")
+        on_api = sample.replace(b"02-11-2026", datetime.date.fromisoformat(d[3]).strftime("%d-%m-%Y").encode())
+        st, pv = preview(hq, "moka_hours", "jam-api.csv", on_api, BRAGA)
+        check("moka_hours on an API day: preview reports the rule", st == 200 and any("API Moka" in e["message"] for e in pv.get("errors", [])), (st, pv))
+        if st == 200:
+            st, c = hq.call("POST", f"/api/v1/imports/moka_hours/{pv['id']}/commit")
+            check("and cannot be committed: 422", st == 422, (st, c))
+        before = sample.replace(b"02-11-2026", datetime.date.fromisoformat(d[40]).strftime("%d-%m-%Y").encode())
+        st, pv = preview(hq, "moka_hours", "jam-dulu.csv", before, BRAGA)
+        check("moka_hours on a day before the gate: no errors", st == 200 and pv.get("errors") == [], (st, pv))
+
+
+SCENARIOS = [scenario_moka_api, scenario_moka_late_refund, scenario_moka_recap_resilience, scenario_moka_hours]

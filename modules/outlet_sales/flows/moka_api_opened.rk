@@ -7,6 +7,11 @@
 # moka-guard D2); flow moka_held_release catches held lines this run did not see (D1). Lines of the outlet from the
 # date on that are still unmapped (an unknown item polled while the outlet was on the export, which was not told then:
 # D3) are told to head office now, so the day is not recapped without them unnoticed (audit held-release A2).
+# A released transaction also gets its outlet_hour now (audit of 22 Nov on rangka-apps#115, F4): the busy-hours heatmap
+# and the outlet comparison count it like a transaction polled after the gate, its amount the sum of its lines (gross -
+# discount - refund, the same as flow moka_transaction_staged computes from the event). Not when the transaction already
+# has one, nor on a day the outlet already took hours from a file (head office moved the date earlier): that day stays
+# counted once, from the file.
 name: moka_api_opened
 label: {id: Baris Moka yang ditahan dilepas saat outlet mulai pakai API}
 on: outlet.updated
@@ -21,6 +26,32 @@ steps:
       - update: l
         set:
           status: "l.item != '' ? 'staged' : 'unmapped'"
+      - find: outlet_hour
+        where: "transaction == l.transaction"
+        as: had_hour
+      - find: moka_transaction
+        if: had_hour == null
+        where: "name == l.transaction"
+        as: t
+      # the transaction's own day (a held refund line is dated the day of the refund)
+      - find: outlet_hour
+        if: had_hour == null && t != null
+        where: "outlet == event.name && source == 'moka_file' && date == t.date"
+        as: file_hour
+      - find_all: moka_sale_line
+        if: had_hour == null && file_hour == null && t != null
+        where: "transaction == l.transaction"
+        as: t_lines
+      - create: outlet_hour
+        if: had_hour == null && file_hour == null && t != null && t.outlet == event.name && t.date >= event.moka_api_from
+        set:
+          outlet: t.outlet
+          source: "'moka_api'"
+          transaction: t.name
+          receipt_no: t.receipt_no
+          date: t.date
+          sold_at: t.sold_at
+          direct_amount: "t_lines.map(x, x.gross - x.discount - x.refund).sum()"
   - find_all: moka_sale_line
     where: "outlet == event.name && status == 'unmapped' && date >= event.moka_api_from"
     as: waiting
