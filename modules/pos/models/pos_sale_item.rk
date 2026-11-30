@@ -6,10 +6,14 @@
 name: pos_sale_item
 is_child: true
 fields:
+  # a stable key of the line (tables, rangka-apps#122): the kitchen remembers which lines it was sent, and a merge or a
+  # split moves lines between bills by it. The counter fills it; an empty key is a line the kitchen was never sent.
+  - {name: line_key, type: data, label: {id: Kunci baris}, hidden: true}
   - {name: item, type: link, to: item, label: {id: Barang atau menu}, required: true, peek: [rate, stock_uom]}
   # the item's category when the line was saved: the kitchen routes a paid line by it (module kitchen) without reading
   # the whole catalogue during the payment
   - {name: category, type: link, to: item_category, label: {id: Kategori}, hidden: true, compute: item.category}
+  - {name: variant_group, type: data, label: {id: Grup varian}, hidden: true, compute: item.variant_group}
   - {name: description, type: text, label: {id: Uraian}, default: item.item_name}
   - name: packing
     type: link
@@ -29,10 +33,14 @@ fields:
     label: {id: Qty satuan stok}
     compute: "packing == '' ? qty : qty * packing.factor"
     stock: true
+  # Options (rangka-os contract 0048 §1; first used by the table QR page, module self_order, rangka-apps#119): the
+  # sale's options rows that name this line's line_key add their price deltas to the unit price, so promotions, totals,
+  # PPN, PBJT and the journal see one price per line. The option rows are priced from item_option, never typed.
+  - {name: option_delta, type: currency, label: {id: Tambahan pilihan}, compute: "line_key == '' ? 0 : parent.options.map(o, o.line == line_key ? o.price_delta : 0).sum()"}
   - name: rate
     type: currency
     label: {id: Harga satuan}
-    compute: "packing == '' ? item.rate : (packing.rate > 0 ? packing.rate : round(item.rate * packing.factor))"
+    compute: "(packing == '' ? item.rate : (packing.rate > 0 ? packing.rate : round(item.rate * packing.factor))) + option_delta"
   - name: gross
     type: currency
     label: {id: Harga}
@@ -77,4 +85,7 @@ fields:
   - {name: note, type: data, label: {id: Catatan}, help: {id: 'Misalnya kurang manis, tanpa es'}}
   # who did the work (module commission, rangka-apps#110); empty = the receipt's default staff
   - {name: staff, type: link, to: user, label: {id: Dikerjakan oleh}, depends_on: app_installed('commission')}
+  # the cashier's "Sajikan nanti" (rangka-apps#131; not "Tahan", which parks the bill): the kitchen gets the line but keeps it waiting until the pass fires it
+  # (dessert later, mains after starters); the counter never interprets it, module kitchen does
+  - {name: kitchen_hold, type: check, label: {id: Sajikan nanti}, depends_on: app_installed('kitchen')}
   - {name: cogs, type: currency, label: {id: Harga pokok}, read_only: true, hidden_for: [cashier, outlet_staff]}

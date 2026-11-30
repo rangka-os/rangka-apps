@@ -2727,7 +2727,8 @@ def scenario_project_margin(api):
             check("once the expense is cancelled, its bill can be cancelled", st == 200, (st, resp))
     # a project invoice with DPP 0 (fully discounted) submits and cancels: its post and reverse rows have distinct keys
     st, z = fm.create("sales_invoice", {"customer": customer, "project": p, "discount_amount": 1_000_000, "items": [{"item": ndt, "qty": 1, "rate": 1_000_000}]})
-    zn = submit_doc(fm, "sales_invoice", z["name"], "finance submits a DPP 0 project invoice", force=True) if st == 201 else None
+    # the owner submits it: the big discount preset of demo-jasa (docs/presets/approvals) holds a 100% discount for the owner
+    zn = submit_doc(api, "sales_invoice", z["name"], "owner submits a DPP 0 project invoice", force=True) if st == 201 else None
     if zn:
         st, resp = fm.verb("sales_invoice", zn, "cancel")
         check("the DPP 0 project invoice can be cancelled (no entry_key clash)", st == 200, (st, resp))
@@ -3178,6 +3179,9 @@ MATRIX = {
     "payroll_profile": {"finance_manager": {"read", "create", "write", "export", "import", "print"}, "project_admin": _R},
     "payroll_run": {"finance_manager": {"read", "create", "write", "export", "print"}, "project_admin": _R},   # no delete: slips point at it
     "payroll_close": {"finance_manager": _ALL, "project_admin": _R},
+    # PPh 21 Coretax exports (rangka-apps#128): finance's; the annual summary is made by flows, staff read their own (MEMBER)
+    "pph21_period": {"finance_manager": _ALL - {"submit", "cancel", "amend"}},
+    "pph21_annual": {"finance_manager": {"read", "create", "write", "export", "print"}},
     # kasbon: finance gives it; staff draft their own request (rangka-apps#117, permission if: own rows), never submit
     "cash_advance": {"finance_manager": _ALL, "project_admin": _R, "employee": _OWN_REQ, "cashier": _OWN_REQ, "outlet_staff": _OWN_REQ,
                      "outlet_supervisor": _OWN_REQ},
@@ -3210,7 +3214,7 @@ APPEND_ONLY = {"project_ledger", "stock_adjustment_value"}
 
 
 # Member grants (rangka-os contract 0074): every member holds them next to their own role, read-only own records here.
-MEMBER = {"payslip": _RP, "attendance_summary": _R, "staff_attendance": _R, "cash_advance": _R, "cash_advance_balance": _R,
+MEMBER = {"payslip": _RP, "pph21_annual": _RP, "attendance_summary": _R, "staff_attendance": _R, "cash_advance": _R, "cash_advance_balance": _R,
           "expense_claim": _R, "claim_settlement": _R, "shift_assignment": _R, "shift_swap": _R}
 
 
@@ -5920,9 +5924,11 @@ import day_one_produksi  # noqa: E402
 import day_one_accounting  # noqa: E402
 import day_one_keuangan  # noqa: E402
 import day_one_payroll  # noqa: E402
+import day_one_ebupot21  # noqa: E402
 import day_one_returns  # noqa: E402
 import day_one_rental  # noqa: E402
 import day_one_courses  # noqa: E402
+import day_one_approval_presets  # noqa: E402
 import day_one_subscriptions  # noqa: E402
 import day_one_pos  # noqa: E402
 import day_one_moka  # noqa: E402
@@ -5932,6 +5938,7 @@ import day_one_pos_export  # noqa: E402
 import day_one_whatsapp  # noqa: E402
 import day_one_whatsapp_order  # noqa: E402
 import day_one_kitchen  # noqa: E402
+import day_one_self_order  # noqa: E402
 import day_one_attendance  # noqa: E402
 import day_one_staff  # noqa: E402
 import day_one_automation  # noqa: E402
@@ -5945,12 +5952,14 @@ import day_one_fixed_assets  # noqa: E402
 import day_one_portal  # noqa: E402
 import day_one_shifts  # noqa: E402
 import day_one_appointments  # noqa: E402
+import day_one_offline  # noqa: E402
 import day_one_lots  # noqa: E402
 day_one_grosir.bind(sys.modules[__name__])
 day_one_produksi.bind(sys.modules[__name__])
 day_one_accounting.bind(sys.modules[__name__])
 day_one_keuangan.bind(sys.modules[__name__])
 day_one_payroll.bind(sys.modules[__name__])
+day_one_ebupot21.bind(sys.modules[__name__])
 day_one_returns.bind(sys.modules[__name__])
 day_one_rental.bind(sys.modules[__name__])   # also registers demo-sewa (orgs, members, matrix rows)
 day_one_courses.bind(sys.modules[__name__])
@@ -5963,6 +5972,7 @@ day_one_pos_export.bind(sys.modules[__name__])
 day_one_whatsapp.bind(sys.modules[__name__])   # also registers demo-whatsapp (orgs, kernel env, setup)
 day_one_whatsapp_order.bind(sys.modules[__name__])
 day_one_kitchen.bind(sys.modules[__name__])
+day_one_self_order.bind(sys.modules[__name__])   # after day_one_pos and day_one_kitchen (their members)
 day_one_attendance.bind(sys.modules[__name__])
 day_one_staff.bind(sys.modules[__name__])
 day_one_automation.bind(sys.modules[__name__])
@@ -5976,23 +5986,25 @@ day_one_fixed_assets.bind(sys.modules[__name__])
 day_one_portal.bind(sys.modules[__name__])
 day_one_shifts.bind(sys.modules[__name__])   # after day_one_staff_attendance (its demo-fnb members)
 day_one_appointments.bind(sys.modules[__name__])   # also registers demo-salon (orgs, members, kernel env, setup)
+day_one_offline.bind(sys.modules[__name__])   # after day_one_pos (CTX kernel and org)
 day_one_lots.bind(sys.modules[__name__])
+day_one_approval_presets.bind(sys.modules[__name__])
 
 SCENARIOS = {
     "kopi-senja": [scenario_invoicing, scenario_dashboards_crm, scenario_permissions, scenario_crm_roles, scenario_payment_methods],
     "demo-jasa": [scenario_masters_jasa, scenario_quotation, scenario_line_discount_chain, scenario_cross_links, scenario_fx_jasa, scenario_print_descriptions, scenario_orders, scenario_workforce, scenario_projects, scenario_payments, scenario_procurement,
-                  scenario_prints_jasa, scenario_coretax, scenario_tax_jasa, scenario_roles_jasa, scenario_billing_milestones, scenario_project_costs, scenario_project_margin, scenario_manpower_recap, scenario_cost_visibility, scenario_milestone_money, scenario_permissions, scenario_dashboards_jasa, scenario_money_rail, scenario_payment_methods, scenario_credit_limit_warning, scenario_payment_instruction, scenario_xendit_callbacks, scenario_bank_booked],
-    "demo-fnb": [scenario_fnb_fixtures, scenario_stock, scenario_stock_access, scenario_po_approval_fnb, scenario_outlet_sales, scenario_dashboards_fnb, scenario_prints_fnb, scenario_print_descriptions, scenario_permissions, scenario_payment_methods, scenario_bank_account_delete] + day_one_returns.SCENARIOS_FNB,
+                  scenario_prints_jasa, scenario_coretax, scenario_tax_jasa, scenario_roles_jasa, scenario_billing_milestones, scenario_project_costs, scenario_project_margin, scenario_manpower_recap, scenario_cost_visibility, scenario_milestone_money, scenario_permissions, scenario_dashboards_jasa, scenario_money_rail, scenario_payment_methods, scenario_credit_limit_warning, scenario_payment_instruction, scenario_xendit_callbacks, scenario_bank_booked] + day_one_approval_presets.SCENARIOS_JASA,
+    "demo-fnb": [scenario_fnb_fixtures, scenario_stock, scenario_stock_access, scenario_po_approval_fnb, scenario_outlet_sales, scenario_dashboards_fnb, scenario_prints_fnb, scenario_print_descriptions, scenario_permissions, scenario_payment_methods, scenario_bank_account_delete] + day_one_returns.SCENARIOS_FNB + day_one_approval_presets.SCENARIOS_FNB,
     "demo-ritel": [scenario_ritel_fixtures, scenario_ritel_item_master, scenario_ritel_opening_stock, scenario_ritel_consignment_in, scenario_ritel_sales, scenario_ritel_loyverse,
                    scenario_ritel_purchase, scenario_ritel_transfer_count, scenario_ritel_settlement, scenario_ritel_takings, scenario_dashboards_ritel, scenario_ritel_access,
                    scenario_permissions, scenario_payment_methods] + day_one_returns.SCENARIOS_RITEL + [scenario_bank_takings],
     "demo-grosir": day_one_grosir.SCENARIOS + [scenario_payment_instruction, scenario_permissions, scenario_payment_methods],
     "demo-produksi": day_one_produksi.SCENARIOS + [scenario_permissions, scenario_payment_methods],
-    "demo-manpower": day_one_payroll.SCENARIOS + day_one_attendance.SCENARIOS + [scenario_permissions],
+    "demo-manpower": day_one_payroll.SCENARIOS + day_one_ebupot21.SCENARIOS + day_one_attendance.SCENARIOS + [scenario_permissions],
     "demo-sewa": day_one_rental.SCENARIOS + [scenario_permissions],
     "demo-kursus": day_one_courses.SCENARIOS + [scenario_permissions, day_one_accounting.scenario_accounting],
     "demo-langganan": day_one_subscriptions.SCENARIOS + day_one_loyalty.SCENARIOS_LANGGANAN + [scenario_permissions, day_one_accounting.scenario_accounting],
-    "demo-kasir": day_one_pos.SCENARIOS + day_one_kitchen.SCENARIOS + day_one_promotions.SCENARIOS + day_one_loyalty.SCENARIOS + day_one_commission.SCENARIOS + [scenario_permissions, day_one_accounting.scenario_accounting],
+    "demo-kasir": day_one_pos.SCENARIOS + day_one_kitchen.SCENARIOS + day_one_self_order.SCENARIOS + day_one_promotions.SCENARIOS + day_one_loyalty.SCENARIOS + day_one_offline.SCENARIOS + day_one_commission.SCENARIOS + [scenario_permissions, day_one_accounting.scenario_accounting],
     "demo-kepingan-keuangan": day_one_keuangan.SCENARIOS + [scenario_permissions, day_one_accounting.scenario_accounting],
 }
 SCENARIOS["demo-whatsapp"] = day_one_whatsapp.SCENARIOS + day_one_whatsapp_order.SCENARIOS   # orders need its shift and key

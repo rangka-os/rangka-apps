@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/app.json
 name: kasir
-version: 1.1.0
+version: 1.2.0
 title: {id: Kasir, en: Cashier}
 label: {id: Rangka Kasir, en: Rangka Cashier}
 summary:
@@ -35,6 +35,8 @@ home: {model: pos_sale}
 work:
   - {screen: kasir, roles: [cashier], home: true}
   - {screen: kasir, roles: [head_office]}
+  # tables (rangka-apps#122): a cafe or restaurant opens this one instead of kasir
+  - {screen: kasir_meja, roles: [cashier, head_office]}
 menu:
   - group: {id: Kasir}
     items: [pos_sale, pos_shift, pos_shift_close]
