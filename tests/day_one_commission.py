@@ -154,6 +154,20 @@ def scenario_commission_pos(api):
     check("a cashier reads the lines of their outlet (their flows need them) but not the statements of others",
           all(r["employee"] == dika_u for r in dika.list("commission_statement")), "")
 
+    # several staff on one receipt: a line's own staff wins over the sale's default, each line credits one person
+    st, s4 = sale(dika, shift, [{"item": KSA, "qty": 1, "staff": sari_u}, {"item": KHT, "qty": 1, "staff": dika_u}, {"item": AIR, "qty": 1}],
+                  staff=sari_u)
+    if not check("Dika sells three lines: coffee by Sari, black coffee by himself, water to the default (Sari) -> 200", st == 200, (st, s4)):
+        return
+    got = {l["item"]: (l["employee"], l["amount"]) for l in lines_of(api, s4["name"]) if not l.get("cancelled")}
+    eq("each line credits its own staff, the unassigned line the sale's default",
+       {k: v[0] for k, v in got.items()}, {KSA: sari_u, KHT: dika_u, AIR: sari_u})
+    eq("the black coffee pays the fixed Rp 5.000 to Dika", got.get(KHT, (None, None))[1], 5000)
+    # the whole receipt voided later the same day: every staff's line is cancelled, none survives for one person only
+    st, r = void(dika, s4["name"])
+    check("the void of the three-staff receipt goes through -> 200", st == 200, (st, r))
+    eq("all three lines of the voided receipt are cancelled", sorted(l["cancelled"] for l in lines_of(api, s4["name"])), [True, True, True])
+
 
 def scenario_commission_payslip(api):
     """demo-karyawan: a locked statement of Rina (monthly, finance) of the previous month fills her slip's piece_income on the
