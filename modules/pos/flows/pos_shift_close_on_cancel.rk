@@ -1,6 +1,7 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
 # Head office cancels a close (a miscount): the shift opens again, without its counted figures, and is closed with a
-# new Tutup sesi. Its selisih kas journal is reversed by gl_pos_shift_close_reverse.
+# new Tutup sesi. Its selisih kas journal is reversed by gl_pos_shift_close_reverse. Until it closes again the books show
+# the late receipts' take-back (6-1300) without the surplus it took back: the next close nets the two.
 name: pos_shift_close_on_cancel
 label: {id: 'Tutup sesi dibatalkan: sesi kasir dibuka lagi'}
 on: pos_shift_close.cancelled
@@ -22,5 +23,9 @@ steps:
     set:
       state: "'open'"
       closed_by: "''"
+      close_date: 'null'
+      closed_at: 'null'
       counted_cash: '0'
       cash_difference: '0'
+      # the late totals stay: their cash is still in the drawer the next close counts, and their settlement lines stay
+      # in the books (t_d7335f28)

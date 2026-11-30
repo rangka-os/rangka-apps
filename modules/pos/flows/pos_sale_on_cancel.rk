@@ -4,23 +4,39 @@
 # `on: cancel` rule, so both checks are here, under the shift's lock. Otherwise the money goes back out of the drawer
 # (or back to the buyer's QRIS) and the shift's totals shrink; the void is counted. Only the shift's own cashier (or
 # head office) voids its receipts.
+# A late receipt (pos_late_sale, t_d7335f28) was never in the shift's sales totals, so a void never takes it off them.
+# Head office may void one while its shift is still closed (the shift's figures are the count's and stay; its journal,
+# settlement lines included, is reversed by gl_pos_sale_reverse). A settled one comes off the shift's late totals and
+# its cash goes back into the shift's Selisih kas (while closed), or out of what the next count expects (reopened).
 name: pos_sale_on_cancel
 label: {id: 'Transaksi kasir dibatalkan: kurangi dari sesi kasir'}
 on: pos_sale.cancelled
 steps:
   - {find: pos_shift, where: name == event.shift && state == 'open', as: s}
+  - {find: pos_shift, where: name == event.shift, as: sh}
+  - {find: pos_late_sale, where: sale == event.name && !voided, as: lt}
   - if: event.date != today()
     create: pos_guard
     set: {reason: "'void_other_day'", document: event.name}
-  - if: s == null
+  - if: "s == null && !(lt != null && sh != null && ('head_office' in user.roles || 'owner' in user.roles))"
     create: pos_guard
     set: {reason: "'void_shift_closed'", document: event.name}
   # only the cashier of the shift (or head office, the owner) voids its receipts: the cash leaves that drawer's count
   - if: "s != null && s.cashier != user.email && !('head_office' in user.roles) && !('owner' in user.roles)"
     create: pos_guard
     set: {reason: "'void_not_own'", document: event.name}
+  - update: lt
+    if: lt != null
+    set: {voided: 'true'}
+  - update: sh
+    if: lt != null && sh != null && lt.kind == 'settled'
+    set:
+      late_count: sh.late_count - 1
+      late_cash_total: sh.late_cash_total - lt.cash_amount
+      late_qris_total: sh.late_qris_total - lt.qris_amount
+      cash_difference: "sh.state == 'closed' ? sh.cash_difference + lt.cash_amount : sh.cash_difference"
   - update: s
-    if: s != null
+    if: s != null && lt == null
     set:
       sales_count: s.sales_count - 1
       gross_total: s.gross_total - event.gross_total
