@@ -8,7 +8,10 @@ label: {id: Jurnal transaksi kasir dibatalkan}
 on: pos_sale.cancelled
 steps:
   - find_all: gl_entry
-    where: voucher_type == event.model && voucher == event.name && entry == 'post'
+    where: voucher_type == event.model && voucher == event.name && entry == 'reverse'
+    as: done
+  - find_all: gl_entry
+    where: voucher_type == event.model && voucher == event.name && entry == 'post' && !(name in done.map(d, d.reverses))
     sort: line
     as: posts
   - find_all: period_close

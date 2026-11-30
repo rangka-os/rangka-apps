@@ -14,7 +14,8 @@ on: pos_sale.cancelled
 steps:
   - {find: pos_shift, where: name == event.shift && state == 'open', as: s}
   - {find: pos_shift, where: name == event.shift, as: sh}
-  - {find: pos_late_sale, where: sale == event.name && !voided, as: lt}
+  # a counted one (its shift was reopened after it arrived) is in the shift's totals: an ordinary void
+  - {find: pos_late_sale, where: sale == event.name && !voided && kind != 'counted', as: lt}
   - if: event.date != today()
     create: pos_guard
     set: {reason: "'void_other_day'", document: event.name}

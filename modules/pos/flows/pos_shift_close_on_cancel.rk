@@ -1,7 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
 # Head office cancels a close (a miscount): the shift opens again, without its counted figures, and is closed with a
-# new Tutup sesi. Its selisih kas journal is reversed by gl_pos_shift_close_reverse. Until it closes again the books show
-# the late receipts' take-back (6-1300) without the surplus it took back: the next close nets the two.
+# new Tutup sesi. Its selisih kas journal is reversed by gl_pos_shift_close_reverse.
 name: pos_shift_close_on_cancel
 label: {id: 'Tutup sesi dibatalkan: sesi kasir dibuka lagi'}
 on: pos_shift_close.cancelled
@@ -18,6 +17,23 @@ steps:
     set:
       reason: "'shift_already_open'"
       document: open[0].name
+  # Late receipts (t_d7335f28) that arrived while the shift was closed join it now: the next close counts their cash
+  # (it is in the drawer, before or after the first count) and settles them with the rest on its own date. A settled
+  # one's settlement lines are reversed on their date by gl_pos_shift_close_reverse (which runs before this flow), next
+  # to the reversal of the close's surplus they took back. Their trackers become counted.
+  # (no `if` on these finds: a skipped find leaves its name undeclared for the steps below)
+  - find_all: pos_late_sale
+    where: shift == event.shift && !voided && kind != 'counted'
+    as: lates
+  - find_all: pos_sale
+    where: docstatus == 1 && name in lates.map(x, x.sale)
+    as: ls
+  # (before the update of s below, which clears s.closed_by)
+  - for_each: "s != null && s.closed_by == event.name ? lates : []"
+    as: x
+    do:
+      - update: x
+        set: {kind: "'counted'"}
   - update: s
     if: s != null && s.closed_by == event.name
     set:
@@ -27,5 +43,17 @@ steps:
       closed_at: 'null'
       counted_cash: '0'
       cash_difference: '0'
-      # the late totals stay: their cash is still in the drawer the next close counts, and their settlement lines stay
-      # in the books (t_d7335f28)
+      late_count: '0'
+      late_cash_total: '0'
+      late_qris_total: '0'
+      sales_count: "s.sales_count + ls.size()"
+      gross_total: "s.gross_total + ls.map(x, x.gross_total).sum()"
+      discount_total: "s.discount_total + ls.map(x, x.discount_total).sum()"
+      net_total: "s.net_total + ls.map(x, x.grand_total).sum()"
+      cash_total: "s.cash_total + ls.map(x, x.cash_amount).sum()"
+      qris_total: "s.qris_total + ls.map(x, x.qris_amount).sum()"
+      deposit_total: "s.deposit_total + ls.map(x, x.deposit_used).sum()"
+      service_total: "s.service_total + ls.map(x, x.service_charge).sum()"
+      pbjt_total: "s.pbjt_total + ls.map(x, x.pbjt).sum()"
+      rounding_total: "s.rounding_total + ls.map(x, x.rounding).sum()"
+      cogs_total: "s.cogs_total + ls.map(x, x.cogs_total).sum()"

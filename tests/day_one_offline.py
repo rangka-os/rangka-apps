@@ -467,6 +467,26 @@ def hq_close(api, shift, counted, label):
     return (api.get("pos_shift", shift) or {}).get("closed_by", "")
 
 
+def close_dewis_other_shifts(api, label):
+    """One open shift per cashier and outlet: a reopen is refused while Dewi has another one open at Toko Dago, so
+    head office closes those first, counted as expected."""
+    for x in api.list("pos_shift", filter=f"outlet == '{DGO}' && state == 'open' && cashier == '{DEWI[2]}'", limit=100):
+        hq_close(api, x["name"], x.get("expected_cash", 0), label)
+
+
+def reopen(api, close, label):
+    st, r = api.verb("pos_shift_close", close, "cancel")
+    check(f"{label}: head office reopens the shift (cancels {close}) -> 200", st == 200, (st, r))
+
+
+def per_month(api, vouchers, account="61300"):
+    out = {}
+    for model, name in vouchers:
+        for r in api.find("gl_entry", f"voucher_type == '{model}' && voucher == '{name}' && account == '{account}'"):
+            out[r["posting_date"][:7]] = round(out.get(r["posting_date"][:7], 0) + r["amount"], 2)
+    return {k: v for k, v in out.items() if v}
+
+
 def ledger(api, vouchers, accounts=("61300", "11150", "11200", "11100")):
     """Net per account over [(model, name)], posts and reversals."""
     out = {a: 0 for a in accounts}
@@ -569,6 +589,17 @@ def scenario_device_late_after_count(api):
     eq("case 3: the shift is left as counted", (sh.get("late_count"), round(sh.get("cash_difference", 0))), (0, 0))
     led = ledger(api, [("pos_shift_close", close), ("pos_sale", on["name"]), ("pos_sale", after["name"])])
     eq("case 3: no shortage in 6-1300; 1-1150 holds the late receipt", (led["61300"], led["11150"]), (0, round(after["total"])))
+    # head office acts on the exception: reopens the shift and counts the drawer again, the late cash in it
+    close_dewis_other_shifts(api, "case 3 setup")
+    reopen(api, close, "case 3")
+    sh = api.get("pos_shift", sc) or {}
+    eq("case 3: the reopened shift takes the late receipt into its totals",
+       (sh.get("sales_count"), round(sh.get("cash_total", 0))), (2, round(on["cash"] + after["cash"])))
+    eq("case 3: its tracker is counted", [x["kind"] for x in late_rows(api, sc).values()], ["counted"])
+    close2 = hq_close(api, sc, flt + on["cash"] + after["cash"], "case 3 recount")
+    eq("case 3: the recount has no difference", round((api.get("pos_shift", sc) or {}).get("cash_difference", 0)), 0)
+    led = ledger(api, [("pos_shift_close", close), ("pos_shift_close", close2), ("pos_sale", on["name"]), ("pos_sale", after["name"])])
+    eq("case 3: after the recount 6-1300 and 1-1150 net to 0", (led["61300"], led["11150"]), (0, 0))
 
 
 def scenario_device_late_void_closed(api):
@@ -705,6 +736,15 @@ def scenario_device_late_month_end(api):
             per[r["posting_date"][:7]] = round(per.get(r["posting_date"][:7], 0) + r["amount"], 2)
     eq("case 2b: 6-1300 nets to 0 in every month (no phantom loss or gain)", {k: v for k, v in per.items() if v}, {})
     CTX["late_edge"] = b
+    # head office reopens the month-end shift today and closes it again: the settlement made on the first close's day
+    # is reversed on that day with the close, and the recount settles the receipt on its own day
+    close_dewis_other_shifts(api, "case 2c setup")
+    reopen(api, close, "case 2c")
+    close3 = hq_close(api, sf, flt + on["cash"] + late["cash"], "case 2c recount")
+    vs = [("pos_shift_close", close), ("pos_shift_close", close3), ("pos_sale", on["name"]), ("pos_sale", late["name"])]
+    eq("case 2c: 6-1300 nets to 0 in every month after a reopen on a later day", per_month(api, vs), {})
+    eq("case 2c: 1-1150 nets to 0", ledger(api, vs)["11150"], 0)
+    eq("case 2c: the shift has no difference", round((api.get("pos_shift", sf) or {}).get("cash_difference", 0)), 0)
 
 
 def scenario_device_late_locked_period(api):
@@ -743,16 +783,15 @@ def scenario_device_late_locked_period(api):
 
 
 def scenario_device_late_reopen(api):
-    """G5 case 5: head office closes, two late receipts are settled, head office reopens the shift (a miscount), an
-    on-time receipt arrives, head office voids one late receipt, and the shift is closed again: no settlement twice,
-    the void never takes the late receipt off the shift's sales totals, and 6-1300 and 1-1150 net to 0."""
+    """G5 case 5: head office closes, two late receipts are settled, head office reopens the shift (a miscount): the
+    shift takes them into its totals and their settlement is reversed; an on-time receipt arrives, head office voids
+    one of them (an ordinary void now), and the shift is closed again: nothing settled twice, nothing reversed twice,
+    6-1300 and 1-1150 net to 0."""
     if not CTX.get("dev"):
         fail("device_late_reopen", "no paired device")
         return
     flt, f = CTX["dev_float"], squeeze(50)
-    # one open shift per cashier and outlet: Dewi's other open shifts are closed first, counted as expected
-    for x in api.list("pos_shift", filter=f"outlet == '{DGO}' && state == 'open' && cashier == '{DEWI[2]}'", limit=100):
-        hq_close(api, x["name"], x.get("expected_cash", 0), "case 5 setup")
+    close_dewis_other_shifts(api, "case 5 setup")
     now = utcnow()
     t = Till(api, "Kasir buka lagi")
     se = t.open(now - 50 * f * MIN)
@@ -762,11 +801,13 @@ def scenario_device_late_reopen(api):
     close1 = hq_close(api, se, flt + s1["cash"] + q1["cash"] + q2["cash"], "case 5")
     t.send(q1, "case 5: late 1")
     t.send(q2, "case 5: late 2")
-    st, r = api.verb("pos_shift_close", close1, "cancel")
-    check("case 5: head office reopens the shift -> 200", st == 200, (st, r))
+    reopen(api, close1, "case 5")
     sh = api.get("pos_shift", se) or {}
-    eq("case 5: reopened, late totals kept", (sh.get("state"), sh.get("late_count"), round(sh.get("late_cash_total", 0)), sh.get("closed_at") or ""),
-       ("open", 2, round(q1["cash"] + q2["cash"]), ""))
+    eq("case 5: reopened, the late receipts are now the shift's own",
+       (sh.get("state"), sh.get("late_count"), round(sh.get("late_cash_total", 0)), sh.get("closed_at") or "", sh.get("sales_count"), round(sh.get("cash_total", 0))),
+       ("open", 0, 0, "", 3, round(s1["cash"] + q1["cash"] + q2["cash"])))
+    eq("case 5: their trackers are counted", sorted(x["kind"] for x in late_rows(api, se).values()), ["counted", "counted"])
+    eq("case 5: their settlement is reversed on its own date", ledger(api, [("pos_sale", q2["name"])])["61300"], 0)
     n = t.sale(se, "qris", utcnow())
     t.send(n, "case 5: an on-time receipt on the reopened shift")
     check("case 5: not late: no settlement, no tracker", not settled_on(api, n["name"]) and n["name"] not in late_rows(api, se), late_rows(api, se))
@@ -774,17 +815,19 @@ def scenario_device_late_reopen(api):
     st, r = api.verb("pos_sale", q1["name"], "cancel")
     check("case 5: head office voids late 1 on the reopened shift -> 200", st == 200, (st, r))
     sh = api.get("pos_shift", se) or {}
-    eq("case 5: the void leaves the sales totals (they never held it)",
-       {k: sh.get(k) for k in ("sales_count", "cash_total", "qris_total", "void_count")},
-       {k: before.get(k) for k in ("sales_count", "cash_total", "qris_total", "void_count")})
-    eq("case 5: late 1 off the late totals", (sh.get("late_count"), round(sh.get("late_cash_total", 0))), (1, round(q2["cash"])))
+    eq("case 5: an ordinary void of the reopened shift",
+       (sh.get("sales_count"), round(sh.get("cash_total", 0)), sh.get("void_count")),
+       (before.get("sales_count") - 1, round(before.get("cash_total", 0) - q1["cash"]), before.get("void_count") + 1))
+    eq("case 5: late 1 nets to 0 (post, reopen reversal, void reversal)", ledger(api, [("pos_sale", q1["name"])]),
+       {"61300": 0, "11150": 0, "11200": 0, "11100": 0})
     close2 = hq_close(api, se, flt + s1["cash"] + q2["cash"], "case 5 again")
     sh = api.get("pos_shift", se) or {}
     eq("case 5: closed again without a difference", round(sh.get("cash_difference", 0)), 0)
     vs = [("pos_shift_close", close1), ("pos_shift_close", close2)] + [("pos_sale", x["name"]) for x in (s1, q1, q2, n)]
     led = ledger(api, vs)
     eq("case 5: 6-1300 and 1-1150 net to 0", (led["61300"], led["11150"]), (0, 0))
-    eq("case 5: late 2 settled once", len([r_ for r_ in rows_of(api, q2["name"]) if r_["line"] == "14"]), 1)
+    eq("case 5: late 2 settled once and reversed once", (len([r_ for r_ in rows_of(api, q2["name"]) if r_["line"] == "14"]),
+                                                       len([r_ for r_ in rows_of(api, q2["name"], "reverse") if r_["line"] == "14"])), (1, 1))
 
 
 SCENARIOS = [scenario_device_sale_named, scenario_device_price_drift, scenario_device_number_gap, scenario_device_offline_after_close,

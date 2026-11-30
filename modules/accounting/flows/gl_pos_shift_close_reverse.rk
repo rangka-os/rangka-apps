@@ -240,3 +240,30 @@ steps:
       party: posts[13].party
       against: posts[13].against
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - find: pos_shift
+    where: name == event.shift
+    as: reopened
+  - find_all: pos_late_sale
+    where: shift == event.shift && kind == 'settled' && !voided
+    as: lates
+  - find_all: gl_entry
+    where: voucher_type == 'pos_sale' && entry == 'post' && (line == '12' || line == '13' || line == '14') && voucher in lates.map(x, x.sale)
+    as: settled
+  - for_each: settled
+    as: p
+    do:
+      - create: gl_entry
+        set:
+          posting_date: p.posting_date
+          account: p.account
+          amount: 0 - p.amount
+          voucher_type: p.voucher_type
+          voucher: p.voucher
+          entry: "'reverse'"
+          line: p.line
+          reverses: p.name
+          outlet: p.outlet
+          project: p.project
+          party: p.party
+          against: p.against
+          lock_date: "locks.size() > 0 ? locks[0].closed_until : null"

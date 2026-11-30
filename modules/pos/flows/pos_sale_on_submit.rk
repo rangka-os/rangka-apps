@@ -76,7 +76,7 @@ steps:
   # test gl_pos_sale_post makes under the same lock for its settlement lines 12 to 14): the counted drawer held its
   # cash, so it joins the shift's late totals and comes off the Selisih kas the close wrote on the shift (the close's
   # surplus was this cash). Paid after the count: it stays in 1-1150 (exception sold_after_count) and the shift is
-  # left as counted.
+  # left as counted, until head office reopens the shift and counts again (flow pos_shift_close_on_cancel).
   - if: device.event && s == null && ds != null && ds.state == 'closed'
     create: pos_late_sale
     set:

@@ -9,8 +9,12 @@
 #   - after_count: paid after the count (or on a shift closed before closed_at existed). Its cash was not in the
 #     counted drawer: it stays in 1-1150 Kas outlet belum disetor and head office gets a rule_overridden exception
 #     (pos_sale rule sold_after_count) to settle it with the outlet's next deposit.
-# A void of the receipt marks the row voided (the totals it added come off the shift), so a void after head office
-# reopened the shift never takes it off the shift's own sales totals, which never held it.
+#   - counted: head office reopened the shift (cancelled its close) after the receipt arrived. The reopened shift took
+#     the receipt into its sales totals like any other (flow pos_shift_close_on_cancel; a settled one's settlement lines
+#     are reversed by gl_pos_shift_close_reverse), so the next close counts and settles it with the rest, and a void
+#     afterwards is an ordinary void of the shift.
+# A void of a settled or after_count receipt marks the row voided (a settled one comes off the shift's late totals);
+# it never takes the receipt off the shift's sales totals, which never held it.
 name: pos_late_sale
 label: {id: Struk terlambat, en: Late receipt}
 icon: wallet
@@ -33,6 +37,7 @@ fields:
     options:
       - {value: settled, label: {id: Dibayar sebelum laci dihitung}}
       - {value: after_count, label: {id: Dibayar setelah laci dihitung}}
+      - {value: counted, label: {id: Masuk sesi yang dibuka lagi}}
   - {name: sold_at, type: datetime, label: {id: Waktu transaksi}, read_only: true, in_list: true}
   - {name: closed_at, type: datetime, label: {id: Waktu tutup sesi}, read_only: true}
   - {name: close_date, type: date, label: {id: Tanggal tutup}, read_only: true}
