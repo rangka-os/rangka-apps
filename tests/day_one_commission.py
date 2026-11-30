@@ -73,8 +73,9 @@ def scenario_commission_pos(api):
     dika = CTX.get("dika")
     if not dika:
         return
-    # the earlier scenarios closed Dika's shift: open a new one (a float of 100.000) unless one is open
-    open_shifts = [s for s in api.find("pos_shift", f"state == 'open' && outlet == '{DGO}'")]
+    # the earlier scenarios closed Dika's shift: open a new one (a float of 100.000) unless he has one open; a cashier
+    # sells only on their own shift (rule own_shift), so another cashier's open shift at the outlet does not count
+    open_shifts = [s for s in api.find("pos_shift", f"state == 'open' && outlet == '{DGO}' && cashier == '{DIKA}'")]
     if open_shifts:
         shift = open_shifts[0]["name"]
     else:
