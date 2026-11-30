@@ -1,8 +1,9 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
 # A submitted cashier receipt makes one commission line per line that a rule covers (rangka-apps#110). The staff of a line
 # is the line's own "Dikerjakan oleh", else the receipt's default. The base is the line's net amount after every discount
-# (line, promo, bill, member, points), before the PPN that PKP prices hold: line.amount * (total - ppn) / subtotal, the
-# bill-level discounts spread in proportion to the lines. A gift line is at 0 so it earns nothing. A line a rule covers
+# (line, promo, bill, member, points), before the PPN that PKP prices hold, and without service charge, PBJT or rounding
+# (audit F1): line.amount * (net_before_charges - its share of the PPN) / subtotal, the bill-level discounts spread in
+# proportion to the lines. A gift line is at 0 so it earns nothing. A line a rule covers
 # without staff, or with staff and no rule, still leaves a line (status no_staff, no_rule) so the statement shows the gap.
 name: commission_on_pos_sale_submitted
 label: {id: Komisi dari transaksi kasir}
@@ -34,11 +35,11 @@ steps:
           outlet: event.outlet
           item: l.item
           qty: l.qty
-          base_amount: "round(l.amount * (event.grand_total - event.ppn_in_sales) / event.subtotal)"
+          base_amount: "round(l.amount * (event.net_before_charges - (event.grand_total > 0 ? round(event.ppn_in_sales * event.net_before_charges / event.grand_total) : 0)) / event.subtotal)"
           rule: hit[0].name
           basis: hit[0].basis
           rate_value: "hit[0].basis == 'percent' ? hit[0].rate : hit[0].amount_per_qty"
-          amount: "(l.staff != '' || event.staff != '') ? (hit[0].basis == 'percent' ? round(round(l.amount * (event.grand_total - event.ppn_in_sales) / event.subtotal) * hit[0].rate / 100) : round(l.qty * hit[0].amount_per_qty)) : 0"
+          amount: "(l.staff != '' || event.staff != '') ? (hit[0].basis == 'percent' ? round(round(l.amount * (event.net_before_charges - (event.grand_total > 0 ? round(event.ppn_in_sales * event.net_before_charges / event.grand_total) : 0)) / event.subtotal) * hit[0].rate / 100) : round(l.qty * hit[0].amount_per_qty)) : 0"
           status: "(l.staff != '' || event.staff != '') ? 'ok' : 'no_staff'"
       - create: commission_line
         if: "size(done) == 0 && size(hit) == 0 && (l.staff != '' || event.staff != '') && l.amount > 0"
@@ -50,6 +51,6 @@ steps:
           outlet: event.outlet
           item: l.item
           qty: l.qty
-          base_amount: "round(l.amount * (event.grand_total - event.ppn_in_sales) / event.subtotal)"
+          base_amount: "round(l.amount * (event.net_before_charges - (event.grand_total > 0 ? round(event.ppn_in_sales * event.net_before_charges / event.grand_total) : 0)) / event.subtotal)"
           amount: '0'
           status: "'no_rule'"

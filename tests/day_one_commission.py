@@ -170,6 +170,63 @@ def scenario_commission_pos(api):
     eq("all three lines of the voided receipt are cancelled", sorted(l["cancelled"] for l in lines_of(api, s4["name"])), [True, True, True])
 
 
+def scenario_commission_table_charges(api):
+    """demo-kasir, Braga (service 5%, PBJT 10%): the commission base is the net line, never the service charge, PBJT or
+    rounding; a merged or split table bill keeps each line's staff, and the merged draft makes no commission line
+    (audit of 30 Nov on rangka-apps#110, F1 and F2)."""
+    import day_one_pos as pos   # loaded by tests/day_one.py before this module
+    hq = CTX.get("hq")
+    if not hq:
+        return
+    brg, set_, odd, up = "OUT-05", "BRG-0031", "BRG-0032", "BRG-0033"
+    t1, t2, t3 = "MJA-BRG-001", "MJA-BRG-002", "MJA-BRG-003"
+    today = H["day_one"].kernel_today().isoformat()
+    sari_u, dika_u = user_name(api, SARI), user_name(api, DIKA)
+    for it in (set_, odd, up):
+        st, r = api.create("commission_rule", {"source": "pos", "valid_from": today, "valid_until": FAR, "active": True,
+                                                "rule_name": f"Uji {it} 10%", "applies_to": "item", "item": it, "basis": "percent", "rate": 10})
+        check(f"owner adds a 10 percent rule on {it} -> 201", st == 201, (st, r))
+    rows = api.find("pos_shift", f"state == 'open' && outlet == '{brg}'")
+    shift = rows[0]["name"] if rows else rec(hq.create("pos_shift", {"outlet": brg, "opening_cash": 0})[1]).get("name")
+
+    def lines(name):
+        return [(l["item"], l["employee"], l["base_amount"], l["amount"], l["status"]) for l in lines_of(api, name)]
+
+    # F1: dine-in 100.000 with service 5% and PBJT 10% (total 115.500): base 100.000, commission 10.000
+    st, r = pos.sale(hq, shift, [{"item": set_, "qty": 1, "staff": sari_u}], "", order_type="dine_in", payments=[{"method": "cash", "amount": 120_000}])
+    eq("dine-in with service and PBJT: the base is the net line 100.000, commission 10.000",
+       [(x[2], x[3]) for x in lines(r["name"])] if st == 200 else (st, r), [(100_000, 10_000)])
+    st, r = pos.sale(hq, shift, [{"item": set_, "qty": 1, "staff": sari_u}], "", order_type="takeaway", payments=[{"method": "cash", "amount": 120_000}])
+    eq("takeaway with PBJT only: base 100.000", [x[2] for x in lines(r["name"])] if st == 200 else (st, r), [100_000])
+
+    # F2 merge: each line keeps its staff; the paid bill credits both; the merged draft has no commission line
+    st, b1 = pos.sale(hq, shift, [{"item": set_, "qty": 1, "line_key": "m1", "staff": sari_u}], "", submit=False, table=t1, guests=1)
+    st2, b2 = pos.sale(hq, shift, [{"item": odd, "qty": 1, "line_key": "m2"}], "", submit=False, table=t2, guests=1, staff=dika_u)
+    if not check("two table bills -> 201", st == 201 and st2 == 201, (st, b1, st2, b2)):
+        return
+    st, r = hq.patch("pos_sale", b2["name"], {"merge_into": b1["name"]})
+    m = api.get("pos_sale", b1["name"]) or {}
+    eq("after the merge each line keeps its staff (the source bill's default lands on its own lines)",
+       sorted((l["item"], l.get("staff") or "") for l in m.get("items", [])), sorted([(set_, sari_u), (odd, dika_u)]))
+    st, p = hq.verb("pos_sale", b1["name"], "submit", {"payments": [{"method": "cash", "amount": 300_000}]})
+    eq("the paid merged bill credits each line's staff", sorted((x[0], x[1], x[4]) for x in lines(rec(p).get("name") or b1["name"])),
+       sorted([(set_, sari_u, "ok"), (odd, dika_u, "ok")]))
+    eq("no commission line on the merged draft", lines(b2["name"]), [])
+
+    # F2 split: both bills keep their lines' staff, and the new bill takes the sale's default
+    st, b3 = pos.sale(hq, shift, [{"item": set_, "qty": 1, "line_key": "p1", "staff": sari_u}, {"item": up, "qty": 1, "line_key": "p2"}], "",
+                      submit=False, table=t3, guests=2, staff=dika_u)
+    st, r = hq.patch("pos_sale", b3["name"], {"split_lines": ["p2"]})
+    kids = api.find("pos_sale", f"split_of == '{b3['name']}'")
+    old = api.get("pos_sale", b3["name"]) or {}
+    kid = (api.get("pos_sale", kids[0]["name"]) if kids else None) or {}
+    eq("after the split the old bill keeps Sari on her line", [(l["item"], l.get("staff") or "") for l in old.get("items", [])], [(set_, sari_u)])
+    eq("the split bill carries the sale's default staff", kid.get("staff"), dika_u)
+    if kid:
+        st, p = hq.verb("pos_sale", kid["name"], "submit", {"payments": [{"method": "cash", "amount": 200_000}]})
+        eq("the paid split bill credits the default staff", [(x[0], x[1]) for x in lines(rec(p).get("name") or kid["name"])], [(up, dika_u)])
+
+
 def scenario_commission_payslip(api):
     """demo-karyawan: a locked statement of Rina (monthly, finance) of the previous month fills her slip's piece_income on the
     internal run's attendance fill; the slip's gross takes it, the BPJS wage does not (and so JKK, JKM and the employer
@@ -235,6 +292,6 @@ def scenario_commission_payslip(api):
        [(l["base_amount"], l["amount"]) for l in api.find("commission_line", "source_name == 'INV-CONTOH-ACC'")], [(90_000, 9_000)])
 
 
-SCENARIOS = [scenario_commission_pos]
+SCENARIOS = [scenario_commission_pos, scenario_commission_table_charges]
 
 SCENARIOS_KARYAWAN = [scenario_commission_payslip]
