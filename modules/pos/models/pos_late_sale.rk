@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Struk terlambat (rangka-os contract 0058 §10, t_d7335f28): a receipt a paired device paid and sent after head office
+# closed its shift. One row per such receipt, written only by flows: pos_sale_on_submit when the receipt arrives,
+# pos_sale_on_cancel when it is voided (a submitted receipt cannot carry a flag of its own, so this is its tracker,
+# the pattern of contract 0022 §2).
+#   - settled: paid before the drawer was counted (sold_at <= the shift's closed_at). The counted drawer held its cash,
+#     so the shift's late totals hold it, the shift's Selisih kas leaves it out, and its journal posts the settlement
+#     the close would have made (gl_pos_sale_post lines 12 to 14, on the close's date).
+#   - after_count: paid after the count (or on a shift closed before closed_at existed). Its cash was not in the
+#     counted drawer: it stays in 1-1150 Kas outlet belum disetor and head office gets a rule_overridden exception
+#     (pos_sale rule sold_after_count) to settle it with the outlet's next deposit.
+#   - counted: head office reopened the shift (cancelled its close) after the receipt arrived. The reopened shift took
+#     the receipt into its sales totals like any other (flow pos_shift_close_on_cancel; a settled one's settlement lines
+#     are reversed by gl_pos_shift_close_reverse), so the next close counts and settles it with the rest, and a void
+#     afterwards is an ordinary void of the shift.
+# A void of a settled or after_count receipt marks the row voided (a settled one comes off the shift's late totals);
+# it never takes the receipt off the shift's sales totals, which never held it.
+name: pos_late_sale
+label: {id: Struk terlambat, en: Late receipt}
+icon: wallet
+naming: TLMB-{######}
+title_field: sale
+permissions:
+  # the flows run as the cashier whose device sent the receipt (create) or who voids it (write)
+  - {role: head_office, read: true, create: true, write: true, export: true}
+  - {role: cashier, read: true, create: true, write: true}
+fields:
+  - {name: sale, type: link, to: pos_sale, label: {id: Struk}, required: true, unique: true, read_only: true, in_list: true}
+  - {name: shift, type: link, to: pos_shift, label: {id: Sesi kasir}, required: true, read_only: true, in_list: true}
+  - {name: outlet, type: link, to: outlet, label: {id: Outlet}, read_only: true, in_list: true}
+  - name: kind
+    type: select
+    label: {id: Jenis}
+    read_only: true
+    in_list: true
+    chip: true
+    options:
+      - {value: settled, label: {id: Dibayar sebelum laci dihitung}}
+      - {value: after_count, label: {id: Dibayar setelah laci dihitung}}
+      - {value: counted, label: {id: Masuk sesi yang dibuka lagi}}
+  - {name: sold_at, type: datetime, label: {id: Waktu transaksi}, read_only: true, in_list: true}
+  - {name: closed_at, type: datetime, label: {id: Waktu tutup sesi}, read_only: true}
+  - {name: close_date, type: date, label: {id: Tanggal tutup}, read_only: true}
+  - {name: cash_amount, type: currency, label: {id: Tunai}, read_only: true, in_list: true, hidden_for: [cashier]}
+  - {name: qris_amount, type: currency, label: {id: QRIS}, read_only: true, in_list: true, hidden_for: [cashier]}
+  - {name: voided, type: check, label: {id: Dibatalkan}, read_only: true, in_list: true, chip: true}
+views:
+  list:
+    columns: [name, sale, shift, outlet, kind, sold_at, cash_amount, qris_amount, voided]
+    filters: [outlet, kind, voided]
+    sort: -name
+  form:
+    layout:
+      - section: {id: Struk terlambat}
+        columns:
+          - [sale, shift, outlet, kind, voided]
+          - [sold_at, closed_at, close_date, cash_amount, qris_amount]

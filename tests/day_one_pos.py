@@ -34,6 +34,8 @@ MATRIX = {
     "dining_area": {"head_office": {"read", "create", "write", "delete"}, "cashier": _R, "outlet_staff": _R},
     "dining_table": {"head_office": {"read", "create", "write", "delete"}, "cashier": _R, "outlet_staff": _R},
     "pos_guard": {"head_office": {"create"}, "cashier": {"create"}, "outlet_staff": {"create"}},   # never stored (a flow's refusal)
+    # a late device receipt's tracker (t_d7335f28): written by the flows of the cashier who sends or voids the receipt
+    "pos_late_sale": {"head_office": {"read", "create", "write", "export"}, "cashier": {"read", "create", "write"}},
 }
 # what the cashier reads besides its own models (role scope: its outlets only)
 CASHIER_READS = ("item", "item_category", "uom", "uom_conversion", "outlet", "stock_balance", "gl_entry", "period_close", "outlet_sales", "outlet_takings")
@@ -878,8 +880,14 @@ def scenario_pos_dashboard(api):
     for r in api.find("gl_entry", "voucher_type == 'pos_sale' && account == '11150'"):
         led[r["outlet"]] = led.get(r["outlet"], 0) + r["amount"]
     eq("daily recap per outlet: Kas outlet belum disetor from receipts (posts minus voids) = the receipts", {k: v for k, v in led.items() if v}, per)
-    eq("dashboard: Selisih kas = submitted closes = closed shifts", num(ws["cash_difference"]),
-       sum(c["cash_difference"] for c in api.list("pos_shift_close", filter="docstatus == 1", limit=500)))
+    # the closed shifts' Selisih kas is their close's count less the cash of the late device receipts it held
+    # (t_d7335f28), which is what 6-1300 books
+    closed = [sh for sh in shifts if sh["state"] == "closed"]
+    eq("dashboard: Selisih kas = closed shifts", num(ws["cash_difference"]), round(sum(sh["cash_difference"] for sh in closed)))
+    closes = {c["name"]: c for c in api.list("pos_shift_close", filter="docstatus == 1", limit=500)}
+    eq("closed shifts: Selisih kas = their close's less the late cash it counted",
+       {sh["name"]: sh["cash_difference"] for sh in closed},
+       {sh["name"]: (closes.get(sh.get("closed_by")) or {}).get("cash_difference", 0) - (sh.get("late_cash_total") or 0) for sh in closed})
     eq("dashboard: Sesi kasir terbuka", num(ws["open_shifts"]), sum(1 for sh in shifts if sh["state"] == "open"))
     # the Jalur A dashboard next door stays on outlet_sales: Cimahi's form only
     wp = dashboard(api, "penjualan_ringkas")

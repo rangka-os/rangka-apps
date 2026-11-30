@@ -73,6 +73,12 @@ def expected_pl(api, d0, d1):
     for sh in docs(api, "pos_shift_close"):             # a shift's counted drawer: selisih kas (6-1300)
         if inm(sh["close_date"]):
             e["operating_expenses"] -= sh["cash_difference"]
+    # a device receipt that arrived after head office closed its shift, paid before the count (late receipt,
+    # t_d7335f28): the counted drawer held its cash, so the close booked it as a surplus; the receipt takes it back on
+    # the close's date. One paid after the count, or voided, takes nothing back.
+    for lt in docs(api, "pos_late_sale", "kind == 'settled' && !voided"):
+        if inm(lt["close_date"]):
+            e["operating_expenses"] += lt["cash_amount"]
     for i in docs(api, "sales_invoice"):
         if inm(i["posting_date"]) and i["kind"] == "regular":
             e["revenue"] += i["subtotal"] - i["discount_amount"]
@@ -263,16 +269,24 @@ def scenario_accounting(api):
         per[(r["voucher_type"], r["voucher"], r["entry"])].append(r)
     unbalanced = [(k, sum(x["amount"] for x in v)) for k, v in per.items() if sum(x["amount"] for x in v) != 0 or len(v) < 2]
     check(f"accounting: each of the {len(per)} vouchers balances (debit = kredit)", not unbalanced, unbalanced[:5])
-    # a cancelled document: one reverse line per post line, on the same date, the voucher nets to 0
+    # every reverse line undoes the post line it names (same account and date, opposite amount); a cancelled document
+    # has every post line reversed. A document still submitted may have some lines reversed: a reopened shift reverses
+    # the settlement lines 12 to 14 of its late receipts (t_d7335f28), which a later void then leaves out.
+    by_name = {r["name"]: r for r in gl}
     bad = []
     for (t, v, e), lines in per.items():
         if e != "reverse":
             continue
         post = per.get((t, v, "post"), [])
-        if sorted((x["account"], x["amount"], x["posting_date"]) for x in post) != sorted((x["account"], -x["amount"], x["posting_date"]) for x in lines):
+        undone = {x["reverses"] for x in lines}
+        wrong = [x for x in lines if (by_name.get(x["reverses"]) or {}).get("entry") != "post"
+                 or (by_name[x["reverses"]]["account"], by_name[x["reverses"]]["amount"], by_name[x["reverses"]]["posting_date"], by_name[x["reverses"]]["voucher"])
+                 != (x["account"], -x["amount"], x["posting_date"], v)]
+        partial = (api.get(t, v) or {}).get("docstatus") == 2 and {x["name"] for x in post} != undone
+        if wrong or partial or len(undone) != len(lines):
             bad.append((t, v))
     rev = [k for k in per if k[2] == "reverse"]
-    check(f"accounting: {len(rev)} cancelled documents reversed line by line on their own date", not bad, bad[:5])
+    check(f"accounting: {len(rev)} reversed documents undo their lines one by one on their own date (all of them when cancelled)", not bad, bad[:5])
     still = [(t, v) for (t, v, e) in per if e == "post" and (t, v, "reverse") not in per
              and (api.get(t, v) or {}).get("docstatus") == 2]
     check("accounting: no cancelled document keeps its journal", not still, still[:5])

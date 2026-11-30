@@ -434,6 +434,16 @@ rules:
     on: save
     check: shift.state == 'open'
     message: {id: 'Sesi kasir ini sudah ditutup; buka sesi baru'}
+  # A paired device's receipt on a closed shift is accepted (contract 0058 §10: shift_open becomes a rule_overridden
+  # exception). One paid after head office counted the drawer (sold_at after the shift's closed_at) was not in that
+  # count: its money stays in 1-1150 Kas outlet belum disetor, and this rule gives head office a second exception
+  # (rule_overridden, rule sold_after_count) saying so (t_d7335f28); a shift closed before closed_at existed cannot
+  # tell, and is treated the same. Head office settles it by reopening the shift and counting again (the reopened
+  # shift takes the receipt, flow pos_shift_close_on_cancel). For a write in the browser shift_open refuses first.
+  - name: sold_after_count
+    on: save
+    check: "shift.state == 'open' || (shift.closed_at != null && sold_at <= shift.closed_at)"
+    message: {id: 'Struk masuk setelah laci dihitung, belum ikut tutup sesi. Batalkan Tutup sesi lalu hitung ulang laci'}
   # a table's open bill also takes the rounds guests send from the table QR (module self_order, rangka-apps#119): the
   # kernel's portal route writes them as the link's actor portal:<link id>, on the bill's own shift, a table bill only
   - name: own_shift

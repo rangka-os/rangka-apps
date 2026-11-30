@@ -54,6 +54,12 @@ LOCK = [
 ]
 LOCK_DATE = "locks.size() > 0 ? locks[0].closed_until : null"
 
+
+def q(s):
+    """A YAML double-quoted scalar."""
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
 # Sum of the stock moves the document wrote (+ in, - out): the value the kernel took at the moving average.
 MOVES = [
     "  - find_all: stock_move",
@@ -89,8 +95,13 @@ BILL_LEFT = "(" + BILL_COST + ") + prior.map(r, r.amount).sum() - event.amount"
 MOVED = "event.vendor_bill != '' && bl != null ? event.amount : 0"
 SALES_RETURN = "event.direction == 'receive' && event.method == 'sales_return' && event.sales_return != '' && ret != null && ret.return_total > 0"
 CASH_TAKEN = "event.lines.filter(l, l.method == 'cash').map(l, l.received).sum()"
+# A device receipt on a shift head office already closed, paid before the drawer was counted (gl_pos_sale_post lines
+# 12 to 14): settled on the close's date.
+LATE = "(device.event && late != null && late.closed_at != null && event.sold_at <= late.closed_at)"
+LATE_DATE = "late.close_date != null ? late.close_date : event.date"
 
-# model: label, date, outlet, project, party, extra steps (before the lock), if, lines [(account, amount)]
+# model: label, date, outlet, project, party, extra steps (before the lock), after_lock steps, if,
+# lines [(account, amount, {per-line overrides: outlet, project, party, against, bill_left, date})]
 POSTINGS = {
     "sales_invoice": dict(
         label="Jurnal faktur penjualan", date="event.posting_date", outlet="event.outlet", project="event.project",
@@ -162,7 +173,27 @@ POSTINGS = {
                ("'21400'", "event.deposit_used", {"party": "event.member"}),
                ("'41300'", "0 - event.service_charge"),
                ("'21330'", "0 - event.pbjt"),
-               ("'49400'", "0 - event.rounding")]),
+               ("'49400'", "0 - event.rounding"),
+               # A late receipt (rangka-os contract 0058 §10, t_d7335f28): a paired device's sale that reaches the kernel
+               # after head office closed its shift. The close never read it (flow pos_sale_on_submit leaves a closed
+               # shift's sales totals as counted), so its cash and QRIS sit in 1-1150. When the sale was paid before the
+               # count (sold_at <= the shift's closed_at, written by pos_shift_close_on_submit), the counted drawer held
+               # its cash and the close booked it as a surplus in 6-1300: lines 12 to 14 post the settlement the close
+               # would have made (the cash takes that surplus back, the QRIS goes to Bank, 1-1150 is cleared), dated on
+               # the close's own date so the surplus and its take-back fall in the same day and month. A sale paid after
+               # the count was not in the counted drawer: it posts no settlement, its money stays in 1-1150 and head
+               # office gets an exception (pos_sale rule sold_after_count). A shift closed before closed_at existed
+               # (closed_at null) settles nothing, as before. A void reverses these lines with the rest
+               # (gl_pos_sale_reverse), on the same date. A shift head office reopened is open again, so a sale on it is
+               # not late. The find runs after the period lock (lock order period_close, then pos_shift, as the close
+               # and flow pos_sale_on_submit take them) and has no `if`: a skipped find leaves its name undeclared.
+               ("'61300'", LATE + " ? event.cash_amount : 0", {"date": LATE_DATE}),
+               ("'11200'", LATE + " ? event.qris_amount : 0", {"date": LATE_DATE}),
+               ("'11150'", LATE + " ? 0 - (event.cash_amount + event.qris_amount) : 0", {"date": LATE_DATE})],
+        after_lock=["  - find: pos_shift", "    where: name == event.shift && state != 'open'", "    as: late"],
+        # a reopen of the shift reverses lines 12 to 14 of its settled late receipts (gl_pos_shift_close_reverse), so
+        # a void afterwards reverses only the lines still standing
+        partial_reverse=True),
     "pos_shift_close": dict(
         label="Jurnal tutup sesi kasir", date="event.close_date", outlet="event.outlet",
         # Closing the shift settles what its receipts held in Kas outlet belum disetor: the cash counted (less the float,
@@ -173,7 +204,42 @@ POSTINGS = {
         lines=[("'11100'", "event.counted_cash - event.opening_cash"),
                ("'11200'", "event.qris_total + event.topup_qris_total"),
                ("'11150'", "0 - (event.cash_total + event.qris_total + event.topup_cash_total + event.topup_qris_total)"),
-               ("'61300'", "0 - event.cash_difference")]),
+               ("'61300'", "0 - event.cash_difference")],
+        # Head office cancels the close to reopen the shift (t_d7335f28): the late receipts the close's count held were
+        # settled by their own journal on the close's date (gl_pos_sale_post lines 12 to 14). The reopened shift takes
+        # them into its sales totals (flow pos_shift_close_on_cancel), so the next close settles them with the rest on
+        # its own date; their settlement lines are reversed here, on the date they were posted, next to the reversal of
+        # the close's surplus they took back. Without this a re-close on a later day would leave the take-back on the
+        # first close's day and the surplus on the second's.
+        # The shift is read first so the locks run period_close, pos_shift, pos_late_sale, as a void takes them.
+        reverse_extra=[
+            "  - find: pos_shift",
+            "    where: name == event.shift",
+            "    as: reopened",
+            "  - find_all: pos_late_sale",
+            "    where: shift == event.shift && kind == 'settled' && !voided",
+            "    as: lates",
+            "  - find_all: gl_entry",
+            "    where: voucher_type == 'pos_sale' && entry == 'post' && (line == '12' || line == '13' || line == '14') && voucher in lates.map(x, x.sale)",
+            "    as: settled",
+            "  - for_each: settled",
+            "    as: p",
+            "    do:",
+            "      - create: gl_entry",
+            "        set:",
+            "          posting_date: p.posting_date",
+            "          account: p.account",
+            "          amount: 0 - p.amount",
+            "          voucher_type: p.voucher_type",
+            "          voucher: p.voucher",
+            "          entry: \"'reverse'\"",
+            "          line: p.line",
+            "          reverses: p.name",
+            "          outlet: p.outlet",
+            "          project: p.project",
+            "          party: p.party",
+            "          against: p.against",
+            "          lock_date: " + q(LOCK_DATE)]),
     "outlet_takings": dict(
         label="Jurnal setoran outlet", date="event.date", outlet="event.outlet",
         # Cash and non-cash received, the payment fees, against the takings held; the difference is selisih kas.
@@ -333,11 +399,6 @@ POSTINGS = {
 REVERSE_SLOTS = max(len(p.get("lines", [])) for p in POSTINGS.values())
 
 
-def q(s):
-    """A YAML double-quoted scalar."""
-    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
 def post_flow(model, p):
     out = ["# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json",
            "# Generated by scripts/gen_accounting_flows.py; edit POSTINGS there, not this file.",
@@ -351,6 +412,7 @@ def post_flow(model, p):
     out.append("steps:")
     out += p.get("extra", [])
     out += LOCK
+    out += p.get("after_lock", [])
     if p.get("rows"):
         return "\n".join(out + row_steps(p)) + "\n"
     for i, ln in enumerate(p["lines"], 1):
@@ -359,7 +421,7 @@ def post_flow(model, p):
         out += ["  - create: gl_entry",
                 f"    if: {q('(' + amt + ') != 0')}",
                 "    set:",
-                f"      posting_date: {q(p['date'])}",
+                f"      posting_date: {q(own.get('date', p['date']))}",
                 f"      account: {q(acct)}",
                 f"      amount: {q(amt)}",
                 "      voucher_type: event.model",
@@ -411,11 +473,21 @@ def reverse_flow(model, p):
            f"name: gl_{model}_reverse",
            f"label: {{id: {p['label']} dibatalkan}}",
            f"on: {model}.cancelled",
-           "steps:",
-           "  - find_all: gl_entry",
-           "    where: voucher_type == event.model && voucher == event.name && entry == 'post'",
-           "    sort: line",
-           "    as: posts"]
+           "steps:"]
+    if p.get("partial_reverse"):
+        # lines already reversed on their own (see the model's POSTINGS entry) are left out
+        out += ["  - find_all: gl_entry",
+                "    where: voucher_type == event.model && voucher == event.name && entry == 'reverse'",
+                "    as: done",
+                "  - find_all: gl_entry",
+                "    where: voucher_type == event.model && voucher == event.name && entry == 'post' && !(name in done.map(d, d.reverses))",
+                "    sort: line",
+                "    as: posts"]
+    else:
+        out += ["  - find_all: gl_entry",
+                "    where: voucher_type == event.model && voucher == event.name && entry == 'post'",
+                "    sort: line",
+                "    as: posts"]
     out += LOCK
     if p.get("rows"):
         # one reverse line per post line, however many rows the document had
@@ -449,6 +521,7 @@ def reverse_flow(model, p):
                 f"      party: {r}.party",
                 f"      against: {r}.against",
                 f"      lock_date: {q(LOCK_DATE)}"]
+    out += p.get("reverse_extra", [])
     return "\n".join(out) + "\n"
 
 
