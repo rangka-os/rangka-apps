@@ -40,11 +40,14 @@ EMP0 = "workers.filter(w, w.name == p.worker)[0].employee"
 MINE0 = f"sums.filter(s, s.employee == {EMP0})"
 SUMD, SUML, SUMO = (f"{MINE0}.map(s, s.days_present).sum()", f"{MINE0}.map(s, s.late_min_total).sum()",
                     f"{MINE0}.map(s, s.overtime_hours).sum()")
+# leave days of the summaries (module leave, audit 114 F2): part of the snapshot, so a leave change after the fill refreshes
+SUMU, SUMLV = f"{MINE0}.map(s, s.unpaid_leave_days).sum()", f"{MINE0}.map(s, s.leave_days).sum()"
 # a draft the fill made whose snapshot (att_*) no longer equals the worker's current summaries, or whose link is not one
 # of them; only while the worker still has attendance that pays (a daily worker left with 0 days keeps the draft, which
 # payslip_attendance_guard then refuses at submit)
 REFRESH = (f"workers.exists(w, w.name == p.worker && ({HAS}))"
            f" && own.exists(d, d.worker == p.worker && (d.att_days != {SUMD} || d.att_late != {SUML} || d.att_ot != {SUMO}"
+           f" || d.att_unpaid != {SUMU} || d.att_leave != {SUMLV}"
            " || !sums.exists(s, s.name == d.attendance_summary)))")
 SKIPPED = (f"workers.exists(w, w.name == p.worker && ({HAS}))"
            " && taken.exists(t, t.worker == p.worker && t.payroll_run != run.name)")
@@ -60,16 +63,20 @@ other_deduction: "size(bal) > 0 ? (bal[0].installment < bal[0].remaining ? bal[0
 reimbursement: "claims.map(c, c.amount).sum()"'''
 # Leave (module leave, rangka-apps#114): the unpaid days of approved unpaid leave in the summaries become the slip's unpaid
 # days (a monthly salary is cut by them, a daily worker's are informational); a daily worker is also paid for the days of
-# paid leave (days = present + paid leave days), a monthly one is paid in full whatever the leave.
+# paid leave (the slip's leave_days, paid at the day rate but not counted for the per-attendance allowance, audit 114 F5),
+# a monthly one is paid in full whatever the leave. The summary never counts a day with a log as leave (F1).
 LEAVE_PAID = f"(p.pay_basis == 'daily' ? {MINE}.map(s, s.leave_days).sum() : 0)"
 ATTENDANCE = f'''attendance_summary: "size({MINE}) > 0 ? {MINE}[size({MINE}) - 1].name : ''"
-days: "{MINE}.map(s, s.days_present).sum() + {LEAVE_PAID}"
+days: "{MINE}.map(s, s.days_present).sum()"
+leave_days: "{LEAVE_PAID}"
 unpaid_days: "{MINE}.map(s, s.unpaid_leave_days).sum()"
 late_min_total: "{MINE}.map(s, s.late_min_total).sum()"
 overtime_hours: "{MINE}.map(s, s.overtime_hours).sum()"
 att_days: "{MINE}.map(s, s.days_present).sum()"
 att_late: "{MINE}.map(s, s.late_min_total).sum()"
-att_ot: "{MINE}.map(s, s.overtime_hours).sum()"'''
+att_ot: "{MINE}.map(s, s.overtime_hours).sum()"
+att_unpaid: "{MINE}.map(s, s.unpaid_leave_days).sum()"
+att_leave: "{MINE}.map(s, s.leave_days).sum()"'''
 
 
 def indent(text, n):

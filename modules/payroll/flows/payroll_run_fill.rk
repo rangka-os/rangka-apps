@@ -103,13 +103,16 @@ steps:
               profile: p.name
               from_fill: 'true'
               attendance_summary: "size(sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee)) > 0 ? sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee)[size(sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee)) - 1].name : ''"
-              days: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.days_present).sum() + (p.pay_basis == 'daily' ? sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.leave_days).sum() : 0)"
+              days: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.days_present).sum()"
+              leave_days: "(p.pay_basis == 'daily' ? sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.leave_days).sum() : 0)"
               unpaid_days: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.unpaid_leave_days).sum()"
               late_min_total: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.late_min_total).sum()"
               overtime_hours: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.overtime_hours).sum()"
               att_days: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.days_present).sum()"
               att_late: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.late_min_total).sum()"
               att_ot: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.overtime_hours).sum()"
+              att_unpaid: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.unpaid_leave_days).sum()"
+              att_leave: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.leave_days).sum()"
               ytd_gross: "prev.map(x, x.gross_taxable).sum()"
               ytd_pph21: "prev.map(x, x.pph21).sum()"
               ytd_pension: "prev.map(x, x.jht_employee + x.jp_employee).sum()"
@@ -118,7 +121,7 @@ steps:
               cash_advance: "size(bal) > 0 ? bal[0].cash_advance : ''"
               other_deduction: "size(bal) > 0 ? (bal[0].installment < bal[0].remaining ? bal[0].installment : bal[0].remaining) : 0"
               reimbursement: "claims.map(c, c.amount).sum()"
-      - if: "workers.exists(w, w.name == p.worker && (w.employee != '' && (p.pay_basis == 'monthly' ? sums.exists(s, s.employee == w.employee) : sums.filter(s, s.employee == w.employee).map(s, s.days_present + s.leave_days).sum() > 0))) && own.exists(d, d.worker == p.worker && (d.att_days != sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.days_present).sum() || d.att_late != sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.late_min_total).sum() || d.att_ot != sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.overtime_hours).sum() || !sums.exists(s, s.name == d.attendance_summary)))"
+      - if: "workers.exists(w, w.name == p.worker && (w.employee != '' && (p.pay_basis == 'monthly' ? sums.exists(s, s.employee == w.employee) : sums.filter(s, s.employee == w.employee).map(s, s.days_present + s.leave_days).sum() > 0))) && own.exists(d, d.worker == p.worker && (d.att_days != sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.days_present).sum() || d.att_late != sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.late_min_total).sum() || d.att_ot != sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.overtime_hours).sum() || d.att_unpaid != sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.unpaid_leave_days).sum() || d.att_leave != sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.leave_days).sum() || !sums.exists(s, s.name == d.attendance_summary)))"
         then:
           - find: payslip
             where: payroll_run == run.name && worker == p.worker && docstatus == 0 && from_fill
@@ -126,19 +129,22 @@ steps:
           - update: d
             set:
               attendance_summary: "size(sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee)) > 0 ? sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee)[size(sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee)) - 1].name : ''"
-              days: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.days_present).sum() + (p.pay_basis == 'daily' ? sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.leave_days).sum() : 0)"
+              days: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.days_present).sum()"
+              leave_days: "(p.pay_basis == 'daily' ? sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.leave_days).sum() : 0)"
               unpaid_days: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.unpaid_leave_days).sum()"
               late_min_total: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.late_min_total).sum()"
               overtime_hours: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.overtime_hours).sum()"
               att_days: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.days_present).sum()"
               att_late: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.late_min_total).sum()"
               att_ot: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.overtime_hours).sum()"
+              att_unpaid: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.unpaid_leave_days).sum()"
+              att_leave: "sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.leave_days).sum()"
   - update: run
     set:
       fill_from_attendance: 'false'
       fill_note: >-
         string(size(profs.filter(p, workers.exists(w, w.name == p.worker && ((w.employee != '' && (p.pay_basis == 'monthly' ? sums.exists(s, s.employee == w.employee) : sums.filter(s, s.employee == w.employee).map(s, s.days_present + s.leave_days).sum() > 0)) || (run.outlet == '' && p.pay_basis == 'monthly' && !app_installed('projects')))) && !taken.exists(t, t.worker == p.worker) && profs.filter(q, q.worker == p.worker)[0].name == p.name))) + ' slip baru, '
-        + string(size(profs.filter(p, workers.exists(w, w.name == p.worker && (w.employee != '' && (p.pay_basis == 'monthly' ? sums.exists(s, s.employee == w.employee) : sums.filter(s, s.employee == w.employee).map(s, s.days_present + s.leave_days).sum() > 0))) && own.exists(d, d.worker == p.worker && (d.att_days != sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.days_present).sum() || d.att_late != sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.late_min_total).sum() || d.att_ot != sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.overtime_hours).sum() || !sums.exists(s, s.name == d.attendance_summary)))))) + ' slip diperbarui, '
+        + string(size(profs.filter(p, workers.exists(w, w.name == p.worker && (w.employee != '' && (p.pay_basis == 'monthly' ? sums.exists(s, s.employee == w.employee) : sums.filter(s, s.employee == w.employee).map(s, s.days_present + s.leave_days).sum() > 0))) && own.exists(d, d.worker == p.worker && (d.att_days != sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.days_present).sum() || d.att_late != sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.late_min_total).sum() || d.att_ot != sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.overtime_hours).sum() || d.att_unpaid != sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.unpaid_leave_days).sum() || d.att_leave != sums.filter(s, s.employee == workers.filter(w, w.name == p.worker)[0].employee).map(s, s.leave_days).sum() || !sums.exists(s, s.name == d.attendance_summary)))))) + ' slip diperbarui, '
         + string(size(profs.filter(p, workers.exists(w, w.name == p.worker && (w.employee != '' && (p.pay_basis == 'monthly' ? sums.exists(s, s.employee == w.employee) : sums.filter(s, s.employee == w.employee).map(s, s.days_present + s.leave_days).sum() > 0))) && taken.exists(t, t.worker == p.worker && t.payroll_run != run.name)))) + ' karyawan sudah punya slip di periode lain bulan pajak ini, '
         + string(size(sums)) + ' rekap absen dibaca, ' + string(size(straddle)) + ' rekap melewati awal atau akhir periode tidak dibaca, '
         + ('as_of' in event ? event.as_of : today())

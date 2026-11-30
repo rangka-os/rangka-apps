@@ -3,7 +3,8 @@ name: leave_request_on_cancel
 label: {id: 'Cuti dibatalkan, jatah kembali'}
 # Cancelling approved leave returns its days to the balance, under the same lock as the approval. Refused once an
 # attendance period covering the days is submitted (its summary already counted them): cancel that period first. The
-# balance is never pushed below 0 by a return that was already taken back by hand.
+# balance is never pushed below 0 by a return that was already taken back by hand. Whether days come back follows the
+# request's own `tracked` (as approved), not the type's current setting (audit 114 L4).
 on: leave_request.cancelled
 steps:
   - find: leave_type
@@ -16,20 +17,28 @@ steps:
           docstatus == 1 && period_from <= event.date_to && period_to >= event.date_from
           && (only_outlet == '' || only_outlet == event.outlet)
         as: closed
+      # any live summary of the employee over these days, whatever outlet's period made it (audit 114 F3)
+      - find: attendance_summary
+        where: >-
+          !cancelled && employee == event.employee && period_from <= event.date_to && period_to >= event.date_from
+        as: summed
     else:
       - find: leave_request
         where: "name == ''"
         as: closed
-  - if: closed != null
+      - find: leave_request
+        where: "name == ''"
+        as: summed
+  - if: closed != null || summed != null
     create: leave_guard
     set:
       reason: "'period_closed'"
       document: event.name
-  - if: lt != null && lt.tracked
+  - if: event.tracked
     find: leave_balance
     where: employee == event.employee && leave_type == event.leave_type && year == event.year
     as: bal
-  - if: lt != null && lt.tracked && bal != null
+  - if: event.tracked && bal != null
     update: bal
     set:
       used: "bal.used - event.days > 0 ? bal.used - event.days : 0"

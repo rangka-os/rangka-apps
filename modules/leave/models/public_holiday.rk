@@ -19,7 +19,10 @@ permissions:
 fields:
   - {name: holiday_date, type: date, label: {id: Tanggal}, required: true, unique: true, in_list: true, set_once: true}
   - {name: holiday_name, type: data, label: {id: Nama hari libur}, required: true, in_list: true}
-  - {name: joint, type: check, label: {id: Cuti bersama}, default: 'false', in_list: true}
+  # Fixed when the day is added (audit 114 F6): the joint apply flow runs on create only and the grant counts joint days,
+  # so a later tick or untick would leave balances of the same year disagreeing. A wrong tick is corrected on the
+  # balances by hand (docs/leave.md).
+  - {name: joint, type: check, label: {id: Cuti bersama}, default: 'false', in_list: true, set_once: true}
 views:
   list:
     columns: [holiday_date, holiday_name, joint]

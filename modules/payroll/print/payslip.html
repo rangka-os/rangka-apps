@@ -17,7 +17,7 @@
   <tr><td>Nama</td><td>: {{or .Doc.slip_worker_name .Links.worker.worker_name}}</td><td>No. slip</td><td>: {{.Doc.name}}</td></tr>
   <tr><td>No. pegawai</td><td>: {{or .Doc.slip_employee_no .Links.worker.employee_no}}</td><td>Masa pajak</td><td>: {{.Doc.tax_month}}/{{.Doc.tax_year}}</td></tr>
   <tr><td>Jabatan</td><td>: {{or .Doc.slip_role_title .Links.worker.role_title}}</td><td>Periode</td><td>: {{date .Doc.run_period_from}} s.d. {{date .Doc.run_period_to}}</td></tr>
-  <tr><td>Hari hadir</td><td>: {{.Doc.days}}</td><td>Lembur</td><td>: {{.Doc.overtime_hours}} jam</td></tr>
+  <tr><td>Hari hadir</td><td>: {{.Doc.days}}{{if .Doc.leave_days}} + cuti dibayar {{.Doc.leave_days}}{{end}}</td><td>Lembur</td><td>: {{.Doc.overtime_hours}} jam</td></tr>
 </table>
 <div class="cols">
 <div>

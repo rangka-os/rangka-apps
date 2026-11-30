@@ -96,6 +96,10 @@ fields:
   - {name: att_days, type: float, label: {id: Hari hadir menurut rekap}, default: '0', read_only: true, hidden: true}
   - {name: att_late, type: int, label: {id: Menit telat menurut rekap}, default: '0', read_only: true, hidden: true}
   - {name: att_ot, type: float, label: {id: Jam lembur menurut rekap}, default: '0', read_only: true, hidden: true}
+  # Leave in the snapshot too (module leave, audit 114 F2): unpaid and paid leave days of the summaries, so a leave
+  # cancelled or added after the fill is caught at submit like a change in days present.
+  - {name: att_unpaid, type: float, label: {id: Hari tidak dibayar menurut rekap}, default: '0', read_only: true, hidden: true}
+  - {name: att_leave, type: float, label: {id: Hari cuti dibayar menurut rekap}, default: '0', read_only: true, hidden: true}
   - {name: tax_year, type: int, grouping: false, label: {id: Tahun pajak}, default: payroll_run.tax_year}
   - {name: tax_month, type: int, label: {id: Bulan pajak}, default: payroll_run.tax_month}
   # December, or the month the worker leaves: PPh 21 is recomputed for the year (Pasal 17).
@@ -121,6 +125,10 @@ fields:
       - {value: permanent, label: {id: Tetap atau dibayar bulanan}}
       - {value: casual, label: {id: 'Tidak tetap, dibayar harian'}}
   - {name: days, type: float, label: {id: Hari hadir}, default: '0', in_list: true}
+  # A daily worker's days of paid leave (module leave, rangka-apps#114), filled from the attendance summary: paid at the
+  # day rate like a day present, but not a day of attendance, so the per-attendance allowance (daily_allowance) is not
+  # paid on them (audit 114 F5). 0 for a monthly salary, which is paid in full whatever the paid leave.
+  - {name: leave_days, type: float, label: {id: Hari cuti dibayar, en: Paid leave days}, default: '0', depends_on: "pay_basis == 'daily'"}
   # Days a monthly employee is not paid for (absent without leave, unpaid leave), typed by finance or filled from the
   # attendance summary (unpaid_leave_days, module leave). Each costs one day of the monthly salary (salary / 25, or / 21 in a five-day week), taken off
   # the base pay, so PPh 21 is withheld on what is paid. The BPJS base stays the contractual wage (salary + fixed
@@ -196,7 +204,7 @@ fields:
   - name: unpaid_deduction
     type: currency
     label: {id: Potongan hari tidak dibayar, en: Unpaid days deduction}
-    compute: "pay_basis == 'monthly' ? round(monthly_salary * unpaid_days * 1.0 / (payroll_run.workdays_per_week == 5 ? 21 : 25)) : round(day_rate * unpaid_days)"
+    compute: "pay_basis == 'monthly' ? (round(monthly_salary * unpaid_days * 1.0 / (payroll_run.workdays_per_week == 5 ? 21 : 25)) < monthly_salary ? round(monthly_salary * unpaid_days * 1.0 / (payroll_run.workdays_per_week == 5 ? 21 : 25)) : monthly_salary) : round(day_rate * unpaid_days)"
   # How unpaid_deduction was worked out, printed on the slip (rangka-apps#114). A monthly salary is cut by salary / 25
   # (21 in a five-day week) per day; a daily worker is paid for the days present only, so an unpaid day is already out of
   # `days` and the amount (daily wage x unpaid days) is shown as what was not paid, never taken off base_pay twice.
@@ -207,7 +215,7 @@ fields:
   - name: base_pay
     type: currency
     label: {id: Gaji pokok}
-    compute: "pay_basis == 'monthly' ? monthly_salary - unpaid_deduction : round(days * day_rate)"
+    compute: "pay_basis == 'monthly' ? monthly_salary - unpaid_deduction : round((days + leave_days) * day_rate)"
   # A pay cut, so it lowers the gross PPh 21 is withheld from; the BPJS base stays the contractual wage.
   - name: late_deduction
     type: currency
@@ -299,14 +307,14 @@ fields:
     type: currency
     label: {id: Bruto sehari (TER harian)}
     depends_on: ter_daily
-    compute: "days + holiday_overtime_days > 0 ? round(gross_taxable * 1.0 / (days + holiday_overtime_days)) : 0"
+    compute: "days + leave_days + holiday_overtime_days > 0 ? round(gross_taxable * 1.0 / (days + leave_days + holiday_overtime_days)) : 0"
   - name: daily_pph21
     type: currency
     label: {id: PPh 21 TER harian}
     hidden: true
     compute: >-
-      days + holiday_overtime_days <= 0 || gross_taxable * 1.0 / (days + holiday_overtime_days) <= 450000 ? 0
-      : (gross_taxable * 1.0 / (days + holiday_overtime_days) <= 2500000 ? round(gross_taxable * 0.5 * (has_tax_id ? 100 : 120) / 10000.0 - 0.5)
+      days + leave_days + holiday_overtime_days <= 0 || gross_taxable * 1.0 / (days + leave_days + holiday_overtime_days) <= 450000 ? 0
+      : (gross_taxable * 1.0 / (days + leave_days + holiday_overtime_days) <= 2500000 ? round(gross_taxable * 0.5 * (has_tax_id ? 100 : 120) / 10000.0 - 0.5)
       : round(((gross_taxable * 0.5 > 60000000 ? 60000000 : gross_taxable * 0.5) * 5
       + (gross_taxable * 0.5 > 250000000 ? 190000000 : (gross_taxable * 0.5 > 60000000 ? gross_taxable * 0.5 - 60000000 : 0)) * 15
       + (gross_taxable * 0.5 > 500000000 ? 250000000 : (gross_taxable * 0.5 > 250000000 ? gross_taxable * 0.5 - 250000000 : 0)) * 25
@@ -403,19 +411,21 @@ rules:
   - name: inputs_not_negative
     on: save
     check: >-
-      days >= 0 && days <= 31 && day_rate >= 0 && monthly_salary >= 0 && fixed_allowance >= 0 && daily_allowance >= 0
+      days >= 0 && days <= 31 && leave_days >= 0 && days + leave_days <= 31 && day_rate >= 0 && monthly_salary >= 0 && fixed_allowance >= 0 && daily_allowance >= 0
       && overtime_hours >= 0 && overtime_hours <= 744 && overtime_days >= 0 && overtime_days <= days + 0.0001 && overtime_rate >= 0
       && thr_tenure_months >= 0 && other_income >= 0 && other_deduction >= 0 && late_min_total >= 0
       && holiday_overtime_days >= 0 && holiday_overtime_days <= 31 && holiday_hours_2x >= 0 && holiday_hours_3x >= 0 && holiday_hours_4x >= 0
       && holiday_hours_2x <= holiday_overtime_days * (payroll_run.workdays_per_week == 5 ? 8 : 7)
       && holiday_hours_3x <= holiday_overtime_days && holiday_hours_4x <= holiday_overtime_days * 3
     message: {id: 'Hari 0 sampai 31, jam hari libur per tarif tidak melebihi batas per hari (2x: 7 atau 8, 3x: 1, 4x: 3), tidak negatif'}
-  # A monthly salary is cut by at most the whole month; a daily worker is paid for the days present only (unpaid days of a
-  # daily worker are informational: see unpaid_basis).
+  # A monthly salary is cut by at most the whole month (unpaid_deduction never above the salary); a daily worker is paid
+  # for the days present only (unpaid days of a daily worker are informational: see unpaid_basis). A month of unpaid
+  # leave has 22 to 27 working days, more than the 21 or 25 of the divisor, so the cap is the calendar month (audit 114 F7:
+  # a lower cap failed the slip and rolled back the whole fill).
   - name: unpaid_days_range
     on: save
-    check: "unpaid_days >= 0 && unpaid_days <= (payroll_run.workdays_per_week == 5 ? 21 : 25) && (pay_basis == 'monthly' || unpaid_days <= 31)"
-    message: {id: 'Hari tidak dibayar 0 sampai 25 hari untuk gaji bulanan (21 untuk 5 hari kerja), 0 sampai 31 hari untuk upah harian'}
+    check: "unpaid_days >= 0 && unpaid_days <= 31"
+    message: {id: 'Hari tidak dibayar 0 sampai 31 hari'}
   # Rest-day hours climb the tiers in order (PP 35/2021 Pasal 31; audit gelombang 3 r2 R4): an hour at 3x only after a
   # full day at 2x (at least 5 hours, the shortest day of a six-day week; 8 hours in a five-day week), hours at 4x only
   # after the hour at 3x (at most 3 per day that had one).
@@ -427,7 +437,7 @@ rules:
     message: {id: 'Jam hari libur 3x baru setelah jam 2x penuh, dan 4x baru setelah jam 3x'}
   - name: pay_entered
     on: submit
-    check: "pay_basis == 'monthly' ? monthly_salary > 0 : (days > 0 && day_rate > 0)"
+    check: "pay_basis == 'monthly' ? monthly_salary > 0 : (days + leave_days > 0 && day_rate > 0)"
     message: {id: 'Slip butuh hari hadir dan upah per hari (harian) atau gaji pokok (bulanan)'}
   - name: same_project
     on: save
@@ -484,7 +494,7 @@ views:
           - [tax_year, tax_month, last_month, ptkp_status, has_tax_id]
       - section: {id: Kehadiran dan upah}
         columns:
-          - [pay_basis, employment, days, unpaid_days, late_min_total, day_rate, monthly_salary, fixed_allowance, daily_allowance]
+          - [pay_basis, employment, days, leave_days, unpaid_days, late_min_total, day_rate, monthly_salary, fixed_allowance, daily_allowance]
           - [overtime_hours, overtime_days, overtime_rate, thr_tenure_months, other_income, other_deduction, cash_advance, open_advance]
       - section: {id: Hari libur masuk kerja}
         columns:

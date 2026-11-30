@@ -40,15 +40,23 @@ fields:
   # Only a tracked type has a balance (leave_balance) that a request spends.
   - {name: tracked, type: check, label: {id: Ada jatah per tahun}, default: 'false', in_list: true}
   - {name: annual_days, type: int, label: {id: Jatah hari per tahun}, default: '0', depends_on: tracked}
-  # Weekends and public holidays count (maternity leave is 3 months in a row); else only working days Monday to Friday
-  # not on a public holiday count.
+  # Weekends and public holidays count (maternity leave is 3 months in a row); else only working days (Monday to
+  # Saturday, or Monday to Friday with week_days 5) not on a public holiday count.
   - {name: calendar_days, type: check, label: {id: Hitung semua hari termasuk akhir pekan}, default: 'false'}
+  # The working week of the leave days: 6 (Monday to Saturday, the payroll run's default and the salary / 25 divisor) or 5
+  # (Monday to Friday, salary / 21). Audit 114 F4: a fixed five-day count cut a six-day week's unpaid days short.
+  - {name: week_days, type: int, label: {id: 'Hari kerja per minggu (5 atau 6)'}, default: '6', depends_on: "!calendar_days"}
   - {name: max_days, type: int, label: {id: 'Paling lama per pengajuan (hari, 0 = bebas)'}, default: '0'}
   - {name: needs_note, type: check, label: {id: Wajib lampirkan surat dokter}, default: 'false'}
   # Annual leave only: a cuti bersama day is taken off the annual balance of every employee (the default); untick to
   # leave the balance alone.
   - {name: joint_deducts, type: check, label: {id: Cuti bersama memotong cuti tahunan}, default: 'true', depends_on: "code == 'annual'"}
   - {name: active, type: check, label: {id: Dipakai}, default: 'true'}
+rules:
+  - name: week_days_range
+    on: save
+    check: "week_days == 5 || week_days == 6"
+    message: {id: 'Hari kerja per minggu 5 (Senin sampai Jumat) atau 6 (Senin sampai Sabtu)'}
 views:
   list:
     columns: [type_name, kind, tracked, annual_days, needs_note, active]
