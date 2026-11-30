@@ -11,7 +11,7 @@ Staff and sales commission for the cashier (`kasir`), invoices (`crm`, `grosir_d
    staff ("Staf penjualan", in the folded "Sebelum bayar" box). A submitted receipt makes one `commission_line` per line a
    rule covers. **Invoices**: a regular invoice with a salesman (module `distribution`) does the same, on issue.
 3. **Base**: the line's net amount after every discount (line, promo, bill, member, points) and before PPN.
-   POS: `line.amount * (total - ppn_in_sales) / subtotal`; invoice: `line.amount * (subtotal - discount) / subtotal`
+   POS: `line.amount * (net_before_charges - its share of ppn_in_sales) / subtotal` (service charge, PBJT and rounding never earn commission); invoice: `line.amount * (subtotal - discount) / subtotal`
    (a down payment never lowers it). A free gift line earns nothing.
 4. A line a rule covers without staff is kept as `no_staff` (amount 0); a named staff without a rule is `no_rule`. The
    dashboard `komisi_bulan_ini` counts both, so nothing is silently zero.
