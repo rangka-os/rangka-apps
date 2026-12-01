@@ -9,9 +9,11 @@ uom:
   - {name: UOM-006, uom_name: Pak}
 outlet:
   - {name: OUT-01, outlet_name: Gudang pusat Warung Rasa, code: HO, location_type: warehouse, city: Bandung, is_head_office: true, active: true}
-  - {name: OUT-02, outlet_name: Toko Contoh Dago, code: DGO, location_type: store, supply_from: OUT-01, city: Bandung, address: Jl. Contoh Dago No. 9, sales_source: kasir, active: true}
-  - {name: OUT-03, outlet_name: Kedai Contoh Riau, code: RIU, location_type: store, supply_from: OUT-01, city: Bandung, address: Jl. Contoh Riau No. 3, sales_source: kasir, active: true}
-  - {name: OUT-04, outlet_name: Toko Contoh Cimahi, code: CMH, location_type: store, supply_from: OUT-01, city: Cimahi, address: Jl. Contoh Cimahi No. 4, sales_source: form, active: true}
+  # Dago, Riau and Cimahi were set up before rounding up to Rp 1.000 became the default for a new outlet (1 Dec 2026):
+  # their scenarios are not about rounding, so they keep no rounding; scenario_pos_rounding covers the default
+  - {name: OUT-02, outlet_name: Toko Contoh Dago, code: DGO, location_type: store, supply_from: OUT-01, city: Bandung, address: Jl. Contoh Dago No. 9, sales_source: kasir, rounding_unit: '0', rounding_mode: nearest, active: true}
+  - {name: OUT-03, outlet_name: Kedai Contoh Riau, code: RIU, location_type: store, supply_from: OUT-01, city: Bandung, address: Jl. Contoh Riau No. 3, sales_source: kasir, rounding_unit: '0', rounding_mode: nearest, active: true}
+  - {name: OUT-04, outlet_name: Toko Contoh Cimahi, code: CMH, location_type: store, supply_from: OUT-01, city: Cimahi, address: Jl. Contoh Cimahi No. 4, sales_source: form, rounding_unit: '0', rounding_mode: nearest, active: true}
   # restaurant charges (rangka-apps#121): dine-in service 5%, PBJT 10%, total rounded to the nearest Rp 100; a cafe with none
   - {name: OUT-05, outlet_name: Restoran Contoh Braga, code: BRG, location_type: store, supply_from: OUT-01, city: Bandung, address: Jl. Contoh Braga No. 5, sales_source: kasir, service_pct: 5, pbjt_pct: 10, rounding_unit: '100', rounding_mode: nearest, active: true}
   - {name: OUT-06, outlet_name: Kafe Contoh Setiabudi, code: STB, location_type: store, supply_from: OUT-01, city: Bandung, address: Jl. Contoh Setiabudi No. 6, sales_source: kasir, service_pct: 0, pbjt_pct: 0, rounding_unit: '0', rounding_mode: nearest, active: true}
