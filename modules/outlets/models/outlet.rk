@@ -230,11 +230,12 @@ rules:
     check: "service_pct >= 0 && service_pct <= 100 && pbjt_pct >= 0 && pbjt_pct <= 10"
     message: {id: 'Service charge 0 sampai 100 persen, pajak restoran PBJT 0 sampai 10 persen'}
   # The rounding unit of a selling outlet is 0 or a positive multiple of Rp 100 up to Rp 10.000 (owner decision, 1 Dec
-  # 2026), digits only or with thousands dots (1.000); pos_sale's rounding_within_unit holds a sale to the same range.
+  # 2026), digits only or with thousands dots (1.000), no leading zero; the mode is one of the three (an import that
+  # blanks it would otherwise switch the outlet to nearest). pos_sale's rounding_within_unit holds a sale to the same.
   - name: rounding_unit_valid
     on: save
-    check: "!app_installed('pos') || !(location_type == '' || location_type == 'store' || location_type == 'vehicle') || (rounding_unit.matches('^([0-9]+|[0-9]{1,3}([.][0-9]{3})+)$') && int(rounding_unit.replace('.', '')) % 100 == 0 && int(rounding_unit.replace('.', '')) <= 10000)"
-    message: {id: 'Pembulatan total harus 0 atau kelipatan 100, paling besar 10.000 (misalnya 100, 500, 1.000 atau 2.500)'}
+    check: "!app_installed('pos') || !(location_type == '' || location_type == 'store' || location_type == 'vehicle') || ((rounding_mode == 'up' || rounding_mode == 'down' || rounding_mode == 'nearest') && rounding_unit.matches('^(0|[1-9][0-9]*|[1-9][0-9]{0,2}([.][0-9]{3})+)$') && int(rounding_unit.replace('.', '')) % 100 == 0 && int(rounding_unit.replace('.', '')) <= 10000)"
+    message: {id: 'Pembulatan total harus 0 atau kelipatan 100, paling besar 10.000 (misalnya 100, 500, 1.000 atau 2.500), dan arah pembulatan harus dipilih'}
   # rangka-apps#104: the warehouse a store asks goods from is a warehouse; a location is not its own parent; a row
   # that is not a store has no sales source (Moka, daily form, POS file), so no daily sales are booked at a warehouse.
   - name: supply_is_warehouse

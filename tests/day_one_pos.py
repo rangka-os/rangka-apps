@@ -1266,11 +1266,13 @@ def scenario_pos_rounding(api):
         st2, r = api.patch("outlet", rec(old)["name"], {"city": "Cimahi"})
         o2 = api.get("outlet", rec(old)["name"]) or {}
         eq("an outlet's own rounding is kept when it is edited", (st2, o2.get("rounding_unit"), o2.get("rounding_mode")), (200, "500", "nearest"))
-    for bad in ("150", "-100", "20.000", "20000", "1.5", "seribu", ""):
+    for bad in ("150", "-100", "20.000", "20000", "1.5", "seribu", "", "0.500", "01000", " 1000", "1,000"):
         st, r = api.patch("outlet", out, {"rounding_unit": bad})
         check(f"rounding unit {bad!r} refused -> 422 rounding_unit_valid with an Indonesian message",
               st == 422 and "rounding_unit_valid" in rules(r) and "kelipatan 100" in str(r), (st, r))
-    eq("the refused units left the outlet as it was", (api.get("outlet", out) or {}).get("rounding_unit"), "1000")
+    st, r = api.patch("outlet", out, {"rounding_mode": ""})
+    check("an empty rounding mode on a selling outlet -> 422 rounding_unit_valid", st == 422 and "rounding_unit_valid" in rules(r), (st, r))
+    eq("the refused units and mode left the outlet as it was", ((api.get("outlet", out) or {}).get("rounding_unit"), (api.get("outlet", out) or {}).get("rounding_mode")), ("1000", "up"))
     st, it = api.create("item", {"item_name": "Paket keluarga uji pembulatan", "kind": "service", "stock_uom": "UOM-005", "rate": 120_120})
     st2, ex = api.create("item", {"item_name": "Paket pas uji pembulatan", "kind": "service", "stock_uom": "UOM-005", "rate": 121_000})
     if not check("two service items at Rp 120.120 and Rp 121.000 -> 201", st == 201 and st2 == 201, (st, it, st2, ex)):
