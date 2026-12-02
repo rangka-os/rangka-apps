@@ -68,10 +68,34 @@ steps:
     set: {source: "'kasir'", document: event.name}
   # A receipt a paired device sends from its queue (device.event) was already paid at the outlet (rangka-os contract
   # 0058 §10): a shift head office closed meanwhile does not refuse it (rule shift_open becomes a rule_overridden exception for head office) and the
-  # closed shift's totals stay as counted.
+  # closed shift's sales totals stay as counted.
   - if: s == null && !device.event
     create: pos_guard
     set: {reason: "'shift_closed'", document: event.name}
+  # Such a late receipt (t_d7335f28) gets its tracker pos_late_sale. Paid before the count (sold_at <= closed_at, the
+  # test gl_pos_sale_post makes under the same lock for its settlement lines 12 to 14): the counted drawer held its
+  # cash, so it joins the shift's late totals and comes off the Selisih kas the close wrote on the shift (the close's
+  # surplus was this cash). Paid after the count: it stays in 1-1150 (exception sold_after_count) and the shift is
+  # left as counted, until head office reopens the shift and counts again (flow pos_shift_close_on_cancel).
+  - if: device.event && s == null && ds != null && ds.state == 'closed'
+    create: pos_late_sale
+    set:
+      sale: event.name
+      shift: ds.name
+      outlet: event.outlet
+      kind: "ds.closed_at != null && event.sold_at <= ds.closed_at ? 'settled' : 'after_count'"
+      sold_at: event.sold_at
+      closed_at: ds.closed_at
+      close_date: ds.close_date
+      cash_amount: event.cash_amount
+      qris_amount: event.qris_amount
+  - update: ds
+    if: device.event && s == null && ds != null && ds.state == 'closed' && ds.closed_at != null && event.sold_at <= ds.closed_at
+    set:
+      late_count: ds.late_count + 1
+      late_cash_total: ds.late_cash_total + event.cash_amount
+      late_qris_total: ds.late_qris_total + event.qris_amount
+      cash_difference: ds.cash_difference - event.cash_amount
   - update: s
     if: s != null
     set:

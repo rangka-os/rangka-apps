@@ -12,12 +12,15 @@ widgets:
   - {name: receipts, type: number, label: {id: Struk}, model: pos_sale, filter: docstatus == 1, period: date, compact: true, span: 3}
   - {name: voids, type: number, label: {id: Struk dibatalkan}, model: pos_sale, filter: docstatus == 2, period: date, compact: true, span: 3, good_when: down}
   - {name: open_shifts, type: number, label: {id: Sesi kasir terbuka}, model: pos_shift, filter: state == 'open', compact: true, span: 4}
-  - {name: cash_difference, type: number, label: {id: Selisih kas}, description: {id: 'Jumlah selisih laci saat tutup sesi; minus berarti kas kurang'}, model: pos_shift_close, aggregate: sum, field: cash_difference, filter: docstatus == 1, period: close_date, compact: true, span: 4}
+  # Selisih kas of the closed shifts (pos_shift.cash_difference): the close's count less the cash of the late receipts
+  # it held (t_d7335f28), the figure 6-1300 Selisih kas books. By the shift's opening date: a shift closed before
+  # pos_shift.close_date existed has none.
+  - {name: cash_difference, type: number, label: {id: Selisih kas}, description: {id: 'Jumlah selisih laci sesi yang sudah ditutup, sudah termasuk struk terlambat; minus berarti kas kurang'}, model: pos_shift, aggregate: sum, field: cash_difference, filter: state == 'closed', period: opening_date, compact: true, span: 4}
   - {name: qris_period, type: number, label: {id: Masuk lewat QRIS}, model: pos_sale, aggregate: sum, field: qris_amount, filter: docstatus == 1, period: date, compact: true, span: 4}
   - {name: net_by_outlet, type: chart, chart: bar, label: {id: Penjualan kasir per outlet}, model: pos_sale, group_by: outlet, aggregate: sum, field: grand_total, filter: docstatus == 1, period: date, sort: -value, span: 6}
   - {name: net_by_day, type: chart, chart: bar, label: {id: Penjualan kasir per hari}, model: pos_sale, group_by: date, grain: day, aggregate: sum, field: grand_total, filter: docstatus == 1, period: date, span: 6}
   - {name: net_by_method, type: chart, chart: donut, label: {id: Cara bayar}, model: pos_sale, group_by: method, aggregate: sum, field: grand_total, filter: docstatus == 1, period: date, span: 6}
-  - {name: shifts_short, type: list, label: {id: Sesi dengan selisih kas}, model: pos_shift_close, filter: docstatus == 1 && cash_difference != 0, period: close_date, columns: [name, outlet, close_date, shift, cash_difference], sort: cash_difference, limit: 10, span: 6}
+  - {name: shifts_short, type: list, label: {id: Sesi dengan selisih kas}, model: pos_shift, filter: state == 'closed' && cash_difference != 0, period: opening_date, columns: [name, outlet, opening_date, closed_by, cash_difference], sort: cash_difference, limit: 10, span: 6}
   # module promotions: what promos cost this period (promotion_ledger: post rows minus voided ones) and per promo
   - {name: promo_cost, type: number, label: {id: Biaya promo}, description: {id: 'Potongan dan produk gratis dari promo, struk batal sudah dikurangi'}, model: promotion_ledger, aggregate: sum, field: amount, period: date, compact: true, span: 4, if: "app_installed('promotions')"}
   - {name: promo_uses, type: number, label: {id: Struk dengan promo}, model: promotion_ledger, filter: "entry == 'post'", period: date, compact: true, span: 4, if: "app_installed('promotions')"}

@@ -39,7 +39,7 @@ work:
   - {screen: kasir_meja, roles: [cashier, head_office]}
 menu:
   - group: {id: Kasir}
-    items: [pos_sale, pos_shift, pos_shift_close]
+    items: [pos_sale, pos_shift, pos_shift_close, pos_late_sale]
   - group: {id: Barang dan harga}
     items: [item, uom_conversion, recipe, outlet, stock_balance]
 onboarding:

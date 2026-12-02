@@ -4493,7 +4493,14 @@ def scenario_dashboards_fnb(api):
     nm, cm = {}, {}
     for x in sales:
         nm[x["date"][:7]] = nm.get(x["date"][:7], 0) + x["net_total"]
-        cm[x["date"][:7]] = cm.get(x["date"][:7], 0) + x["cogs_total"]
+    # the chart reads the stock moves by posting month: a return booked today against a sale of last month lowers this
+    # month's cost, not the sale's month (an expectation by sale date failed on the first days of a month)
+    sold = api.list("stock_move", filter="voucher_type == 'outlet_sales' || voucher_type == 'outlet_return'", limit=1000)
+    check("stock_recap cost moves fit one page", len(sold) < 1000, len(sold))
+    for m in sold:
+        if m.get("sold_cost"):
+            cm[m["posting_date"][:7]] = cm.get(m["posting_date"][:7], 0) + m["sold_cost"]
+    cm = {k: round(v) for k, v in cm.items() if round(v)}
     eq("stock_recap net sales by month (total, all outlets)", chart_map(ws["net_by_month"]), nm)
     eq("stock_recap cogs by month", chart_map(ws["cogs_by_month"]), cm)
     eq("stock_recap net sales by outlet (period)", chart_map(ws["net_by_outlet"]),

@@ -141,24 +141,28 @@ fields:
     help: {id: 'Tarif sesuai Perda daerahmu, paling tinggi 10. Dihitung di luar harga. Isi 0 kalau tidak ada'}
     default: '0'
     depends_on: app_installed('pos') && (location_type == '' || location_type == 'store' || location_type == 'vehicle')
+  # The unit is free (a positive multiple of Rp 100 up to Rp 10.000, or 0), so the field is text-backed `data`: it was a
+  # select of '0'/'100'/'500'/'1000' stored as text, and keeping the column text needs no retype at migrate (a text to
+  # bigint retype is destructive in the kernel). Stored values stay as they are; pos_sale reads it with int(). The owner
+  # may type 1.000 with a thousands dot (rule rounding_unit_valid).
   - name: rounding_unit
-    type: select
+    type: data
     label: {id: Pembulatan total}
-    help: {id: 'Total nota dibulatkan ke kelipatan ini'}
-    # opt-in (audit F5): a new outlet does not round until head office picks a unit
-    default: "'0'"
+    help: {id: 'Total nota dibulatkan ke kelipatan ini, 0 kalau tidak dibulatkan. Selisihnya tercetak di nota, sesuai aturan perlindungan konsumen'}
+    # Default changed by owner decision on 1 Dec 2026: a new outlet rounds the bill up to Rp 1.000, as most cafes and
+    # restaurants do, and the owner can change the unit or turn it off with 0. It was opt-in ('0', audit F5). A default
+    # applies only when an outlet is created: existing outlets keep the unit they have.
+    default: "'1000'"
     depends_on: app_installed('pos') && (location_type == '' || location_type == 'store' || location_type == 'vehicle')
-    options:
-      - {value: '0', label: {id: Tanpa pembulatan}}
-      - {value: '100', label: {id: Rp 100}}
-      - {value: '500', label: {id: Rp 500}}
-      - {value: '1000', label: {id: Rp 1.000}}
   - name: rounding_mode
     type: select
     label: {id: Arah pembulatan}
-    default: "'nearest'"
+    help: {id: 'Ke atas: dibulatkan ke kelipatan berikutnya. Pembulatan total diisi kelipatan 100, paling besar 10.000'}
+    # up by default for a new outlet (owner decision, 1 Dec 2026, with the unit above); existing outlets keep theirs
+    default: "'up'"
     depends_on: app_installed('pos') && (location_type == '' || location_type == 'store' || location_type == 'vehicle')
     options:
+      - {value: up, label: {id: Ke atas}}
       - {value: down, label: {id: Ke bawah}}
       - {value: nearest, label: {id: Terdekat}}
   # module whatsapp_order: the store that takes the orders customers write on WhatsApp (their drafts get this outlet,
@@ -225,6 +229,13 @@ rules:
     on: save
     check: "service_pct >= 0 && service_pct <= 100 && pbjt_pct >= 0 && pbjt_pct <= 10"
     message: {id: 'Service charge 0 sampai 100 persen, pajak restoran PBJT 0 sampai 10 persen'}
+  # The rounding unit of a selling outlet is 0 or a positive multiple of Rp 100 up to Rp 10.000 (owner decision, 1 Dec
+  # 2026), digits only or with thousands dots (1.000), no leading zero; the mode is one of the three (an import that
+  # blanks it would otherwise switch the outlet to nearest). pos_sale's rounding_within_unit holds a sale to the same.
+  - name: rounding_unit_valid
+    on: save
+    check: "!app_installed('pos') || !(location_type == '' || location_type == 'store' || location_type == 'vehicle') || ((rounding_mode == 'up' || rounding_mode == 'down' || rounding_mode == 'nearest') && rounding_unit.matches('^(0|[1-9][0-9]*|[1-9][0-9]{0,2}([.][0-9]{3})+)$') && int(rounding_unit.replace('.', '')) % 100 == 0 && int(rounding_unit.replace('.', '')) <= 10000)"
+    message: {id: 'Pembulatan total harus 0 atau kelipatan 100, paling besar 10.000 (misalnya 100, 500, 1.000 atau 2.500), dan arah pembulatan harus dipilih'}
   # rangka-apps#104: the warehouse a store asks goods from is a warehouse; a location is not its own parent; a row
   # that is not a store has no sales source (Moka, daily form, POS file), so no daily sales are booked at a warehouse.
   - name: supply_is_warehouse

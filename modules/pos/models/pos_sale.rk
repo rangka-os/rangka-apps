@@ -155,7 +155,7 @@ fields:
       - {value: online, label: {id: Online}}
   - {name: service_pct, type: float, label: {id: Service charge (%)}, compute: outlet.service_pct, hidden: true}
   - {name: pbjt_pct, type: float, label: {id: PBJT (%)}, compute: outlet.pbjt_pct, hidden: true}
-  - {name: rounding_unit, type: int, label: {id: Satuan pembulatan}, compute: int(outlet.rounding_unit), hidden: true}
+  - {name: rounding_unit, type: int, label: {id: Satuan pembulatan}, compute: "outlet.rounding_unit.replace('.', '').matches('^[0-9]+$') ? int(outlet.rounding_unit.replace('.', '')) : 0", hidden: true}
   - {name: rounding_mode, type: data, label: {id: Arah pembulatan}, compute: outlet.rounding_mode, hidden: true}
   # Split bill between people (rangka-apps#121): the bill is paid in `parties` parts, one receipt, one submit. `equal`
   # gives every part grand_total (less deposit) / parties with the remainder on part 1; `amount` leaves the amounts free.
@@ -289,7 +289,9 @@ fields:
   - name: rounding
     type: currency
     label: {id: Pembulatan}
-    compute: "rounding_unit <= 0 ? 0 : (rounding_mode == 'down' ? int(raw_total / rounding_unit) * rounding_unit : round(raw_total * 1.0 / rounding_unit) * rounding_unit) - raw_total"
+    # up: the multiple at or above raw_total (int() truncates toward zero, so the truncated multiple is below a
+    # positive total and one unit is added; for a negative total it is already the ceiling)
+    compute: "rounding_unit <= 0 ? 0 : (rounding_mode == 'down' ? int(raw_total / rounding_unit) * rounding_unit : (rounding_mode == 'up' ? (int(raw_total / rounding_unit) * rounding_unit < raw_total ? int(raw_total / rounding_unit) * rounding_unit + rounding_unit : int(raw_total / rounding_unit) * rounding_unit) : round(raw_total * 1.0 / rounding_unit) * rounding_unit)) - raw_total"
   - name: grand_total
     type: currency
     label: {id: Total}
@@ -436,6 +438,16 @@ rules:
     on: save
     check: shift.state == 'open'
     message: {id: 'Sesi kasir ini sudah ditutup; buka sesi baru'}
+  # A paired device's receipt on a closed shift is accepted (contract 0058 §10: shift_open becomes a rule_overridden
+  # exception). One paid after head office counted the drawer (sold_at after the shift's closed_at) was not in that
+  # count: its money stays in 1-1150 Kas outlet belum disetor, and this rule gives head office a second exception
+  # (rule_overridden, rule sold_after_count) saying so (t_d7335f28); a shift closed before closed_at existed cannot
+  # tell, and is treated the same. Head office settles it by reopening the shift and counting again (the reopened
+  # shift takes the receipt, flow pos_shift_close_on_cancel). For a write in the browser shift_open refuses first.
+  - name: sold_after_count
+    on: save
+    check: "shift.state == 'open' || (shift.closed_at != null && sold_at <= shift.closed_at)"
+    message: {id: 'Struk masuk setelah laci dihitung, belum ikut tutup sesi. Batalkan Tutup sesi lalu hitung ulang laci'}
   # a table's open bill also takes the rounds guests send from the table QR (module self_order, rangka-apps#119): the
   # kernel's portal route writes them as the link's actor portal:<link id>, on the bill's own shift, a table bill only
   - name: own_shift
@@ -448,11 +460,12 @@ rules:
     check: "!app_installed('outlet_sales') || (outlet.moka_name == '' && outlet.sales_source == 'kasir')"
     message: {id: 'Outlet ini mencatat penjualan lewat Moka, file POS atau formulir harian. Ubah Sumber penjualan outlet ke Kasir Juragan dulu'}
   # The rounding of the bill stays within one step of the outlet's unit (audit F1, F2): the unit is one the outlet form
-  # offers, "nearest" moves at most half a unit and "down" takes off less than one unit, so a rounding can never close a
-  # bill for less than it costs.
+  # accepts (0, or a multiple of Rp 100 up to Rp 10.000: rule rounding_unit_valid), "up" adds less than one unit,
+  # "down" takes off less than one unit and "nearest" moves at most half a unit, so a rounding can never close a bill
+  # for less than it costs, nor charge a customer a whole unit more.
   - name: rounding_within_unit
     on: save
-    check: "(rounding_unit == 0 || rounding_unit == 100 || rounding_unit == 500 || rounding_unit == 1000) && (rounding_unit == 0 ? rounding == 0 : (rounding_mode == 'down' ? (rounding <= 0 && -rounding < rounding_unit) : (rounding * 2 <= rounding_unit && -rounding * 2 <= rounding_unit)))"
+    check: "rounding_unit >= 0 && rounding_unit <= 10000 && rounding_unit % 100 == 0 && (rounding_unit == 0 ? rounding == 0 : (rounding_mode == 'up' ? (rounding >= 0 && rounding < rounding_unit) : (rounding_mode == 'down' ? (rounding <= 0 && -rounding < rounding_unit) : (rounding * 2 <= rounding_unit && -rounding * 2 <= rounding_unit))))"
     message: {id: 'Pembulatan total tidak sesuai pengaturan outlet; muat ulang transaksi ini'}
   - name: qty_positive
     on: save
