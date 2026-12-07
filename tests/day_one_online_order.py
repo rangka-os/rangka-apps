@@ -6,10 +6,12 @@ import json
 import uuid
 from urllib.parse import urlparse
 
+from day_one_automation import inbox, rec_link, room_for_notices
 from open_portal import Visitor, create, err, field_names, fresh_form, header, trust_local_proxy
 
 H = {}
 RIU, DGO = "OUT-03", "OUT-02"
+NOTICE = "app.online_order.online_order_new"  # app.<module>.<notice> (contract 0066)
 KHT, ROTI, KSA = "BRG-0022", "BRG-0015", "BRG-0021"
 PAGE = "/p/warung_contoh/katalog"
 BUDI = {"name": "Budi", "phone": "0812-3456-7801"}
@@ -245,4 +247,29 @@ def scenario_online_order_receipt(api):
     check("audit portal.open.create carries no phone and no address", not any(x in flat for x in ("6281234567801", "442079460958", "0812", "10.9.", "Jl. Contoh 1")), audit[:1])
 
 
-SCENARIOS = [scenario_online_order_model, scenario_online_order_links, scenario_online_order_visitor, scenario_online_order_limits, scenario_online_order_receipt]
+def scenario_online_order_notice(api):
+    base = CTX.get("oo_base")
+    if not base:
+        fail("online_order: link from scenario_online_order_links", "missing")
+        return
+    sari, hq, dika = CTX.get("sari"), CTX.get("hq") or api, CTX.get("dika")
+    if not (sari and dika):
+        fail("online_order: members sari and dika", CTX.get("login_error", "members missing"))
+        return
+    room_for_notices(api, need=4)
+    st, r, _ = create(visitor("10.9.3.1"), base, lines=[{"item": KHT, "qty": 1}], visitor={"name": "Lila", "phone": "0817 8888 9999"}, fulfilment="pickup")
+    if not check("an order for the notice -> 201", st == 201, (st, r)):
+        return
+    CTX["oo_receipts"].append(r["url"])
+    link = rec_link("web_order", r["name"])
+    mine = inbox(sari, NOTICE, link)
+    eq("Sari (cashier at Kedai Riau) gets one online_order_new notice for it", len(mine), 1)
+    eq("head office gets it too", len(inbox(hq, NOTICE, link)), 1)
+    eq("Dika (cashier at Toko Dago) gets none of this order's notices", len(inbox(dika, None, link)), 0)  # Review Focus 5
+    eq("Dika cannot read the order", dika.call("GET", f"/api/v1/r/web_order/{r['name']}")[0] in (403, 404), True)
+    if mine:
+        eq("the notice names the order and the outlet, the phone only in the body",
+           (r["name"] in mine[0].get("title", ""), "Kedai Contoh Riau" in mine[0].get("title", ""), "6281788889999" in json.dumps(mine[0].get("id", ""))), (True, True, False))
+
+
+SCENARIOS = [scenario_online_order_model, scenario_online_order_links, scenario_online_order_visitor, scenario_online_order_limits, scenario_online_order_receipt, scenario_online_order_notice]

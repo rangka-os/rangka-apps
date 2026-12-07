@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# A visitor sent an order through the open catalogue link (runs only for records made by an open link). One notify step:
+# the notice online_order_new names its roles (owner, head_office, cashier), so each gets one notice; a second step would
+# send each of them a second one. Members limited to other outlets are left out (outlet:) and cannot read the order.
+# The phone is in the notice body, shown only to readers of the order;
+# never in the notice id.
+name: web_order_on_create
+label: {id: 'Pesanan online baru dikabarkan ke kasir outlet'}
+description: {id: 'Pesanan dari tautan katalog online dikabarkan ke kasir outlet pesanan dan kantor pusat. Outlet lain tidak diberi tahu.'}
+on: web_order.created
+if: "event.created_by.startsWith('portal:open:')"
+steps:
+  - {find: web_order, where: name == event.name, as: me}
+  - {find: outlet, where: name == event.outlet, as: ou}
+  - notify: cashier
+    notice: online_order_new
+    channel: in_app
+    record: me
+    outlet: event.outlet
+    id: "'web:' + event.name"
+    title: 'Pesanan online {event.name} di {ou.outlet_name}'
+    template: '{event.customer_name} pesan {event.item_count} porsi, {event.fulfilment == ''delivery'' ? ''diantar'' : ''ambil sendiri''}, total Rp {event.total}. Hubungi {event.customer_phone} untuk konfirmasi.'
