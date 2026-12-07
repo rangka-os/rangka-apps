@@ -260,6 +260,18 @@ a receipt waits for head office (approval `big_discount`). `MATRIX` rows live in
 | gl_entry | r (lines of `pos_sale`; `pos_shift_close` lines created, not read) | (as above) |
 | customer (pick or sign up at the counter's checkout; money, credit and tax identity hidden, credit and terms read-only) | r c | (as before) |
 
+### Online orders (module online_order, piece pesan_online)
+
+A `web_order` is made only by the kernel's open-link route (page `katalog`), as the link's actor `portal:open:<link id>`:
+no role has create. Staff read it and move its status (flow `web_order_on_update`: one step at a time, the content is
+locked; only the buyer's receipt cancels). The new-order notice reaches the cashiers of the order's outlet and head
+office, not other outlets. `MATRIX` rows live in `tests/day_one_online_order.py`.
+
+| Model | cashier | outlet_staff | head_office |
+| --- | --- | --- | --- |
+| web_order (Pesanan online; made only by the open page `katalog`, no role creates one; own outlet for cashier and outlet staff) | r w | r w | r w e |
+| web_order_guard (never stored; flow `web_order_on_update`'s refusal) | c | c | c |
+
 ### Promotions (module promotions, next to the kasir piece)
 
 Promos are the owner's and head office's: they set them up, switch them off and make coupon batches; the cashier only
