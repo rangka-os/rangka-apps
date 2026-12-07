@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/portal.json
+# "Hubungi kami" (rangka-os contract 0109, intake): the sales manager switches one public address on
+# (/p/<org>/kontak); anyone opens it without an account and sends a message. The kernel makes one web_inquiry and answers
+# the thanks only: the visitor gets no link to the record. The rule `reach` of the model is the only refusal the visitor sees.
+type: intake
+model: web_inquiry
+label: {id: Hubungi kami, en: Contact us}
+intro: {id: "Ceritakan kebutuhan Anda, kami hubungi dalam 1×24 jam."}
+visitor:
+  name:  {field: visitor_name, required: true}
+  phone: {field: phone}
+  email: {field: email}
+fields:
+  - {field: subject, required: true}
+  - {field: message, required: true}
+  - {field: company_name}
+  - {field: city}
+prefill: [subject]
+thanks: {id: "Terima kasih, pesan Anda sudah kami terima. Kami segera menghubungi Anda."}
+daily_max: 200
+share: [sales_manager]

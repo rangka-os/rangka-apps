@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/app.json
 name: crm
-version: 1.1.0
+version: 1.2.0
 title: {id: CRM, en: CRM}
 label: {id: Rangka CRM, en: Rangka CRM}
 rangka: '>=0.5'
@@ -9,7 +9,7 @@ optional: {commission: ^1.0}
 dashboards: [crm_overview, sales_overview]
 menu:
   - group: {id: CRM}
-    items: [deal, lead, activity]
+    items: [deal, lead, activity, web_inquiry]
   - group: {id: Penjualan}
     items: [sales_invoice]
   - group: {id: Data induk}

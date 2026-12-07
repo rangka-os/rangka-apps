@@ -5947,6 +5947,7 @@ import day_one_whatsapp_order  # noqa: E402
 import day_one_kitchen  # noqa: E402
 import day_one_self_order  # noqa: E402
 import day_one_online_order  # noqa: E402
+import day_one_web_inquiry  # noqa: E402
 import day_one_attendance  # noqa: E402
 import day_one_staff  # noqa: E402
 import day_one_automation  # noqa: E402
@@ -5982,6 +5983,7 @@ day_one_whatsapp_order.bind(sys.modules[__name__])
 day_one_kitchen.bind(sys.modules[__name__])
 day_one_self_order.bind(sys.modules[__name__])   # after day_one_pos and day_one_kitchen (their members)
 day_one_online_order.bind(sys.modules[__name__])   # after day_one_self_order (Sari's client)
+day_one_web_inquiry.bind(sys.modules[__name__])
 day_one_attendance.bind(sys.modules[__name__])
 day_one_staff.bind(sys.modules[__name__])
 day_one_automation.bind(sys.modules[__name__])
@@ -6000,7 +6002,7 @@ day_one_lots.bind(sys.modules[__name__])
 day_one_approval_presets.bind(sys.modules[__name__])
 
 SCENARIOS = {
-    "kopi-senja": [scenario_invoicing, scenario_dashboards_crm, scenario_permissions, scenario_crm_roles, scenario_payment_methods],
+    "kopi-senja": [scenario_invoicing, scenario_dashboards_crm] + day_one_web_inquiry.SCENARIOS["kopi-senja"] + [scenario_permissions, scenario_crm_roles, scenario_payment_methods],
     "demo-jasa": [scenario_masters_jasa, scenario_quotation, scenario_line_discount_chain, scenario_cross_links, scenario_fx_jasa, scenario_print_descriptions, scenario_orders, scenario_workforce, scenario_projects, scenario_payments, scenario_procurement,
                   scenario_prints_jasa, scenario_coretax, scenario_tax_jasa, scenario_roles_jasa, scenario_billing_milestones, scenario_project_costs, scenario_project_margin, scenario_manpower_recap, scenario_cost_visibility, scenario_milestone_money, scenario_permissions, scenario_dashboards_jasa, scenario_money_rail, scenario_payment_methods, scenario_credit_limit_warning, scenario_payment_instruction, scenario_xendit_callbacks, scenario_bank_booked] + day_one_approval_presets.SCENARIOS_JASA,
     "demo-fnb": [scenario_fnb_fixtures, scenario_stock, scenario_stock_access, scenario_po_approval_fnb, scenario_outlet_sales, scenario_dashboards_fnb, scenario_prints_fnb, scenario_print_descriptions, scenario_permissions, scenario_payment_methods, scenario_bank_account_delete] + day_one_returns.SCENARIOS_FNB + day_one_approval_presets.SCENARIOS_FNB,

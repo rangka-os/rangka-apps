@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# What a visitor sends from the open contact page `kontak` (kernel contract 0109, intake). Only the kernel's open-link
+# route creates one, as the link's actor portal:open:<link id>; no role has create. Name, phone, email, subject, message,
+# company and city come from the form; status, received_at and the links to the lead, customer and activity are set here
+# or by the inquiry flow, never by the visitor.
+name: web_inquiry
+label: {id: Pesan dari web, en: Web inquiry}
+icon: mail-send-line
+naming: INQ-{YY}{MM}-{#####}
+title_field: visitor_name
+permissions:
+  - {role: sales_manager, read: true, write: true, export: true}
+  - {role: sales_rep, read: true}
+  - {role: head_office, read: true}
+fields:
+  - {name: visitor_name, type: data, label: {id: Nama}, required: true, in_list: true}
+  - {name: phone, type: phone, label: {id: Nomor WhatsApp}, in_list: true}
+  - {name: email, type: data, label: {id: Email}}
+  - {name: subject, type: data, label: {id: Perihal}, required: true, in_list: true}
+  - {name: message, type: text, label: {id: Pesan}, required: true}
+  - {name: company_name, type: data, label: {id: Nama usaha}}
+  - {name: city, type: data, label: {id: Kota}}
+  - name: status
+    type: select
+    label: {id: Status}
+    default: "'new'"
+    in_list: true
+    chip: true
+    options:
+      - {value: new, label: {id: Baru}, tone: info}
+      - {value: handled, label: {id: Sudah ditindaklanjuti}, tone: ok}
+      - {value: spam, label: {id: Spam}, tone: muted}
+  - {name: lead, type: link, to: lead, label: {id: Lead}, read_only: true}
+  - {name: customer, type: link, to: customer, label: {id: Pelanggan}, read_only: true}
+  - {name: activity, type: link, to: activity, label: {id: Aktivitas}, read_only: true}
+  - {name: received_at, type: datetime, label: {id: Waktu kirim}, default: now(), read_only: true, in_list: true}
+rules:
+  - name: reach
+    on: save
+    check: phone != '' || email != ''
+    message: {id: Isi nomor WhatsApp atau email supaya kami bisa menghubungi Anda}
+views:
+  list:
+    columns: [received_at, visitor_name, subject, phone, status]
+    sort: received_at
+  form:
+    layout:
+      - section: {id: Pengirim}
+        columns:
+          - [visitor_name, phone, email]
+          - [company_name, city, status]
+      - section: {id: Pesan}
+        fields: [subject, message]
+      - section: {id: Tindak lanjut}
+        columns:
+          - [lead, customer]
+          - [activity, received_at]

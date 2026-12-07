@@ -81,6 +81,7 @@ outlet_supervisor): their flows create guard records only those roles are grante
 | outlet_takings | | | | | all + i | r c w s | |
 | consignment_settlement | | | | | all except d (a deleted cancelled settlement would free its month) | | |
 | lead, deal, activity | all | r | r | r | r | r | r c w on own records (`owner == user.name`) |
+| web_inquiry (Pesan dari web: made only by the open page `kontak`, no role creates one) | r w e | | | | r | | r |
 
 ### Distributor and factory (grosir_distribusi, produksi_pabrik)
 
