@@ -430,7 +430,10 @@ def scenario_fixed_assets_register_print(api):
     st, html, _ = api.print_html("depreciation_run", last["name"], "fixed_asset_register")
     check("Daftar aset tetap prints (assets, book values, this month's lines)", st == 200 and "Daftar aset tetap" in html and "Proyektor Contoh" in html, st)
     books = [b for b in api.find("asset_book", "state in ['active', 'fully_depreciated']")]
-    st, rep = api.create("financial_report", {"period_from": "2026-10-01", "period_to": "2026-10-31"})
+    # the balance sheet at the end of the last run's month: runs go up to last month, so a fixed date drifts a month
+    start = datetime.date.fromisoformat(str(last["period"])[:10])
+    month_end = O.add_months(start, 1) - datetime.timedelta(days=1)
+    st, rep = api.create("financial_report", {"period_from": iso(start), "period_to": iso(month_end)})
     rep = rec(rep)
     eq("balance sheet: fixed assets net = sum of the register's book values", rep.get("fixed_assets_net"), sum(b["book_value"] for b in books))
     eq("balance sheet balances", (rep.get("balanced"), rep.get("difference")), (True, 0))

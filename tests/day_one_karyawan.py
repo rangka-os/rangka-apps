@@ -122,7 +122,15 @@ def profile_input(g, user, slip):
     return {"pay_basis": s[7], "monthly_salary": s[8], "fixed_allowance": s[9], "day_rate": s[10], "daily_allowance": s[11],
             "overtime_rate": s[12], "employment": s[13], "ptkp": s[14], "jp": s[7] == "monthly",
             "days": slip.get("days", 0), "overtime_hours": slip.get("overtime_hours", 0), "overtime_days": slip.get("overtime_days", 0),
-            "late_min": slip.get("late_min_total", 0)}
+            "late_min": slip.get("late_min_total", 0),
+            # a December slip (tax month 12) is the year's last: PPh 21 is the annual recomputation, not TER
+            "last_month": bool(slip.get("last_month"))}
+
+
+def slip_ytd(slip):
+    """The slip's year to date (earlier submitted slips of the tax year), as the oracle takes it."""
+    return {"gross": slip.get("ytd_gross", 0), "pph21": slip.get("ytd_pph21", 0), "pension": slip.get("ytd_pension", 0),
+            "months": slip.get("ytd_months", 0)}
 
 
 SLIP_FIELDS = ["base_pay", "overtime_pay", "allowance_pay", "cash_gross", "bpjs_base", "jkk", "jkm", "jht_employer", "jht_employee",
@@ -248,7 +256,7 @@ def scenario_karyawan_month(api):
     o = oracle_run()
     bad = {}
     for u, s in slips.items():
-        w = oracle.slip(profile_input(g, u, s), o)
+        w = oracle.slip(profile_input(g, u, s), o, slip_ytd(s))
         diff = {f: (s.get(f), w[ORACLE_KEY.get(f, f)]) for f in SLIP_FIELDS if s.get(f) != w[ORACLE_KEY.get(f, f)]}
         if diff:
             bad[u] = diff
@@ -628,7 +636,7 @@ def scenario_karyawan_kasbon_claims(api):
     eq("the reimbursement changes nothing but the net pay: gross, PPh 21 and BPJS equal the slip without it, net + 75.000",
        tuple(withr.get(f) for f in ("cash_gross", "gross_taxable", "pph21", "employee_bpjs", "employer_cost", "net_pay")),
        tuple(without.get(f) for f in ("cash_gross", "gross_taxable", "pph21", "employee_bpjs", "employer_cost")) + (without.get("net_pay", 0) + 75_000,))
-    w = oracle.slip(profile_input(g, "USR-003", withr), oracle_run())
+    w = oracle.slip(profile_input(g, "USR-003", withr), oracle_run(), slip_ytd(withr))
     diff = {f: (withr.get(f), w[ORACLE_KEY.get(f, f)]) for f in SLIP_FIELDS if f != "net_pay" and withr.get(f) != w[ORACLE_KEY.get(f, f)]}
     check("the oracle: every amount of the slip equals the slip without a claim, and net = oracle net + 75.000",
           not diff and withr.get("net_pay") == w["net_pay"] + 75_000, (diff, withr.get("net_pay"), w["net_pay"]))
