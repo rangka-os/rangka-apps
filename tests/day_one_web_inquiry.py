@@ -3,6 +3,7 @@
 Loaded by tests/day_one.py: `python3 tests/day_one.py --site kopi-senja --only web_inquiry`.
 """
 import json
+import sys
 
 from open_portal import FORM_KEY, HONEYPOT_KEY, INTAKE_SUBMIT, Visitor, err, fresh_form, header, trust_local_proxy
 
@@ -16,6 +17,8 @@ def bind(m):
     for k in ("ok", "fail", "check", "eq", "CTX", "Api"):
         H[k] = getattr(m, k)
     globals().update(H)
+    auto = sys.modules["day_one_automation"]
+    globals().update(inbox=auto.inbox, room_for_notices=auto.room_for_notices, rec_link=auto.rec_link)
     m.MATRIX.update({
         "web_inquiry": {"sales_manager": {"read", "write", "export"}, "sales_rep": {"read"}, "head_office": {"read"}},
     })
@@ -65,9 +68,9 @@ def scenario_web_inquiry_page(api):
     rows = inquiries(api)
     eq("one inquiry written", len(rows), n + 1)
     q = max(rows, key=lambda x: x["name"])
-    eq("stored: open-link actor, normalised phone, status new, no lead, extra fields ignored",
-       (q["created_by"].startswith("portal:open:"), q["phone"], q["status"], q.get("lead") or "", q["received_at"].startswith("2001")),
-       (True, "+6281300009001", "new", "", False))
+    eq("stored: open-link actor, normalised phone, status new, the lead from the flow (not the pushed one), extra fields ignored",
+       (q["created_by"].startswith("portal:open:"), q["phone"], q["status"], q.get("lead") not in (None, "", "LEAD-00031"), q["received_at"].startswith("2001")),
+       (True, "+6281300009001", "new", True, False))
     eq("stored: subject and message as typed", (q["visitor_name"], q["subject"], q["message"]), ("Rudi", "Katering kantor", "Untuk 40 orang"))
     check("the audit entry carries no phone", "9001" not in json.dumps([e for e in api.audit("portal.open.create") if q["name"] in json.dumps(e)]), "phone in audit")
 
@@ -90,4 +93,67 @@ def scenario_web_inquiry_page(api):
     eq("no refused request wrote an inquiry", len(inquiries(api)), n2)
 
 
-SCENARIOS = {"kopi-senja": [scenario_web_inquiry_page]}
+def latest_inquiry(api):
+    return max(inquiries(api), key=lambda x: x["name"])
+
+
+def count_leads_with(api, phone):
+    return len([x for x in api.list("lead", limit=500) if x.get("phone") == phone])
+
+
+def count_leads_named(api, name):
+    return len([x for x in api.list("lead", limit=500) if x.get("lead_name") == name])
+
+
+def scenario_web_inquiry_lead(api):
+    """Review Focus 2: an inquiry from a number already known makes no second lead and leaks nothing to the visitor."""
+    sm = CTX.get("sm")
+    if not sm:
+        fail("web_inquiry_lead: members signed in", CTX.get("login_error"))
+        return
+    room_for_notices(api, need=4)
+    base = PAGE
+    st, link = sm.call("POST", "/api/v1/portal/kontak/open", {})
+    if not check("the contact page is on", st in (200, 201), (st, link)):
+        return
+    mk = lambda i: Visitor(CTX["kernel"].base, f"10.8.1.{i}")
+    send(mk(1), base, visitor={"name": "Rudi", "phone": "0813 0000 9101"}, subject="Katering kantor", message="Untuk 40 orang")
+    q = latest_inquiry(api)
+    lead = api.get("lead", q["lead"]) if q.get("lead") else {}
+    eq("a new number makes a lead from the website", (lead.get("phone"), lead.get("source"), lead.get("lead_name")), ("+6281300009101", "website", "Rudi"))
+    act = api.get("activity", q["activity"]) if q.get("activity") else {}
+    eq("an open web_form activity on that lead", (act.get("activity_type"), act.get("lead"), act.get("done")), ("web_form", lead.get("name"), False))
+    notes = inbox(sm, "app.pipeline.web_inquiry_new", rec_link("web_inquiry", q["name"]))
+    eq("the sales manager gets one web_inquiry_new notice", len(notes), 1)
+    check("the notice carries no phone", "9101" not in json.dumps(notes), notes)
+    send(mk(2), base, visitor={"name": "Rudi", "phone": "+62 813-0000-9101"}, subject="Susulan", message="Jadi 50 orang")
+    q2 = latest_inquiry(api)
+    eq("the same number again: one lead, a second activity on it", (count_leads_with(api, "+6281300009101"), q2["lead"], q2["activity"] != q["activity"]), (1, lead.get("name"), True))
+    # a WhatsApp lead stored without '+'
+    api.create("lead", {"lead_name": "Wati", "phone": "6281300009102", "source": "whatsapp"})
+    st, r = send(mk(3), base, visitor={"name": "Wati", "phone": "081300009102"}, subject="Harga", message="Minta daftar harga")
+    q3 = latest_inquiry(api)
+    eq("a WhatsApp lead's number -> 201, attached to that lead, no new lead",
+       (st, api.get("lead", q3["lead"])["lead_name"] if q3.get("lead") else None, count_leads_named(api, "Wati")), (201, "Wati", 1))
+    cust = api.list("customer", limit=1)[0]
+    if not cust.get("phone"):
+        api.patch("customer", cust["name"], {"phone": "+6281300009103"})
+        cust = api.get("customer", cust["name"])
+    st, _ = send(mk(4), base, visitor={"name": "Pelanggan", "phone": cust["phone"]}, subject="Pesan ulang", message="Seperti bulan lalu")
+    q4 = latest_inquiry(api)
+    eq("a customer's number -> customer set, no lead", (st, q4["customer"], q4.get("lead") or ""), (201, cust["name"], ""))
+    eq("a customer's inquiry has no activity (an activity needs a lead or deal) but still tells the sales manager",
+       (q4.get("activity") or "", len(inbox(sm, "app.pipeline.web_inquiry_new", rec_link("web_inquiry", q4["name"])))), ("", 1))
+    # not made through the page: the flow must not run
+    st, own = api.create("web_inquiry", {"visitor_name": "Uji", "phone": "+6281300009109", "subject": "a", "message": "b"})
+    if st in (200, 201):
+        r = api.get("web_inquiry", own["name"])
+        eq("an inquiry not made through the page starts nothing (no lead, no notice)",
+           (r.get("lead") or "", len(inbox(sm, "app.pipeline.web_inquiry_new", rec_link("web_inquiry", own["name"])))), ("", 0))
+    else:
+        before = count_leads_with(api, "+6281300009109")
+        st, _ = api.call("POST", "/api/v1/flows/web_inquiry_on_create/run", {"event": {"name": "INQ-X", "created_by": "owner@contoh.test", "visitor_name": "Uji", "phone": "+6281300009109", "email": "", "subject": "a", "message": "b"}})
+        eq("owner cannot create an inquiry; a hand-made event from a member starts no lead", count_leads_with(api, "+6281300009109"), before)
+
+
+SCENARIOS = {"kopi-senja": [scenario_web_inquiry_page, scenario_web_inquiry_lead]}
