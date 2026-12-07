@@ -272,4 +272,56 @@ def scenario_online_order_notice(api):
            (r["name"] in mine[0].get("title", ""), "Kedai Contoh Riau" in mine[0].get("title", ""), "6281788889999" in json.dumps(mine[0].get("id", ""))), (True, True, False))
 
 
-SCENARIOS = [scenario_online_order_model, scenario_online_order_links, scenario_online_order_visitor, scenario_online_order_limits, scenario_online_order_receipt, scenario_online_order_notice]
+def scenario_online_order_staff(api):
+    base = CTX.get("oo_base")
+    sari = CTX.get("sari")
+    if not (base and sari):
+        fail("online_order: link and member sari", "missing")
+        return
+    def make(ip, name):
+        st, r, _ = create(visitor(ip), base, lines=[{"item": KHT, "qty": 2}], visitor={"name": name, "phone": "0818 1000 2000"}, fulfilment="pickup")
+        if not check(f"an order for {name} -> 201", st == 201, (st, r)):
+            return None, None
+        CTX["oo_receipts"].append(r["url"])
+        return r["name"], urlparse(r["url"]).path
+    o, receipt = make("10.9.4.1", "Wulan")
+    if not o:
+        return
+    st, r = sari.patch("web_order", o, {"items": [{"item": KHT, "qty": 5}]})
+    check("editing the visitor's lines is refused (locked)", st >= 400 and "tidak bisa diubah" in json.dumps(r), (st, r))
+    st, r = sari.patch("web_order", o, {"customer_phone": "081200000099"})
+    check("editing the phone is refused (locked)", st >= 400 and "tidak bisa diubah" in json.dumps(r), (st, r))
+    st, r = sari.patch("web_order", o, {"status": "done"})
+    check("new -> done in one jump is refused (bad_step)", st >= 400 and "maju satu langkah" in json.dumps(r), (st, r))
+    st, r = sari.patch("web_order", o, {"status": "cancelled"})
+    check("staff cannot set Dibatalkan pembeli", st >= 400, (st, r))
+    eq("nothing changed by the refusals", api.get("web_order", o)["status"], "new")
+    # Review Focus 3: prices change after the order; the order keeps what the visitor saw
+    api.patch("item", KHT, {"rate": 18000})
+    api.patch("outlet", RIU, {"online_delivery_fee": 15000})
+    try:
+        for s in ("accepted", "ready", "done"):
+            eq(f"Sari moves it to {s}", sari.patch("web_order", o, {"status": s})[0], 200)
+        w = api.get("web_order", o)
+        eq("subtotal, fee, line rate and handler kept after the owner changed prices",
+           (w["subtotal"], w["delivery_fee"], w["total"], w["items"][0]["rate"], w["handled_by"] != "", bool(w["handled_at"])),
+           (30000, 0, 30000, 15000, True, True))
+        st, r = sari.patch("web_order", o, {"status": "ready"})
+        check("done -> ready (backwards) is refused", st >= 400, (st, r))
+    finally:
+        api.patch("item", KHT, {"rate": 15000})
+        api.patch("outlet", RIU, {"online_delivery_fee": 10000})
+    o2, receipt2 = make("10.9.4.2", "Yoga")
+    if not o2:
+        return
+    eq("staff reject a new order", sari.patch("web_order", o2, {"status": "rejected"})[0], 200)
+    eq("a rejected order moves no further", sari.patch("web_order", o2, {"status": "accepted"})[0] >= 400, True)
+    o3, receipt3 = make("10.9.4.3", "Zara")
+    if not o3:
+        return
+    eq("Sari accepts it", sari.patch("web_order", o3, {"status": "accepted"})[0], 200)
+    st, r, _ = visitor("10.9.4.3").call("POST", receipt3 + "/cancel")
+    eq("a receipt cannot cancel an accepted order -> 409 order_not_cancellable", (st, err(r)), (409, "order_not_cancellable"))
+
+
+SCENARIOS = [scenario_online_order_model, scenario_online_order_links, scenario_online_order_visitor, scenario_online_order_limits, scenario_online_order_receipt, scenario_online_order_notice, scenario_online_order_staff]

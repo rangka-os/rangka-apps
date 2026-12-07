@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: online_order
-version: 1.0.0
+version: 1.1.0
 title: {id: Pesanan online, en: Online orders}
 summary:
   id: Pembeli membuka tautan katalog online tanpa akun, memilih barang dan mengirim pesanan; pesanannya masuk ke staf outlet.
