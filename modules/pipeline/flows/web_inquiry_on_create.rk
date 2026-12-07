@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
 # A visitor sent the open contact page `kontak` (runs only for records made by an open link). It follows whatsapp_to_lead:
-# a number already on a lead (also stored as 62... without '+') or on a customer starts no second lead, so the visitor
+# a number already on a lead (also stored as 62... without '+', or as 08... for an Indonesian number) or on a customer starts no second lead, so the visitor
 # never learns the number is known; the inquiry then gets an activity and the sales manager one notice. The phone is
 # never in the notice id. An activity needs a lead or a deal (rule linked), so a customer's number gets the notice and
 # the customer link on the inquiry but no activity.
@@ -11,10 +11,10 @@ on: web_inquiry.created
 if: "event.created_by.startsWith('portal:open:')"
 steps:
   - find: lead
-    where: "(event.phone != '' && (phone == event.phone || phone == event.phone.replace('+', ''))) || (event.phone == '' && event.email != '' && email == event.email)"
+    where: "(event.phone != '' && (phone == event.phone || phone == event.phone.replace('+', '') || (event.phone.startsWith('+62') && phone == '0' + event.phone.replace('+62', '')))) || (event.phone == '' && event.email != '' && email == event.email)"
     as: lead
   - find: customer
-    where: "event.phone != '' && (phone == event.phone || phone == event.phone.replace('+', ''))"
+    where: "event.phone != '' && (phone == event.phone || phone == event.phone.replace('+', '') || (event.phone.startsWith('+62') && phone == '0' + event.phone.replace('+62', '')))"
     as: customer
   - if: lead == null && customer == null
     create: lead

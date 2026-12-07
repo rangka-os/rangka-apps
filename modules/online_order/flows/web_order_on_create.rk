@@ -19,4 +19,4 @@ steps:
     outlet: event.outlet
     id: "'web:' + event.name"
     title: 'Pesanan online {event.name} di {ou.outlet_name}'
-    template: '{event.customer_name} pesan {event.item_count} porsi, {event.fulfilment == ''delivery'' ? ''diantar'' : ''ambil sendiri''}, total Rp {event.total}. Hubungi {event.customer_phone} untuk konfirmasi.'
+    template: '{event.customer_name} pesan {event.item_count} barang, {event.fulfilment == ''delivery'' ? ''diantar'' : ''ambil sendiri''}, total Rp {event.total}. Hubungi {event.customer_phone} untuk konfirmasi.'

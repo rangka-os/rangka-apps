@@ -60,7 +60,7 @@ def fits(page):
 
 
 def put_in_basket(page):
-    """Tap Kopi hitam, answer its option sheet when it opens (the first required choice), confirm and open the basket."""
+    """Tap Kopi hitam, answer its line-note sheet when it opens (the page declares `lines.note`; no option group), confirm and open the basket."""
     page.get_by_role("button", name=re.compile("Tambah Kopi hitam|di keranjang")).first.tap()
     sheet = page.get_by_role("dialog", name="Kopi hitam")
     expect(sheet).to_be_visible()

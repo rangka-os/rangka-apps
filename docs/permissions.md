@@ -264,8 +264,8 @@ a receipt waits for head office (approval `big_discount`). `MATRIX` rows live in
 
 A `web_order` is made only by the kernel's open-link route (page `katalog`), as the link's actor `portal:open:<link id>`:
 no role has create. Staff read it and move its status (flow `web_order_on_update`: one step at a time, the content is
-locked; only the buyer's receipt cancels). The new-order notice reaches the cashiers of the order's outlet and head
-office, not other outlets. `MATRIX` rows live in `tests/day_one_online_order.py`.
+locked; only the buyer's receipt cancels). The new-order notice reaches the cashiers of the order's outlet, head
+office and the owner (its body carries the buyer's phone), not other outlets' cashiers. The flat delivery fee applies only to Diantar (pickup is 0). `MATRIX` rows live in `tests/day_one_online_order.py`.
 
 | Model | cashier | outlet_staff | head_office |
 | --- | --- | --- | --- |

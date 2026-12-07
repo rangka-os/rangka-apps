@@ -4,7 +4,7 @@ version: 1.2.0
 title: {id: CRM, en: CRM}
 label: {id: Rangka CRM, en: Rangka CRM}
 rangka: '>=0.5'
-modules: {contacts: ^1.0, catalogue: ^1.0, pipeline: ^1.0, invoicing: ^1.0, outlets: ^1.0, users: ^1.0}
+modules: {contacts: ^1.0, catalogue: ^1.0, pipeline: ^1.1, invoicing: ^1.0, outlets: ^1.0, users: ^1.0}
 optional: {commission: ^1.0}
 dashboards: [crm_overview, sales_overview]
 menu:

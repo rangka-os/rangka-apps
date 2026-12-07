@@ -225,6 +225,7 @@ def scenario_online_order_receipt(api):
     st, c, _ = v.call("POST", receipt + "/cancel")
     o = api.get("web_order", name)
     eq("cancel through the receipt within 2 minutes -> 200, cancelled", (st, o["status"], c["order"]["status"]), (200, "cancelled", "cancelled"))
+    eq("a buyer's cancel records no handler (nobody handled it)", (o.get("handled_by") or "", o.get("handled_at") or ""), ("", ""))
     aud = [e for e in api.call("GET", "/api/v1/system/audit?kind=portal.order.cancel&limit=200")[1]["data"] if e.get("target") == f"web_order/{name}"]
     actor = aud[0]["actor"] if len(aud) == 1 else ""
     eq("the cancel is audited once, by the receipt's own actor (not the open link's)",
@@ -278,8 +279,8 @@ def scenario_online_order_staff(api):
     if not (base and sari):
         fail("online_order: link and member sari", "missing")
         return
-    def make(ip, name):
-        st, r, _ = create(visitor(ip), base, lines=[{"item": KHT, "qty": 2}], visitor={"name": name, "phone": "0818 1000 2000"}, fulfilment="pickup")
+    def make(ip, name, **extra):
+        st, r, _ = create(visitor(ip), base, lines=[{"item": KHT, "qty": 2}], visitor={"name": name, "phone": "0818 1000 2000"}, **({"fulfilment": "pickup"} | extra))
         if not check(f"an order for {name} -> 201", st == 201, (st, r)):
             return None, None
         CTX["oo_receipts"].append(r["url"])
@@ -296,18 +297,26 @@ def scenario_online_order_staff(api):
     st, r = sari.patch("web_order", o, {"status": "cancelled"})
     check("staff cannot set Dibatalkan pembeli", st >= 400, (st, r))
     eq("nothing changed by the refusals", api.get("web_order", o)["status"], "new")
-    # Review Focus 3: prices change after the order; the order keeps what the visitor saw
+    # Review Focus 3: prices change after the order; the order keeps what the visitor saw. A delivery order proves the fee.
+    od, _ = make("10.9.4.4", "Dewi", fulfilment="delivery", address="Jl. Contoh 7, Bandung")
+    if not od:
+        return
+    before = api.get("web_order", od)
+    eq("the delivery order starts with fee 10000, total 40000", (before["delivery_fee"], before["total"]), (10000, 40000))
     api.patch("item", KHT, {"rate": 18000})
     api.patch("outlet", RIU, {"online_delivery_fee": 15000})
     try:
-        for s in ("accepted", "ready", "done"):
-            eq(f"Sari moves it to {s}", sari.patch("web_order", o, {"status": s})[0], 200)
-        w = api.get("web_order", o)
+        for s_ in ("accepted", "ready", "done"):
+            eq(f"Sari moves the delivery order to {s_}", sari.patch("web_order", od, {"status": s_})[0], 200)
+        w = api.get("web_order", od)
         eq("subtotal, fee, line rate and handler kept after the owner changed prices",
            (w["subtotal"], w["delivery_fee"], w["total"], w["items"][0]["rate"], w["handled_by"] != "", bool(w["handled_at"])),
-           (30000, 0, 30000, 15000, True, True))
-        st, r = sari.patch("web_order", o, {"status": "ready"})
+           (30000, 10000, 40000, 15000, True, True))
+        st, r = sari.patch("web_order", od, {"status": "ready"})
         check("done -> ready (backwards) is refused", st >= 400, (st, r))
+        for fld, val in (("delivery_address", "Jl. Lain 9"), ("note", "ganti"), ("fulfilment", "pickup")):
+            st, r = sari.patch("web_order", od, {fld: val})
+            check(f"editing {fld} is refused (locked)", st >= 400 and "tidak bisa diubah" in json.dumps(r), (st, r))
     finally:
         api.patch("item", KHT, {"rate": 15000})
         api.patch("outlet", RIU, {"online_delivery_fee": 10000})

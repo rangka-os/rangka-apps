@@ -3,8 +3,8 @@ name: whatsapp_to_lead
 label: {id: Chat WhatsApp baru jadi lead}
 on: whatsapp_business.message_received
 steps:
-  - {find: lead, where: phone == event.from, as: lead}
-  - {find: customer, where: phone == event.from, as: customer}
+  - {find: lead, where: phone == event.from || phone == '+' + event.from, as: lead}
+  - {find: customer, where: phone == event.from || phone == '+' + event.from, as: customer}
   - if: lead == null && customer == null
     create: lead
     set:

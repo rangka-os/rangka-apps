@@ -31,5 +31,5 @@ steps:
     set: {reason: "'bad_step'", document: event.name}
   - {find: web_order, if: "event.before.status == 'new' && event.status != 'new'", where: name == event.name, as: me}
   - update: me
-    if: "event.before.status == 'new' && event.status != 'new'"
+    if: "event.before.status == 'new' && event.status != 'new' && event.status != 'cancelled'"
     set: {handled_by: user.name, handled_at: now()}

@@ -71,8 +71,12 @@ def scenario_web_inquiry_page(api):
     eq("stored: open-link actor, normalised phone, status new, the lead from the flow (not the pushed one), extra fields ignored",
        (q["created_by"].startswith("portal:open:"), q["phone"], q["status"], q.get("lead") not in (None, "", "LEAD-00031"), q["received_at"].startswith("2001")),
        (True, "+6281300009001", "new", True, False))
+    lead0 = api.get("lead", q["lead"]) if q.get("lead") else {}
+    eq("the stored lead is the visitor's (normalised phone, source website), not the pushed LEAD-00031",
+       (q.get("lead") != "LEAD-00031", lead0.get("phone"), lead0.get("source")), (True, "+6281300009001", "website"))
     eq("stored: subject and message as typed", (q["visitor_name"], q["subject"], q["message"]), ("Rudi", "Katering kantor", "Untuk 40 orang"))
-    check("the audit entry carries no phone", "9001" not in json.dumps([e for e in api.audit("portal.open.create") if q["name"] in json.dumps(e)]), "phone in audit")
+    mine_audit = [e for e in api.audit("portal.open.create") if q["name"] in json.dumps(e)]
+    check("the audit has an entry for the inquiry and it carries no phone", len(mine_audit) > 0 and "9001" not in json.dumps(mine_audit), mine_audit)
 
     st, r = send(v2, base, visitor={"name": "Rudi"}, subject="Tanya", message="Halo")
     check("no phone and no email -> 409 intake_refused with the rule's message, nothing stored",
@@ -144,6 +148,17 @@ def scenario_web_inquiry_lead(api):
     eq("a customer's number -> customer set, no lead", (st, q4["customer"], q4.get("lead") or ""), (201, cust["name"], ""))
     eq("a customer's inquiry has no activity (an activity needs a lead or deal) but still tells the sales manager",
        (q4.get("activity") or "", len(inbox(sm, "app.pipeline.web_inquiry_new", rec_link("web_inquiry", q4["name"])))), ("", 1))
+    # a lead that staff typed in local form
+    api.create("lead", {"lead_name": "Lokal", "phone": "081300009104", "source": "referral"})
+    st, r = send(mk(5), base, visitor={"name": "Lokal", "phone": "0813 0000 9104"}, subject="Harga", message="Minta daftar harga")
+    q5 = latest_inquiry(api)
+    eq("a lead stored as 08... -> 201, attached to it, no new lead",
+       (st, api.get("lead", q5["lead"])["lead_name"] if q5.get("lead") else None, count_leads_named(api, "Lokal")), (201, "Lokal", 1))
+    # a web lead (stored with '+') then the same person on WhatsApp (from without '+'): no second lead
+    ev = {"message_id": "wamid.WEBLEAD0001", "from": "6281300009101", "text": "Halo, soal katering", "profile_name": "Rudi", "kind": "text"}
+    st, _ = api.call("POST", "/api/v1/flows/whatsapp_to_lead/run", {"event": ev})
+    eq("a WhatsApp message from a web lead's number (no '+') attaches to that lead",
+       (st in (200, 201), count_leads_with(api, "+6281300009101"), count_leads_with(api, "6281300009101"), len(api.find("activity", f"lead == '{lead['name']}' && activity_type == 'whatsapp'"))), (True, 1, 0, 1))
     # not made through the page: the flow must not run
     st, own = api.create("web_inquiry", {"visitor_name": "Uji", "phone": "+6281300009109", "subject": "a", "message": "b"})
     if st in (200, 201):
