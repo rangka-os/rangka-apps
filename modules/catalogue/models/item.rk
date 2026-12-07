@@ -226,6 +226,9 @@ fields:
   # shown on the table QR page (module self_order, rangka-apps#119): a business with a shop and a cafe shares one
   # catalogue, so only ticked items reach the guests' menu
   - {name: qr_menu, type: check, label: {id: Tampil di menu QR meja}, help: {id: 'Centang menu yang boleh dipesan tamu dari QR di meja'}, in_filter: true}
+  # module online_order (rangka-os contract 0109): ticked items reach the open online catalogue page
+  - {name: sell_online, type: check, label: {id: Dijual di pesanan online}, in_filter: true, depends_on: app_installed('online_order')}
+  - {name: web_description, type: text, label: {id: Keterangan di katalog online}, help: {id: 'Paling banyak 280 huruf yang tampil'}, depends_on: app_installed('online_order')}
   # options chosen before the line enters the cart (rangka-os contract 0048 §1; rangka-apps#119 uses them on the table QR page)
   - {name: option_groups, type: table, of: item_option_group_row, label: {id: Grup pilihan}, help: {id: 'Pilihan seperti level pedas atau tambahan yang dipilih pembeli'}}
 
