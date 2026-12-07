@@ -81,6 +81,7 @@ def test_catalogue_phone(browser, k, api):
     try:
         page.goto(base)
         expect(page.get_by_text("Kopi hitam", exact=True)).to_be_visible()
+        expect(page.get_by_text("Roti tebal, selai cokelat lumer.")).to_be_visible()   # menu.description (0109 §3)
         assert fits(page), "menu overflows 375px"
         shot(page, "katalog-menu")
         put_in_basket(page)
