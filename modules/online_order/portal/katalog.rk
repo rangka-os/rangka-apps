@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/portal.json
+# "Pesan online" (rangka-os contract 0109, catalogue): head office switches a public address on per outlet
+# (/p/<org>/katalog/@<outlet-slug>); anyone opens it without an account, fills a basket and sends one order for pickup or
+# delivery. The kernel never reads a price or a fee from the request: line rates and the outlet's flat delivery fee come
+# from the item and outlet records. The buyer's only way back is the receipt link that the order answers.
+# No `options` in v1: an item with option groups is sold without choices, and the buyer writes them in the line note.
+type: catalogue
+index: true
+model: web_order
+label: {id: Pesan online, en: Order online}
+anchor: {model: outlet, field: outlet, title: outlet_name}
+menu:
+  model: item
+  filter: "sell_online && kind != 'material' && active != false"
+  title: item_name
+  price: rate
+  group_by: category
+  description: web_description
+lines: {field: items, item: item, qty: qty, note: note}
+visitor:
+  name:  {field: customer_name, required: true}
+  phone: {field: customer_phone, required: true}
+fulfilment:
+  field: fulfilment
+  values: [pickup, delivery]
+  address: {field: delivery_address, when: delivery}
+note: note
+status: {field: status, open: [new], cancel: cancelled}
+estimate: [subtotal, delivery_fee, total]
+receipt: [fulfilment, delivery_address, subtotal, delivery_fee, total, fee_note]
+share: [head_office]

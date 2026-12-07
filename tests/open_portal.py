@@ -2,6 +2,7 @@
 open links, /p/<org>/<page>[/@<slug>]. Every name 0109 left open is kept here, so a rename in the kernel changes one file.
 """
 import json
+import time
 import urllib.error
 import urllib.request
 
@@ -63,3 +64,42 @@ def trust_local_proxy(m, site):
 def field_names(model_meta):
     """The field names of one model out of GET /api/v1/meta."""
     return {f["name"] for f in (model_meta or {}).get("fields", [])}
+
+
+def fresh_form(v, base):
+    """The form token of `base`'s page data, after waiting out the 2 s floor (0109 section 5: 400 portal_form_stale sooner)."""
+    form = v.call("GET", base + "/data")[1]["form"]
+    time.sleep(2.1)
+    return form
+
+
+def create(v, base, lines, visitor=None, fulfilment=None, address=None, honeypot=False, wait=True, key=None, form=None, **extra):
+    """POST {base}/order as visitor `v` with a form token (a fresh one unless `form` is given; wait=False skips the 2 s sleep).
+    Extra keyword arguments go into the body as given, so a test can try to push a price or a status. Returns (status, body, headers)."""
+    if form is None:
+        if wait:
+            form = fresh_form(v, base)
+        else:
+            form = v.call("GET", base + "/data")[1]["form"]
+    body = {"lines": lines, FORM_KEY: form}
+    if visitor is not None:
+        body["visitor"] = visitor
+    if fulfilment is not None:
+        body["fulfilment"] = fulfilment
+    if address is not None:
+        body["address"] = address
+    if honeypot:
+        body[HONEYPOT_KEY] = "http://spam.example"
+    body.update(extra)
+    return v.call("POST", base + "/order", body, key=key)
+
+
+def err(r):
+    """The error code of a refused answer."""
+    return ((r or {}).get("error") or {}).get("code") if isinstance(r, dict) else None
+
+
+def header(h, name):
+    """A response header by name, whatever its case."""
+    low = name.lower()
+    return next((v for k, v in (h or {}).items() if k.lower() == low), "")
