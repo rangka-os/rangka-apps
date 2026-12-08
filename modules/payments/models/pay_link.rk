@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# "Link bayar": staff ask the payment gateway for a payment page (QRIS) for one submitted sales invoice. Saving the
+# record is the button: a flow on pay_link.created asks the gateway, through the business's own DOKU keys (connector
+# doku, flow pay_link_doku here) or through Rangka Cloud (connector doku_hosted, flow pay_link_doku_hosted in module
+# payments_hosted). The money comes back on the gateway's notification and drafts the invoice's payment, as always.
+# Why a record and not a button on the invoice: a model action can only run a kernel hook, never a flow or a
+# connector call, and a submitted invoice cannot be written. The flow sets `attempt` (a new page for the same invoice
+# and amount is a new attempt, so the gateway does not take it for a repeat of the first) and `request_job`.
+# payment_url and expires_at stay empty for now: a flow's call runs as a queued job after the flow commits and its
+# answer never comes back to a flow, so nothing can write the page's address here yet (kernel gap; the address is in
+# the job's result and in the gateway's back office).
+name: pay_link
+label: {id: Link bayar, en: Payment link}
+icon: link
+naming: LB-{YYYY}-{#####}
+title_field: sales_invoice
+permissions:
+  # write: the flow that asks the gateway runs as the person who saves the record and writes attempt and request_job
+  - {role: finance_manager, read: true, create: true, write: true, export: true}
+  - {role: sales_manager, read: true, create: true, write: true, export: true}
+  - {role: head_office, read: true}
+fields:
+  - {name: sales_invoice, type: link, to: sales_invoice, label: {id: Faktur}, required: true, set_once: true, in_list: true}
+  - {name: amount, type: currency, label: {id: Jumlah ditagih}, default: sales_invoice.outstanding, required: true, in_list: true}
+  - name: connector
+    type: select
+    label: {id: Lewat}
+    required: true
+    set_once: true
+    in_list: true
+    default: "app_installed('payments_hosted') ? 'doku_hosted' : 'doku'"
+    options:
+      - {value: doku, label: {id: DOKU (kunci sendiri)}}
+      - {value: doku_hosted, label: {id: DOKU dari Rangka Cloud}}
+  - {name: attempt, type: int, label: {id: Percobaan ke}, read_only: true, in_list: true}
+  - {name: request_job, type: int, label: {id: Nomor antrean permintaan}, read_only: true}
+  - {name: payment_url, type: data, label: {id: Alamat halaman bayar}, read_only: true}
+  - {name: expires_at, type: datetime, label: {id: Berlaku sampai}, read_only: true}
+rules:
+  - name: invoice_submitted
+    on: save
+    check: sales_invoice.docstatus == 1
+    message: {id: Link bayar hanya untuk faktur yang sudah diajukan}
+  - name: amount_within_outstanding
+    on: save
+    check: amount > 0 && amount <= sales_invoice.outstanding
+    message: {id: Jumlah link bayar harus lebih dari 0 dan paling banyak sisa tagihan faktur}
+  - name: hosted_needs_module
+    on: save
+    check: "connector != 'doku_hosted' || app_installed('payments_hosted')"
+    message: {id: 'DOKU dari Rangka Cloud belum aktif di usaha ini: pilih DOKU (kunci sendiri)'}
+views:
+  list:
+    columns: [name, sales_invoice, amount, connector, attempt]
+    sort: -name

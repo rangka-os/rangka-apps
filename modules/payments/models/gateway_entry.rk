@@ -1,0 +1,86 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# The gateway ledger (rangka-os contract 0063 §5): one row per movement of the business's own balance at a payment
+# gateway, append-only (contract 0026). A capture adds to the balance; a refund, fee, chargeback or payout (the
+# gateway settling to the bank account) takes from it; a returned payout adds back; an adjustment is either, with the
+# reason in `note`. Fees are their own rows, never netted into a capture. The sum of `amount` is what the gateway
+# still holds for the business, unsettled, and must equal the gateway's own balance at the same cut-off.
+# It lives in this core module, not in the module that fills it (payments_hosted for DOKU through Rangka Cloud), so
+# switching that service off hides no money history. The rows say which gateway they are from, so a module for the
+# owner's own gateway keys can post here too.
+# Rows are written only by flows the kernel starts from the gateway's signed events; entry_key (the event's own id) is
+# unique, so a retried or replayed event never posts twice. Nobody creates, edits or deletes a row by hand.
+name: gateway_entry
+label: {id: Buku besar gateway, en: Gateway ledger}
+icon: history
+naming: GWL-{YYYY}-{######}
+append_only: true
+title_field: entry_key
+permissions:
+  - {role: finance_manager, read: true, export: true}
+  - {role: head_office, read: true, export: true}
+fields:
+  - {name: entry_key, type: data, label: {id: ID mutasi}, required: true, unique: true}
+  - name: kind
+    type: select
+    label: {id: Jenis}
+    required: true
+    in_list: true
+    chip: true
+    options:
+      - {value: capture, label: {id: Pembayaran masuk}}
+      - {value: refund, label: {id: Refund}}
+      - {value: fee, label: {id: Biaya}}
+      - {value: chargeback, label: {id: Chargeback}}
+      - {value: payout, label: {id: Pencairan ke rekening}}
+      - {value: payout_returned, label: {id: Pencairan kembali}}
+      - {value: adjustment, label: {id: Penyesuaian}}
+  # Whole rupiah, signed: the effect on the balance the gateway holds for the business.
+  - {name: amount, type: currency, label: {id: Jumlah}, help: {id: 'Plus menambah saldo di gateway, minus mengurangi'}, required: true, in_list: true}
+  - name: gateway
+    type: select
+    label: {id: Gateway}
+    required: true
+    in_list: true
+    options:
+      - {value: doku, label: {id: DOKU}}
+      - {value: xendit, label: {id: Xendit}}
+      - {value: midtrans, label: {id: Midtrans}}
+  - {name: gateway_ref, type: data, label: {id: ID transaksi gateway}, index: true, in_list: true}
+  # The document the money is for (a sales invoice or a cashier receipt), as the gateway sends it back.
+  - {name: external_id, type: data, label: {id: Dokumen}, index: true, in_list: true}
+  # The payment this row is about: the original payment of a refund or chargeback. A capture's payment is found by
+  # gateway_ref (one live payment per id, gateway_ref_claim): the two are made by separate flows from the same event.
+  - {name: payment, type: link, to: payment, label: {id: Pembayaran}}
+  - name: method
+    type: select
+    label: {id: Metode}
+    options:
+      - {value: qris, label: {id: QRIS}}
+      - {value: va, label: {id: Virtual account}}
+      - {value: ewallet, label: {id: E-wallet}}
+      - {value: other, label: {id: Lainnya}}
+  # Payout rows only: the bank's name and the account's last 4 digits, never a full account number.
+  - {name: payout_ref, type: data, label: {id: Rekening tujuan pencairan}}
+  - {name: occurred_at, type: datetime, label: {id: Waktu}, required: true, in_list: true}
+  - {name: note, type: text, label: {id: Catatan}}
+rules:
+  - name: amount_matches_kind
+    on: save
+    check: >-
+      ((kind == 'capture' || kind == 'payout_returned') && amount > 0) ||
+      ((kind == 'refund' || kind == 'fee' || kind == 'chargeback' || kind == 'payout') && amount < 0) ||
+      (kind == 'adjustment' && amount != 0)
+    message: {id: 'Tanda jumlah tidak cocok dengan jenis mutasi (masuk plus, keluar minus)'}
+views:
+  list:
+    columns: [name, occurred_at, kind, amount, gateway, gateway_ref, external_id]
+    filters: [kind, gateway]
+    sort: -occurred_at
+  form:
+    layout:
+      - section: {id: Mutasi}
+        columns:
+          - [entry_key, kind, amount, gateway, occurred_at]
+          - [gateway_ref, external_id, payment, method, payout_ref]
+      - section: {id: Catatan}
+        fields: [note]

@@ -22,7 +22,7 @@ roles: [head_office, finance_manager, sales_manager]
 home: {dashboard: piutang_ringkas}
 menu:
   - group: {id: Faktur dan piutang}
-    items: [sales_invoice, payment, invoice_reminder, withholding]
+    items: [sales_invoice, payment, invoice_reminder, withholding, pay_link, gateway_entry]
   - group: {id: Pelanggan}
     items: [customer, item, uom, bank_account]
 onboarding:

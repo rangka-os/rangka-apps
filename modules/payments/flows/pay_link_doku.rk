@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# A pay_link through the business's own DOKU keys (connector doku): ask DOKU Checkout for a QRIS payment page for the
+# invoice. The attempt is one more than the earlier links of the same invoice and amount, so a new page after the
+# first expired is not taken for a repeat (doku.create_checkout is idempotent on invoice, amount and attempt). The
+# call is queued and runs after this save; DOKU's notification of the payment drafts the payment (payment_from_doku).
+name: pay_link_doku
+label: {id: 'Link bayar: minta halaman bayar DOKU'}
+on: pay_link.created
+if: event.connector == 'doku'
+steps:
+  - {find_all: pay_link, where: "sales_invoice == event.sales_invoice && amount == event.amount && name != event.name", as: earlier}
+  - {find: pay_link, where: name == event.name, as: link}
+  - call: doku.create_checkout
+    with:
+      external_id: event.sales_invoice
+      amount: event.amount
+      attempt: size(earlier) + 1
+      methods: "['QRIS']"
+    as: req
+  - update: link
+    set: {attempt: size(earlier) + 1, request_job: "'job' in req ? req.job : 0"}

@@ -291,6 +291,8 @@ What the modules need that the kernel does not do yet. "Harness gap" is the chec
 | No hook fills `consignment_settlement` qty sold from the sale moves | K-o | head office types qty sold from the "Titipan terjual" chart; the test checks the chart's numbers equal the POS sales | none |
 | No file export for Coretax (Digunggung XML) | B4 + X6 `coretax_xml` | `ritel_tax` shows the monthly numbers only | none |
 | Imports see only `row` in CEL (no `org`, no `tax`) | S7 | import rules cannot read the PPN rate or the org; the Moka and daily-form imports carry no tax logic | none (S7 is merged: a kernel without imports makes `Moka import: upload, preview, commit, duplicates` fail) |
+| A model action runs only a kernel hook (`hook:`), never a flow or a connector call | engine (model `actions`) | no "Buat link bayar" button on a submitted invoice: staff save a `pay_link` record (payments 1.8), whose `created` flow calls `doku.create_checkout` or `doku_hosted.create_payment` | none |
+| A flow's `call:` is a queued job after commit; its output (`payment_url`, `expires_at`) never returns to a flow or a record | engine / connectors (0002 §A.3) | `pay_link.payment_url` and `expires_at` stay empty; the page's address is only in the job's result and in DOKU's back office | none (the scenario checks the queued call's input) |
 
 No row above is a `GAP` line any more: record-event flows (rangka-os #34), `read_only` on child rows, `min_rows` on save and
 date-dependent computes (rangka-os #42) and the `dpp_ratio` text (rangka-os #37) are closed and checked as `OK`/`FAIL`. `stock.post_moves` / `stock.reverse_moves` on `demo-jasa` (the `stock` module is optional for
