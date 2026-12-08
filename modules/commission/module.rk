@@ -6,7 +6,7 @@
 # statement per employee and period; the payroll fill flows put the statements of the slip's tax month into the payslip
 # as piece_income (taxed, outside the BPJS wage). Commission is not computed from Raka: it only proposes rules.
 name: commission
-version: 1.0.0
+version: 1.0.1
 title: {id: Komisi, en: Commission}
 summary:
   id: Komisi staf dari penjualan kasir dan faktur, rekap bulanan, masuk ke slip gaji.
@@ -14,4 +14,4 @@ summary:
 category: people
 icon: percent-line
 requires: {rangka: '>=0.5', users: ^1.2, catalogue: ^1.5, outlets: ^1.0}
-optional: {pos: ^1.0, invoicing: ^1.0, distribution: ^1.0, payroll: ^2.2}
+optional: {pos: ^1.15, invoicing: ^1.0, distribution: ^1.0, payroll: ^2.2}
