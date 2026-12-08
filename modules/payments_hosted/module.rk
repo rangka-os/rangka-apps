@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
+name: payments_hosted
+version: 1.0.0
+title: {id: Pembayaran dari Rangka Cloud, en: Payments from Rangka Cloud}
+summary:
+  id: Terima QRIS dan link bayar lewat akun DOKU usahamu yang disiapkan Rangka Cloud, dengan buku besar gateway.
+  en: Take QRIS and payment links through the DOKU account Rangka Cloud sets up for your business, with a gateway ledger.
+category: payments
+icon: secure-payment-line
+# The ◆ payment service (rangka-os contract 0063 §5): this module plus the host connector doku_hosted. Each business is
+# its own DOKU sub-merchant; DOKU holds and settles the money, the kernel keeps the owner's record. Rangka Cloud
+# switches it on with one change set (config.modules + config.connectors) the owner approves.
+# - Every DOKU movement Rangka Cloud forwards (trigger entry_posted, signed with this business's own key) becomes one
+#   row of the gateway ledger (gateway_entry, core payments, so switching the service off hides nothing):
+#   flow gateway_entry_from_doku_hosted.
+# - A capture for a submitted sales invoice drafts its payment, gateway doku, with the gateway_ref_claim guard, as the
+#   owner-keys flow payment_from_doku does: flow payment_from_doku_hosted. A capture for a cashier receipt is in the
+#   ledger only for now; the owner is told.
+# - A refund tells the owner (flow payment_refund_from_doku_hosted); nothing is cancelled.
+# - Staff ask for a payment page with a pay_link record (core payments): flow pay_link_doku_hosted.
+# Phase 1 has no refund, statement or balance action (contract 0063 Open 2); the daily reconciliation comes with them.
+requires: {rangka: '>=0.5', users: ^1.0, contacts: ^1.0, invoicing: ^1.0, payments: ^1.8}
+# a capture whose document is a cashier receipt (pos_sale) is recognised, ledger only for now
+optional: {pos: ^1.0}
