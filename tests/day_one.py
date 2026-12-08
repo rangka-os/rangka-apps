@@ -3131,6 +3131,11 @@ MATRIX = {
                             "head_office": _R, "sales_rep": _R, "field_sales": _R, "project_admin": _R},
     "gateway_ref_claim": {"finance_manager": {"read", "create", "write", "export"}, "sales_manager": {"read", "create", "write", "export"},
                           "head_office": {"read", "create", "write"}},
+    # the gateway ledger (append_only): rows come from the gateway's signed events only, so nobody has create
+    "gateway_entry": {"finance_manager": {"read", "export"}, "head_office": {"read", "export"}},
+    # a payment page for a submitted invoice; write: the asking flow notes attempt and request_job as the saver
+    "pay_link": {"finance_manager": {"read", "create", "write", "export"}, "sales_manager": {"read", "create", "write", "export"},
+                 "head_office": {"read"}},
     "invoice_reminder": {"finance_manager": {"read", "create", "write", "delete", "export"}, "sales_manager": {"read", "create", "write", "delete", "export"},
                          "sales_rep": {"read", "create"}},
     "bank_transaction_claim": {"finance_manager": {"read", "create", "write", "export"}, "sales_manager": {"read", "create", "write", "export"},
@@ -3210,7 +3215,7 @@ _CHECKED = ("read", "create", "write", "delete", "submit", "cancel", "amend", "e
 
 # append_only ledgers (contract 0026): /meta reports no create, write, delete or import for anyone; the create grant in
 # MATRIX is what the role's flows need to post rows.
-APPEND_ONLY = {"project_ledger", "stock_adjustment_value"}
+APPEND_ONLY = {"project_ledger", "stock_adjustment_value", "gateway_entry"}
 
 
 # Member grants (rangka-os contract 0074): every member holds them next to their own role, read-only own records here.
@@ -5944,6 +5949,7 @@ import day_one_midtrans  # noqa: E402
 import day_one_pos_export  # noqa: E402
 import day_one_whatsapp  # noqa: E402
 import day_one_whatsapp_order  # noqa: E402
+import day_one_doku_hosted  # noqa: E402
 import day_one_kitchen  # noqa: E402
 import day_one_self_order  # noqa: E402
 import day_one_online_order  # noqa: E402
@@ -5980,6 +5986,7 @@ day_one_midtrans.bind(sys.modules[__name__])
 day_one_pos_export.bind(sys.modules[__name__])
 day_one_whatsapp.bind(sys.modules[__name__])   # also registers demo-whatsapp (orgs, kernel env, setup)
 day_one_whatsapp_order.bind(sys.modules[__name__])
+day_one_doku_hosted.bind(sys.modules[__name__])
 day_one_kitchen.bind(sys.modules[__name__])
 day_one_self_order.bind(sys.modules[__name__])   # after day_one_pos and day_one_kitchen (their members)
 day_one_online_order.bind(sys.modules[__name__])   # after day_one_self_order (Sari's client)
@@ -6019,6 +6026,8 @@ SCENARIOS = {
     "demo-kepingan-keuangan": day_one_keuangan.SCENARIOS + [scenario_permissions, day_one_accounting.scenario_accounting],
 }
 SCENARIOS["demo-whatsapp"] = day_one_whatsapp.SCENARIOS + day_one_whatsapp_order.SCENARIOS   # orders need its shift and key
+# QRIS through DOKU from Rangka Cloud and the gateway ledger: after the WhatsApp scenarios (their paid cashier receipt)
+SCENARIOS["demo-whatsapp"] += day_one_doku_hosted.SCENARIOS
 SCENARIOS["demo-karyawan"] = day_one_karyawan.SCENARIOS + day_one_commission.SCENARIOS_KARYAWAN + [scenario_permissions]
 SCENARIOS["demo-salon"] = day_one_appointments.SCENARIOS + [scenario_permissions]
 # module promotions on demo-jasa: the invoice promo as a new line's default discount, before the permission matrix

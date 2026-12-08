@@ -59,6 +59,8 @@ outlet_supervisor): their flows create guard records only those roles are grante
 | bank_transaction | r c w e i | r c w d e i | | | r c w e i | | |
 | payment | all | all | | | r c w s p if `direction == 'pay'` (vendor payments only) | | |
 | gateway_ref_claim (written by the payment flows) | r c w e | r c w e | | | r c w | | |
+| gateway_entry (gateway ledger, `append_only`, contract 0026: rows come only from the gateway's signed events, so nobody creates, edits or deletes one; the owner reads all) | | r e | | | r e | | |
+| pay_link (a payment page for a submitted invoice; write: its flow notes attempt and request_job as the person who saves it) | r c w e | r c w e | | | r | | |
 | bank_transaction_claim (written by the bank_statement flows) | r c w e | r c w e | | | r c w | | |
 | purchase_request | | | all | r c w s | all | r c w s | |
 | purchase_order | | r p | all | | all | | |
