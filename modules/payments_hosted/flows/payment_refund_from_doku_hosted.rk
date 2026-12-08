@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# A DOKU refund forwarded by Rangka Cloud (connector doku_hosted, trigger entry_posted, kind refund, amount negative):
+# the money went back to the payer from the DOKU balance. As with the owner-keys flow payment_refund_from_doku, nothing
+# is booked or cancelled here (no credit note or money-out document yet): the owner is told the document, the amount,
+# DOKU's id and the payment it was for, to record the return. The ledger row, which names that payment, is posted by
+# gateway_entry_from_doku_hosted.
+name: payment_refund_from_doku_hosted
+label: {id: 'Refund DOKU dari Rangka Cloud diberitahukan ke pemilik'}
+on: doku_hosted.entry_posted
+if: event.kind == 'refund'
+idempotency: string(event.entry_key)
+steps:
+  - find: payment
+    where: "string(event.gateway_ref) != '' && gateway_ref == string(event.gateway_ref) && docstatus != 2"
+    as: paid
+  - notify: owner
+    if: paid != null
+    channel: email
+    template: {id: 'Refund DOKU Rp {string(event.amount)} untuk {string(event.external_id)}, pembayaran {paid.name}. Catat pengembaliannya.'}
+  - notify: owner
+    if: paid == null
+    channel: email
+    template: {id: 'Refund DOKU Rp {string(event.amount)} untuk {string(event.external_id)} ({string(event.gateway_ref)}). Catat pengembaliannya.'}

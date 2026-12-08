@@ -50,10 +50,11 @@ MEMBERS = [("sari", "cashier", "sari.wa@contohwarung.test", "Sari Contoh", RIU),
 
 
 def site_env(m):
-    """The kernel of this site serves the host connector and keeps connector values in the database."""
+    """The kernel of this site serves the host connectors (doku_hosted: tests/day_one_doku_hosted.py) and keeps connector
+    values in the database."""
     os_dir, binary, _ = m.lib_env()
     key = subprocess.run([binary, "keygen"], capture_output=True, text=True).stdout.strip()
-    return {"RANGKA_HOST_CONNECTORS": "rangka_whatsapp", "RANGKA_MASTER_KEY": key}
+    return {"RANGKA_HOST_CONNECTORS": "rangka_whatsapp,doku_hosted", "RANGKA_MASTER_KEY": key}
 
 
 def bind(m):
