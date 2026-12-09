@@ -223,9 +223,10 @@ fields:
   - name: unpaid_deduction
     type: currency
     label: {id: Potongan hari tidak dibayar, en: Unpaid days deduction}
-    # never more than what leaves the days present paid at salary / 25 (21): a month of 26 or 27 working days with more
-    # unpaid days than the divisor still pays the days worked (audit 114 r2 L1)
-    compute: "pay_basis == 'monthly' ? min(round(monthly_salary * unpaid_days * 1.0 / (payroll_run.workdays_per_week == 5 ? 21 : 25)), max(0, monthly_salary - round(monthly_salary * days * 1.0 / (payroll_run.workdays_per_week == 5 ? 21 : 25)))) : round(day_rate * unpaid_days)"
+    # salary / 25 (21) per unpaid day, never more than the salary. Only when the unpaid days exceed the divisor (a month
+    # of 26 or 27 working days with more unpaid days than that) the cut stops where the days present stay paid at the
+    # same rate (audit 114 r2 L1, r3 finding 2)
+    compute: "pay_basis == 'monthly' ? (unpaid_days > (payroll_run.workdays_per_week == 5 ? 21 : 25) ? max(0, monthly_salary - round(monthly_salary * days * 1.0 / (payroll_run.workdays_per_week == 5 ? 21 : 25))) : min(round(monthly_salary * unpaid_days * 1.0 / (payroll_run.workdays_per_week == 5 ? 21 : 25)), monthly_salary)) : round(day_rate * unpaid_days)"
   # How unpaid_deduction was worked out, printed on the slip (rangka-apps#114). A monthly salary is cut by salary / 25
   # (21 in a five-day week) per day; a daily worker is paid for the days present only, so an unpaid day is already out of
   # `days` and the amount (daily wage x unpaid days) is shown as what was not paid, never taken off base_pay twice.
