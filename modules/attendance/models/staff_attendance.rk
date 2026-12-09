@@ -23,7 +23,9 @@ title_field: employee_name
 #
 # Privacy: positions and selfies are personal data (UU PDP). Staff read only their own logs (permission if: below, which
 # also filters lists and dashboards); the outlet supervisor reads the logs of their outlets (row scope outlet); head
-# office reads all. The selfie is an attachment of this record and is readable by whoever can read the record.
+# office reads all. The selfie is an attachment of this record and is readable by whoever can read the record, so no
+# other role gets a read grant here: finance pays from the attendance summaries (days present and worked_dates), never
+# from the logs (rangka-apps#114 audit r3 finding 3).
 permissions:
   # Staff: only their own logs, at their own outlets (cashier and outlet_staff are also row scoped by outlet). No cancel,
   # no delete.
@@ -39,9 +41,6 @@ permissions:
   # No amend: a wrong log is cancelled and replaced by a manual log, so a measured clock-in, position and selfie can
   # never be carried over to another employee, outlet or day (audit 2026-11-19 F1). Delete removes a stuck draft.
   - {role: head_office, read: true, create: true, write: true, delete: true, submit: true, cancel: true, export: true, print: true}
-  # Finance reads the submitted logs when it fills payslips: a day with a log is paid as worked and never cut or paid as
-  # leave, whatever outlet the log is at (rangka-apps#114 audit r2 finding 2).
-  - {role: finance_manager, read: true}
 fields:
   # The member's own employee record (contract 0056). Rule employee_self: only head office names someone else.
   - name: employee

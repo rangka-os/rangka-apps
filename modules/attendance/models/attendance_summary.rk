@@ -31,6 +31,9 @@ fields:
   - {name: early_min_total, type: int, label: {id: Total pulang cepat (menit)}, read_only: true}
   - {name: overtime_hours, type: float, label: {id: Jam lembur}, read_only: true, in_list: true}
   - {name: worked_min_total, type: int, label: {id: Total lama kerja (menit)}, read_only: true}
+  # The dates of the days present, comma separated (YYYY-MM-DD): payroll takes a leave day that was worked off the leave
+  # from these, at any outlet, without reading the logs (rangka-apps#114 audit r3 finding 3).
+  - {name: worked_dates, type: text, label: {id: Tanggal hadir}, read_only: true}
   # Approved leave inside the period (module leave, rangka-apps#114), working days only (every day for a type counting
   # calendar days) less public holidays: paid leave and unpaid leave apart. A day on leave is not an absence. Payroll
   # reads unpaid_leave_days into the slip's unpaid_days. 0 without the leave module.

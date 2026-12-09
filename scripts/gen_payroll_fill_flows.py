@@ -34,10 +34,12 @@ out = os.path.join(ROOT, "modules", "payroll", "flows")
 # a leave day exactly once, in the run that makes the employee's slip (one slip per worker per tax month). A leave day
 # is a working day of the RUN's week (workdays_per_week, the one source of the week for money: flows
 # payroll_run_leave_week_* refuse a run whose week differs from the leave types'), inside the run's period, not a
-# public holiday, and not a day the employee has a submitted log at any outlet: a day worked is paid as a day present
-# and never also as leave or cut (r2 finding 2, a log approved late included; the snapshot catches it at submit).
-# A type counting calendar days (maternity) is paid on working days too (r2 finding 6). `leaves`, `lhols` and `alogs`
-# are read by LEAVE_READS; the employee is an expression.
+# public holiday, and not a day worked: a date in the worked_dates of any live attendance summary of the employee, at
+# any outlet (r2 finding 2: a day worked is paid as a day present and never also as leave or cut; a log approved late
+# reaches a summary when its period is submitted, and the snapshot catches it at submit). Payroll reads the summaries,
+# never the logs, so finance sees no position or selfie (audit 114 r3 finding 3). A type counting calendar days
+# (maternity) is paid on working days too (r2 finding 6). `leaves`, `lhols` and `wsums` are read by LEAVE_READS; the
+# employee is an expression.
 W = "(run.workdays_per_week == 5 ? 5 : 6)"
 LO = "(r.date_from > run.period_from ? r.date_from : run.period_from)"
 HI = "(r.date_to < run.period_to ? r.date_to : run.period_to)"
@@ -48,8 +50,8 @@ HOLS = f"lhols.filter(h, h.holiday_date >= {LO} && h.holiday_date <= {HI} && day
 
 
 def leave_days(emp, unpaid):
-    worked = (f"alogs.filter(l, l.employee == {emp} && l.work_date >= {LO} && l.work_date <= {HI}"
-              f" && days_between('2000-01-03', l.work_date) % 7 < {W} && !lhols.exists(h, h.holiday_date == l.work_date)).size()")
+    worked = (f"wsums.filter(s, s.employee == {emp}).map(s, s.worked_dates.split(',').filter(d, d != '' && d >= {LO} && d <= {HI}"
+              f" && days_between('2000-01-03', d) % 7 < {W} && !lhols.exists(h, h.holiday_date == d)).size()).sum()")
     kind = "r.is_unpaid" if unpaid else "!r.is_unpaid"
     return f"leaves.filter(r, r.employee == {emp} && {kind}).map(r, max(0, {WDAYS} - {HOLS} - {worked})).sum()"
 
@@ -107,17 +109,17 @@ att_unpaid: "{SUMU}"
 att_leave: "{SUMLV}"'''
 
 
-# What leave_days() reads: the submitted logs of the period at every outlet, then the public holidays and the approved
-# leave in it (the order of attendance_period_on_submit, contract 0025 lock order).
+# What leave_days() reads: the live summaries over the period at every outlet (their worked_dates), then the public
+# holidays and the approved leave in it (the order of attendance_period_on_submit, contract 0025 lock order).
 LEAVE_READS = '''- if: "app_installed('attendance')"
   then:
-    - find_all: staff_attendance
-      where: "docstatus == 1 && work_date >= run.period_from && work_date <= run.period_to"
-      as: alogs
+    - find_all: attendance_summary
+      where: "!cancelled && period_from <= run.period_to && period_to >= run.period_from"
+      as: wsums
   else:
     - find_all: payslip
       where: "name == ''"
-      as: alogs
+      as: wsums
 - if: "app_installed('leave')"
   then:
     - find_all: public_holiday
