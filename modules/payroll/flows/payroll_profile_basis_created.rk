@@ -6,9 +6,6 @@ label: {id: Riwayat dasar gaji dimulai}
 # finds the history. Runs as finance.
 on: payroll_profile.created
 steps:
-  - find: worker
-    where: name == event.worker
-    as: w
   - find: pay_basis_period
     where: worker == event.worker
     as: had
@@ -16,6 +13,5 @@ steps:
     create: pay_basis_period
     set:
       worker: event.worker
-      employee: "w != null ? w.employee : ''"
       pay_basis: event.pay_basis
       valid_from: "'1900-01-01'"

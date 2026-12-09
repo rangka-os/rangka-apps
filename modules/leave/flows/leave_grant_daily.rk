@@ -73,11 +73,13 @@ steps:
     as: joints
   # How each employee was paid on each day (module payroll, model pay_basis_period, audit 114 r4 finding 1): a cuti
   # bersama counts on the annual balance only on a day the employee was paid monthly. An employee with no history yet
-  # falls back to the current active payroll profile. Without module payroll every balance pays it.
+  # falls back to the current active payroll profile. History rows are matched by worker through the worker's current
+  # employee link (dworkers), so a link made after the profile keeps the history (audit 114 r5 finding 1). Without
+  # module payroll every balance pays it.
   - if: "app_installed('payroll')"
     then:
       - find_all: pay_basis_period
-        where: employee != ''
+        where: worker != ''
         as: bps
       - find_all: payroll_profile
         where: active && pay_basis == 'daily'
@@ -117,7 +119,7 @@ steps:
           # rule: the employee's first balance
           opening_days: "p.opening_year > 0 ? (p.opening_year == int(truncate(('as_of' in event ? event.as_of : today()), 4)) ? p.opening_used : 0) : (bals.exists(b, b.employee == p.employee) ? 0 : p.opening_used)"
           used: "p.opening_year > 0 ? (p.opening_year == int(truncate(('as_of' in event ? event.as_of : today()), 4)) ? p.opening_used : 0) : (bals.exists(b, b.employee == p.employee) ? 0 : p.opening_used)"
-          joint_used: "(lt.joint_deducts ? joints.filter(h, h.holiday_date >= (add_months(p.join_date, 12) > (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01') ? add_months(p.join_date, 12) : (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01')) && h.holiday_date <= (truncate(('as_of' in event ? event.as_of : today()), 4) + '-12-31') && days_between('2000-01-03', h.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6) && !(bps.exists(x, x.employee == p.employee) ? bps.exists(x, x.employee == p.employee && x.pay_basis == 'daily' && x.valid_from <= h.holiday_date && (x.valid_until == '' || h.holiday_date < x.valid_until)) : dworkers.exists(w, w.employee == p.employee && dprofs.exists(q, q.worker == w.name)))).size() : 0)"
+          joint_used: "(lt.joint_deducts ? joints.filter(h, h.holiday_date >= (add_months(p.join_date, 12) > (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01') ? add_months(p.join_date, 12) : (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01')) && h.holiday_date <= (truncate(('as_of' in event ? event.as_of : today()), 4) + '-12-31') && days_between('2000-01-03', h.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6) && !(bps.exists(x, dworkers.exists(w, w.employee == p.employee && w.name == x.worker)) ? bps.exists(x, dworkers.exists(w, w.employee == p.employee && w.name == x.worker) && x.pay_basis == 'daily' && x.valid_from <= h.holiday_date && (x.valid_until == '' || h.holiday_date < x.valid_until)) : dworkers.exists(w, w.employee == p.employee && dprofs.exists(q, q.worker == w.name)))).size() : 0)"
   # Every morning each balance of the year (and of last year in January) is recomputed from the records (audit 114 r3
   # finding 1): used from the approved requests less the days worked (a log submitted on a leave day gives the day back
   # here, r2 finding 5), joint_used from the cuti bersama on the days the employee was paid monthly (r4 finding 1). A
@@ -127,8 +129,8 @@ steps:
     do:
       - if: >-
           (b.year == int(truncate(('as_of' in event ? event.as_of : today()), 4)) || ((truncate(('as_of' in event ? event.as_of : today()), 7) == truncate(('as_of' in event ? event.as_of : today()), 4) + '-01') && b.year == int(truncate(('as_of' in event ? event.as_of : today()), 4)) - 1))
-          && ((b.opening_days + yreqs.filter(r, r.employee == b.employee && r.year == b.year).map(r, max(0, r.days - wlogs.filter(l, l.employee == r.employee && l.work_date >= r.date_from && l.work_date <= r.date_to && (r.calendar || (days_between('2000-01-03', l.work_date) % 7 < r.week_days && !yhols.exists(h, h.holiday_date == l.work_date)))).size())).sum()) != b.used || (lt.joint_deducts ? joints.filter(h, h.holiday_date >= b.valid_from && h.holiday_date <= b.valid_to && days_between('2000-01-03', h.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6) && !(bps.exists(x, x.employee == b.employee) ? bps.exists(x, x.employee == b.employee && x.pay_basis == 'daily' && x.valid_from <= h.holiday_date && (x.valid_until == '' || h.holiday_date < x.valid_until)) : dworkers.exists(w, w.employee == b.employee && dprofs.exists(q, q.worker == w.name)))).size() : 0) != b.joint_used)
+          && ((b.opening_days + yreqs.filter(r, r.employee == b.employee && r.year == b.year).map(r, max(0, r.days - wlogs.filter(l, l.employee == r.employee && l.work_date >= r.date_from && l.work_date <= r.date_to && (r.calendar || (days_between('2000-01-03', l.work_date) % 7 < r.week_days && !yhols.exists(h, h.holiday_date == l.work_date)))).size())).sum()) != b.used || (lt.joint_deducts ? joints.filter(h, h.holiday_date >= b.valid_from && h.holiday_date <= b.valid_to && days_between('2000-01-03', h.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6) && !(bps.exists(x, dworkers.exists(w, w.employee == b.employee && w.name == x.worker)) ? bps.exists(x, dworkers.exists(w, w.employee == b.employee && w.name == x.worker) && x.pay_basis == 'daily' && x.valid_from <= h.holiday_date && (x.valid_until == '' || h.holiday_date < x.valid_until)) : dworkers.exists(w, w.employee == b.employee && dprofs.exists(q, q.worker == w.name)))).size() : 0) != b.joint_used)
         update: b
         set:
           used: "b.opening_days + yreqs.filter(r, r.employee == b.employee && r.year == b.year).map(r, max(0, r.days - wlogs.filter(l, l.employee == r.employee && l.work_date >= r.date_from && l.work_date <= r.date_to && (r.calendar || (days_between('2000-01-03', l.work_date) % 7 < r.week_days && !yhols.exists(h, h.holiday_date == l.work_date)))).size())).sum()"
-          joint_used: "(lt.joint_deducts ? joints.filter(h, h.holiday_date >= b.valid_from && h.holiday_date <= b.valid_to && days_between('2000-01-03', h.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6) && !(bps.exists(x, x.employee == b.employee) ? bps.exists(x, x.employee == b.employee && x.pay_basis == 'daily' && x.valid_from <= h.holiday_date && (x.valid_until == '' || h.holiday_date < x.valid_until)) : dworkers.exists(w, w.employee == b.employee && dprofs.exists(q, q.worker == w.name)))).size() : 0)"
+          joint_used: "(lt.joint_deducts ? joints.filter(h, h.holiday_date >= b.valid_from && h.holiday_date <= b.valid_to && days_between('2000-01-03', h.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6) && !(bps.exists(x, dworkers.exists(w, w.employee == b.employee && w.name == x.worker)) ? bps.exists(x, dworkers.exists(w, w.employee == b.employee && w.name == x.worker) && x.pay_basis == 'daily' && x.valid_from <= h.holiday_date && (x.valid_until == '' || h.holiday_date < x.valid_until)) : dworkers.exists(w, w.employee == b.employee && dprofs.exists(q, q.worker == w.name)))).size() : 0)"

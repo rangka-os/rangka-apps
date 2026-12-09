@@ -8,7 +8,10 @@ title_field: worker
 # including) valid_until, '' = still. Written only by flows when finance makes a payroll profile or changes its pay
 # basis (payroll_profile_basis_*); a row made by hand is refused (pay_basis_period_guard_created). Module leave reads it
 # to take a cuti bersama off the annual balance by how the employee was paid ON THAT DAY (monthly: paid, so the day
-# counts; daily: not paid, so it does not), never by today's pay basis (rangka-apps#114 audit r4 finding 1). Head
+# counts; daily: not paid, so it does not), never by today's pay basis (rangka-apps#114 audit r4 finding 1). Rows are
+# keyed by worker only: leave finds them through the worker's CURRENT employee link, so a worker linked to (or moved to)
+# an employee account after the profile was made keeps its history (audit r5 finding 1). A change takes effect on the
+# day it is saved (valid_from = the save date), not on a date typed elsewhere. Head
 # office reads it because the cuti bersama flows run as head office; it holds no amount.
 permissions:
   - {role: finance_manager, read: true, create: true, write: true}
@@ -16,7 +19,6 @@ permissions:
   - {role: head_office, read: true}
 fields:
   - {name: worker, type: link, to: worker, label: {id: Tenaga kerja}, read_only: true, in_list: true}
-  - {name: employee, type: link, to: user, label: {id: Karyawan}, read_only: true, in_list: true}
   - name: pay_basis
     type: select
     label: {id: Dasar gaji}
@@ -29,6 +31,6 @@ fields:
   - {name: valid_until, type: date, label: {id: Sampai sebelum}, read_only: true, in_list: true}
 views:
   list:
-    columns: [worker, employee, pay_basis, valid_from, valid_until]
+    columns: [worker, pay_basis, valid_from, valid_until]
     filters: [worker, pay_basis]
     sort: -valid_from
