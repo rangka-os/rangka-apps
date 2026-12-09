@@ -33,6 +33,9 @@ fields:
       - {value: casual_after_permanent, label: {id: Slip tetap terakhir belum dihitung ulang}}
       - {value: attendance_changed, label: {id: Rekap absen berubah sejak slip diisi}}
       - {value: advance_open, label: {id: Kasbon sebelumnya belum lunas}}
+      - {value: opening_twice, label: {id: Penghasilan sebelumnya kedua}}
+      - {value: opening_overlap, label: {id: Penghasilan sebelumnya bertumpuk dengan slip}}
+      - {value: opening_counted, label: {id: Penghasilan sebelumnya sudah dihitung}}
   - name: document
     type: data
     label: {id: Dokumen}
@@ -97,3 +100,16 @@ rules:
     on: save
     check: reason != 'advance_open'
     message: {id: 'Pekerja ini masih punya kasbon yang belum lunas; satu kasbon per pekerja sampai lunas'}
+  # payroll_opening (audit 2026-12-08 F1)
+  - name: opening_twice
+    on: save
+    check: reason != 'opening_twice'
+    message: {id: 'Pekerja ini sudah punya penghasilan sebelumnya dari asal yang sama di tahun pajak ini; batalkan yang lama dulu'}
+  - name: opening_overlap
+    on: save
+    check: reason != 'opening_overlap'
+    message: {id: 'Bulan penghasilan sebelumnya dari usaha ini tidak boleh sama atau sesudah bulan slip gaji yang sudah diajukan di sini'}
+  - name: opening_counted
+    on: save
+    check: reason != 'opening_counted'
+    message: {id: 'Slip masa pajak terakhir pekerja ini sudah menghitung penghasilan sebelumnya; batalkan slip itu dulu'}

@@ -4,7 +4,10 @@
   allowances, overtime and other income; InsurancePaidByEmployer the employer JKK, JKM and BPJS Kesehatan counted in
   the bruto; TantiemBonusThr the THR; PensionContributionJhtThtFee the employee JHT and JP. The rows are those whose last
   tax month is the period's month. Status FullYear (full_year) is January to December, else PartialYear (partial_year); NumberOfMonths is 0 for both
-  (the DJP sheet: 0 unless Annualized). */}}
+  (the DJP sheet: 0 unless Annualized). A worker who handed over a previous employer's 1721-A1 (payroll_opening, PMK
+  168/2023 Lampiran contoh I.2.2.2) is WorkForSecondEmployer Yes with that slip's number in PrevWhTaxSlip: Coretax reads
+  the net and the tax of that slip itself; the income parts here are this employer's only (months this business paid
+  before its payroll was kept here are in them). */}}
 <A1Bulk xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 	<TIN>{{.Doc.seller_tin}}</TIN>
 	<ListOfA1>
@@ -13,7 +16,7 @@
 {{- $tin := digits .nik}}
 {{- if eq (len (digits .npwp)) 16}}{{$tin = digits .npwp}}{{else if eq (len (digits .npwp)) 15}}{{$tin = print "0" (digits .npwp)}}{{end}}
 		<A1>
-			<WorkForSecondEmployer>No</WorkForSecondEmployer>
+			<WorkForSecondEmployer>{{if .prior_a1_number}}Yes{{else}}No{{end}}</WorkForSecondEmployer>
 			<TaxPeriodMonthStart>{{dec .month_start 0}}</TaxPeriodMonthStart>
 			<TaxPeriodMonthEnd>{{dec .month_end 0}}</TaxPeriodMonthEnd>
 			<TaxPeriodYear>{{.tax_year}}</TaxPeriodYear>
@@ -35,7 +38,11 @@
 			<TantiemBonusThr>{{dec .bonus_thr 0}}</TantiemBonusThr>
 			<PensionContributionJhtThtFee>{{dec .pension_contribution 0}}</PensionContributionJhtThtFee>
 			<Zakat>0</Zakat>
+			{{- if .prior_a1_number}}
+			<PrevWhTaxSlip>{{.prior_a1_number}}</PrevWhTaxSlip>
+			{{- else}}
 			<PrevWhTaxSlip xsi:nil="true"/>
+			{{- end}}
 			<TaxCertificate>N/A</TaxCertificate>
 			<Article21IncomeTax>0</Article21IncomeTax>
 			<IDPlaceOfBusinessActivity>{{$d.seller_nitku}}</IDPlaceOfBusinessActivity>
