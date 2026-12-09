@@ -7,7 +7,10 @@
 # of the payment: the flow's idempotency key and the payment's gateway_ref, claimed in gateway_ref_claim BEFORE the
 # payment is made, so two notifications racing (DOKU retries at +30 min, +6 h, +12 h) record one payment.
 # A notification for an unknown or cancelled invoice records nothing and tells the owner: the money is at DOKU.
-# Method: DOKU channel QRIS is qris, a VIRTUAL_ACCOUNT channel or service is va, the rest other.
+# Method: a channel starting with QRIS (Checkout sends QRIS_DOKU) or service QRIS is qris, a channel starting with
+# VIRTUAL_ACCOUNT or service VIRTUAL_ACCOUNT is va, the rest other.
+# gateway_ref is DOKU's original request id, or the invoice number when DOKU sends none (QRIS): one Checkout invoice
+# number is one payment. paid_amount is whole rupiah, null for a fraction, which tells the owner instead.
 name: payment_from_doku
 label: {id: Pembayaran DOKU jadi pembayaran faktur}
 on: doku.payment_notified
@@ -52,8 +55,8 @@ steps:
       payment_date: today()
       amount: "double(string(event.paid_amount))"
       method: >-
-        'channel' in event && event.channel == 'QRIS' ? 'qris'
-        : (('channel' in event && event.channel.startsWith('VIRTUAL_ACCOUNT')) || ('service' in event && event.service == 'VIRTUAL_ACCOUNT') ? 'va' : 'other')
+        ('channel' in event && string(event.channel).startsWith('QRIS')) || ('service' in event && string(event.service) == 'QRIS') ? 'qris'
+        : (('channel' in event && string(event.channel).startsWith('VIRTUAL_ACCOUNT')) || ('service' in event && string(event.service) == 'VIRTUAL_ACCOUNT') ? 'va' : 'other')
       gateway: "'doku'"
       gateway_ref: event.gateway_ref
       reference: inv.name

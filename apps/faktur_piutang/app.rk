@@ -22,10 +22,14 @@ roles: [head_office, finance_manager, sales_manager]
 home: {dashboard: piutang_ringkas}
 menu:
   - group: {id: Faktur dan piutang}
-    items: [sales_invoice, payment, invoice_reminder, withholding]
+    items: [sales_invoice, payment, invoice_reminder, withholding, pay_link, gateway_entry]
   - group: {id: Pelanggan}
     items: [customer, item, uom, bank_account]
 onboarding:
   - ask: {id: 'Apakah usaha kamu PKP (memungut PPN)?'}
     options: ['true', 'false']
     sets: tax.pkp
+# Approval presets are opt-in (docs/presets/approvals/README.md): the answer 'ya' makes Raka copy the preset to custom/.
+  - ask: {id: 'Mau pasang Persetujuan diskon besar? Faktur dengan diskon di atas 20% menunggu persetujuan dulu.'}
+    options: ['ya', 'tidak']
+    sets: approvals.big_discount

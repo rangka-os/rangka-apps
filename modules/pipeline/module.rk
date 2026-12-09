@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: pipeline
-version: 1.0.0
+version: 1.1.0
 title: {id: Pipeline penjualan, en: Sales pipeline}
 summary:
   id: Lead, peluang dan aktivitas penjualan sampai closing.
@@ -10,3 +10,8 @@ icon: funnel-line
 requires: {rangka: '>=0.5', contacts: ^1.0, users: ^1.0}
 optional: {invoicing: ^1.0}
 hooks: [crm.convert_lead, crm.mark_won]
+notices:
+  - name: web_inquiry_new
+    label: {id: Pesan baru dari web}
+    severity: info
+    to: [owner, sales_manager]

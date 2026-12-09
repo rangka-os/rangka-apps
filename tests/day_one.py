@@ -13,6 +13,9 @@ Exit 1 on any fail, and on any gap with --strict. The last line reads `N ok · M
 """
 import argparse
 import atexit
+import base64
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -105,6 +108,9 @@ SITE_ENV = {}
 SITE_SETUP = {}
 
 
+KERNELS = {}   # base URL -> Kernel, so Api.login finds the two-factor state of the kernel it signs in to
+
+
 class Kernel:
     """A temp Postgres plus `rangka serve` for one site."""
 
@@ -129,6 +135,10 @@ class Kernel:
         self.state_dir = state_dir
         self.plan_site = False  # test_plan_site added the test plan
         self.sold_plan = None   # `rangka plan show --json` of the site as sold, before the test plan (contract 0028)
+        # kernel contract 0100: the second step of a password sign-in. Per email: the TOTP secret Api.login enrolled,
+        # the recovery codes it was given and the last 30-second step it answered (a code works once).
+        self.two_factor = {}
+        KERNELS[self.base] = self
 
     def args(self):
         return ["--apps", os.path.join(ROOT, "apps"), "--site", self.site_dir, "--connectors", self.connectors, "--db", self.db]
@@ -234,6 +244,32 @@ class Kernel:
 
 # ---------- REST client
 
+_TWO_FACTOR = {}   # base -> email -> two-factor state, for a server no Kernel of this run started
+
+
+def totp(secret_b32, step):
+    """RFC 6238 (HMAC-SHA-1, 6 digits, 30-second steps) of a base32 secret, as an authenticator app computes it."""
+    key = base64.b32decode(secret_b32.upper() + "=" * (-len(secret_b32) % 8))
+    mac = hmac.new(key, step.to_bytes(8, "big"), hashlib.sha1).digest()
+    off = mac[-1] & 0x0F
+    return "%06d" % ((int.from_bytes(mac[off:off + 4], "big") & 0x7FFFFFFF) % 1_000_000)
+
+
+def _next_totp(state):
+    """The code of the next step this account has not answered yet. The kernel takes the current step and one either
+    side but each step only once (contract 0100 §3), so quick sign-ins of one account use the current step and the
+    next, and a third waits for the clock to move on."""
+    while True:
+        now = int(time.time())
+        cur = now // 30
+        lowest = cur - 1 if now % 30 < 20 else cur   # the previous step only while it cannot fall out of the window
+        step = max(lowest, state.get("last", 0) + 1)
+        if step <= cur + 1:
+            state["last"] = step
+            return totp(state["secret"], step)
+        time.sleep((cur + 1) * 30 - now + 0.5)
+
+
 class Api:
     def __init__(self, base, cookie=""):
         self.base = base
@@ -241,20 +277,67 @@ class Api:
 
     @classmethod
     def login(cls, base, email, password, org=None):
-        """A client signed in as `email` (POST /auth/login) in `org` (default: the user's first membership), or None when refused."""
+        """A client signed in as `email` (POST /auth/login) in `org` (default: the user's first membership), or None when refused.
+
+        Kernel contract 0100: a password sign-in of someone who must use two-factor (`two_factor: owners` in every
+        site's system.rk) opens a pending session first. Like a real owner, the client enrols once per account (its
+        TOTP secret and recovery codes kept in the Kernel's `two_factor`) and answers the code at later sign-ins."""
         body = {"email": email, "password": password}
         if org:
             body["org"] = org
-        req = urllib.request.Request(base + "/auth/login", data=json.dumps(body).encode(),
-                                     method="POST", headers={"Content-Type": "application/json"})
+        st, out, cookie = cls._post(base, "/auth/login", body, "")
+        if st != 200 or not cookie:
+            return None
+        step = (out or {}).get("step")
+        if not step:
+            return cls(base, cookie)
+        state = (KERNELS[base].two_factor if base in KERNELS else _TWO_FACTOR.setdefault(base, {})).setdefault(email, {})
+        if step == "two_factor_enrol":
+            st, en, _ = cls._post(base, "/auth/two-factor/enrol", {}, cookie)
+            if st != 200 or not en.get("secret"):   # 202 email_code or 403 enrol_code_required: a test kernel mails nothing
+                print(f"  two-factor enrolment of {email} refused: {st} {en}", file=sys.stderr)
+                return None
+            state.update(secret=en["secret"], last=0, recovery=[])
+            st, res, full = cls._post(base, "/auth/two-factor/confirm", {"code": _next_totp(state)}, cookie)
+            if st == 200 and full:
+                state["recovery"] = list(res.get("recovery_codes") or [])
+                return cls(base, full)
+            print(f"  two-factor confirmation of {email} refused: {st} {res}", file=sys.stderr)
+            return None
+        if step == "two_factor":
+            if state.get("secret"):
+                code = _next_totp(state)
+            elif state.get("recovery"):
+                code = state["recovery"].pop()
+            else:
+                print(f"  {email} has two-factor on but this run did not enrol it", file=sys.stderr)
+                return None
+            st, res, full = cls._post(base, "/auth/two-factor/verify", {"code": code}, cookie)
+            if st == 200 and full:
+                return cls(base, full)
+            print(f"  two-factor code of {email} refused: {st} {res}", file=sys.stderr)
+        return None
+
+    @staticmethod
+    def _post(base, path, body, cookie):
+        """POST JSON without following anything: (status, answer, "rk_session=..." it set or the one sent)."""
+        h = {"Content-Type": "application/json"}
+        if cookie:
+            h["Cookie"] = cookie
+        req = urllib.request.Request(base + path, data=json.dumps(body).encode(), method="POST", headers=h)
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
                 for c in r.headers.get_all("Set-Cookie") or []:
                     if c.startswith("rk_session="):
-                        return cls(base, c.split(";")[0])
-        except urllib.error.HTTPError:
-            pass
-        return None
+                        cookie = c.split(";")[0]
+                raw = r.read()
+                return r.status, (json.loads(raw) if raw else {}), cookie
+        except urllib.error.HTTPError as e:
+            raw = e.read()
+            try:
+                return e.code, json.loads(raw), ""
+            except ValueError:
+                return e.code, {"raw": raw.decode(errors="replace")[:200]}, ""
 
     def headers(self, extra=None):
         h = dict(extra or {})
@@ -378,6 +461,16 @@ def invoice_body(customer, item, rate=10_000_000, qty=1, **extra):
 
 def eq(name, got, want):
     check(name, got == want, f"got {got!r}, want {want!r}")
+
+
+def check_session_org(name, cl, org):
+    """cl's /auth/me is its own password session in org. dev-open answers a missing or pending session (the unfinished
+    second step of kernel contract 0100) with the owner of the first org, so a second org's requests would quietly run
+    in the first one."""
+    st, me = cl.call("GET", "/auth/me")
+    me = me or {}
+    eq(f"{name} is a real session in {org} (not dev-open)",
+       (st, me.get("via"), (me.get("org") or {}).get("id"), (me.get("user") or {}).get("org")), (200, "session", org, org))
 
 
 def services(api):
@@ -532,6 +625,9 @@ def scenario_masters_jasa(api):
     if org2 is None:
         fail("sign in to CV Contoh Pelatihan", "login refused")
         return
+    # dev-open stands in for a missing or pending session with the owner of the first org: a sign-in that did not
+    # finish (the two-factor step of kernel contract 0100) would run every request below in PT Contoh Inspeksi
+    check_session_org("the owner's sign-in to CV Contoh Pelatihan", org2, "cv_contoh_pelatihan")
     st, pl2 = org2.create("price_list", {"list_name": "Harga pelatihan 2026", "items": [{"item": "BRG-0001", "uom": "UOM-001", "rate": 9_500_000}]})
     check("create a price list in CV Contoh Pelatihan", st == 201, (st, pl2))
     eq("each PT sees only its own price list", ([p["list_name"] for p in api.list("price_list")], [p["list_name"] for p in org2.list("price_list")]),
@@ -2727,7 +2823,8 @@ def scenario_project_margin(api):
             check("once the expense is cancelled, its bill can be cancelled", st == 200, (st, resp))
     # a project invoice with DPP 0 (fully discounted) submits and cancels: its post and reverse rows have distinct keys
     st, z = fm.create("sales_invoice", {"customer": customer, "project": p, "discount_amount": 1_000_000, "items": [{"item": ndt, "qty": 1, "rate": 1_000_000}]})
-    zn = submit_doc(fm, "sales_invoice", z["name"], "finance submits a DPP 0 project invoice", force=True) if st == 201 else None
+    # the owner submits it: the big discount preset of demo-jasa (docs/presets/approvals) holds a 100% discount for the owner
+    zn = submit_doc(api, "sales_invoice", z["name"], "owner submits a DPP 0 project invoice", force=True) if st == 201 else None
     if zn:
         st, resp = fm.verb("sales_invoice", zn, "cancel")
         check("the DPP 0 project invoice can be cancelled (no entry_key clash)", st == 200, (st, resp))
@@ -3130,6 +3227,11 @@ MATRIX = {
                             "head_office": _R, "sales_rep": _R, "field_sales": _R, "project_admin": _R},
     "gateway_ref_claim": {"finance_manager": {"read", "create", "write", "export"}, "sales_manager": {"read", "create", "write", "export"},
                           "head_office": {"read", "create", "write"}},
+    # the gateway ledger (append_only): rows come from the gateway's signed events only, so nobody has create
+    "gateway_entry": {"finance_manager": {"read", "export"}, "head_office": {"read", "export"}},
+    # a payment page for a submitted invoice; write: the asking flow notes attempt and request_job as the saver
+    "pay_link": {"finance_manager": {"read", "create", "write", "export"}, "sales_manager": {"read", "create", "write", "export"},
+                 "head_office": {"read"}},
     "invoice_reminder": {"finance_manager": {"read", "create", "write", "delete", "export"}, "sales_manager": {"read", "create", "write", "delete", "export"},
                          "sales_rep": {"read", "create"}},
     "bank_transaction_claim": {"finance_manager": {"read", "create", "write", "export"}, "sales_manager": {"read", "create", "write", "export"},
@@ -3178,6 +3280,9 @@ MATRIX = {
     "payroll_profile": {"finance_manager": {"read", "create", "write", "export", "import", "print"}, "project_admin": _R},
     "payroll_run": {"finance_manager": {"read", "create", "write", "export", "print"}, "project_admin": _R},   # no delete: slips point at it
     "payroll_close": {"finance_manager": _ALL, "project_admin": _R},
+    # PPh 21 Coretax exports (rangka-apps#128): finance's; the annual summary is made by flows, staff read their own (MEMBER)
+    "pph21_period": {"finance_manager": _ALL - {"submit", "cancel", "amend"}},
+    "pph21_annual": {"finance_manager": {"read", "create", "write", "export", "print"}},
     # kasbon: finance gives it; staff draft their own request (rangka-apps#117, permission if: own rows), never submit
     "cash_advance": {"finance_manager": _ALL, "project_admin": _R, "employee": _OWN_REQ, "cashier": _OWN_REQ, "outlet_staff": _OWN_REQ,
                      "outlet_supervisor": _OWN_REQ},
@@ -3218,11 +3323,11 @@ _CHECKED = ("read", "create", "write", "delete", "submit", "cancel", "amend", "e
 
 # append_only ledgers (contract 0026): /meta reports no create, write, delete or import for anyone; the create grant in
 # MATRIX is what the role's flows need to post rows.
-APPEND_ONLY = {"project_ledger", "stock_adjustment_value"}
+APPEND_ONLY = {"project_ledger", "stock_adjustment_value", "gateway_entry"}
 
 
 # Member grants (rangka-os contract 0074): every member holds them next to their own role, read-only own records here.
-MEMBER = {"payslip": _RP, "attendance_summary": _R, "staff_attendance": _R, "cash_advance": _R, "cash_advance_balance": _R,
+MEMBER = {"payslip": _RP, "pph21_annual": _RP, "attendance_summary": _R, "staff_attendance": _R, "cash_advance": _R, "cash_advance_balance": _R,
           "leave_request": _R, "leave_balance": _R, "leave_profile": _R, "expense_claim": _R, "claim_settlement": _R, "shift_assignment": _R, "shift_swap": _R}
 
 
@@ -4501,7 +4606,14 @@ def scenario_dashboards_fnb(api):
     nm, cm = {}, {}
     for x in sales:
         nm[x["date"][:7]] = nm.get(x["date"][:7], 0) + x["net_total"]
-        cm[x["date"][:7]] = cm.get(x["date"][:7], 0) + x["cogs_total"]
+    # the chart reads the stock moves by posting month: a return booked today against a sale of last month lowers this
+    # month's cost, not the sale's month (an expectation by sale date failed on the first days of a month)
+    sold = api.list("stock_move", filter="voucher_type == 'outlet_sales' || voucher_type == 'outlet_return'", limit=1000)
+    check("stock_recap cost moves fit one page", len(sold) < 1000, len(sold))
+    for m in sold:
+        if m.get("sold_cost"):
+            cm[m["posting_date"][:7]] = cm.get(m["posting_date"][:7], 0) + m["sold_cost"]
+    cm = {k: round(v) for k, v in cm.items() if round(v)}
     eq("stock_recap net sales by month (total, all outlets)", chart_map(ws["net_by_month"]), nm)
     eq("stock_recap cogs by month", chart_map(ws["cogs_by_month"]), cm)
     eq("stock_recap net sales by outlet (period)", chart_map(ws["net_by_outlet"]),
@@ -5932,9 +6044,11 @@ import day_one_produksi  # noqa: E402
 import day_one_accounting  # noqa: E402
 import day_one_keuangan  # noqa: E402
 import day_one_payroll  # noqa: E402
+import day_one_ebupot21  # noqa: E402
 import day_one_returns  # noqa: E402
 import day_one_rental  # noqa: E402
 import day_one_courses  # noqa: E402
+import day_one_approval_presets  # noqa: E402
 import day_one_subscriptions  # noqa: E402
 import day_one_pos  # noqa: E402
 import day_one_moka  # noqa: E402
@@ -5943,7 +6057,11 @@ import day_one_midtrans  # noqa: E402
 import day_one_pos_export  # noqa: E402
 import day_one_whatsapp  # noqa: E402
 import day_one_whatsapp_order  # noqa: E402
+import day_one_doku_hosted  # noqa: E402
 import day_one_kitchen  # noqa: E402
+import day_one_self_order  # noqa: E402
+import day_one_online_order  # noqa: E402
+import day_one_web_inquiry  # noqa: E402
 import day_one_attendance  # noqa: E402
 import day_one_staff  # noqa: E402
 import day_one_automation  # noqa: E402
@@ -5951,6 +6069,7 @@ import day_one_staff_attendance  # noqa: E402
 import day_one_promotions  # noqa: E402
 import day_one_warehouses  # noqa: E402
 import day_one_loyalty  # noqa: E402
+import day_one_commission  # noqa: E402
 import day_one_karyawan  # noqa: E402
 import day_one_leave  # noqa: E402
 import day_one_fixed_assets  # noqa: E402
@@ -5964,6 +6083,7 @@ day_one_produksi.bind(sys.modules[__name__])
 day_one_accounting.bind(sys.modules[__name__])
 day_one_keuangan.bind(sys.modules[__name__])
 day_one_payroll.bind(sys.modules[__name__])
+day_one_ebupot21.bind(sys.modules[__name__])
 day_one_returns.bind(sys.modules[__name__])
 day_one_rental.bind(sys.modules[__name__])   # also registers demo-sewa (orgs, members, matrix rows)
 day_one_courses.bind(sys.modules[__name__])
@@ -5975,7 +6095,11 @@ day_one_midtrans.bind(sys.modules[__name__])
 day_one_pos_export.bind(sys.modules[__name__])
 day_one_whatsapp.bind(sys.modules[__name__])   # also registers demo-whatsapp (orgs, kernel env, setup)
 day_one_whatsapp_order.bind(sys.modules[__name__])
+day_one_doku_hosted.bind(sys.modules[__name__])
 day_one_kitchen.bind(sys.modules[__name__])
+day_one_self_order.bind(sys.modules[__name__])   # after day_one_pos and day_one_kitchen (their members)
+day_one_online_order.bind(sys.modules[__name__])   # after day_one_self_order (Sari's client)
+day_one_web_inquiry.bind(sys.modules[__name__])
 day_one_attendance.bind(sys.modules[__name__])
 day_one_staff.bind(sys.modules[__name__])
 day_one_automation.bind(sys.modules[__name__])
@@ -5983,6 +6107,7 @@ day_one_staff_attendance.bind(sys.modules[__name__])   # also adds the demo-fnb 
 day_one_promotions.bind(sys.modules[__name__])   # after day_one_pos and day_one_kitchen (their members)
 day_one_warehouses.bind(sys.modules[__name__])
 day_one_loyalty.bind(sys.modules[__name__])   # after day_one_promotions (same members)
+day_one_commission.bind(sys.modules[__name__])   # after day_one_pos and day_one_loyalty (same members)
 day_one_karyawan.bind(sys.modules[__name__])   # also registers demo-karyawan (orgs, members, setup)
 day_one_leave.bind(sys.modules[__name__])
 day_one_fixed_assets.bind(sys.modules[__name__])
@@ -5991,26 +6116,29 @@ day_one_shifts.bind(sys.modules[__name__])   # after day_one_staff_attendance (i
 day_one_appointments.bind(sys.modules[__name__])   # also registers demo-salon (orgs, members, kernel env, setup)
 day_one_offline.bind(sys.modules[__name__])   # after day_one_pos (CTX kernel and org)
 day_one_lots.bind(sys.modules[__name__])
+day_one_approval_presets.bind(sys.modules[__name__])
 
 SCENARIOS = {
-    "kopi-senja": [scenario_invoicing, scenario_dashboards_crm, scenario_permissions, scenario_crm_roles, scenario_payment_methods],
+    "kopi-senja": [scenario_invoicing, scenario_dashboards_crm] + day_one_web_inquiry.SCENARIOS["kopi-senja"] + [scenario_permissions, scenario_crm_roles, scenario_payment_methods],
     "demo-jasa": [scenario_masters_jasa, scenario_quotation, scenario_line_discount_chain, scenario_cross_links, scenario_fx_jasa, scenario_print_descriptions, scenario_orders, scenario_workforce, scenario_projects, scenario_payments, scenario_procurement,
-                  scenario_prints_jasa, scenario_coretax, scenario_tax_jasa, scenario_roles_jasa, scenario_billing_milestones, scenario_project_costs, scenario_project_margin, scenario_manpower_recap, scenario_cost_visibility, scenario_milestone_money, scenario_permissions, scenario_dashboards_jasa, scenario_money_rail, scenario_payment_methods, scenario_credit_limit_warning, scenario_payment_instruction, scenario_xendit_callbacks, scenario_bank_booked],
-    "demo-fnb": [scenario_fnb_fixtures, scenario_stock, scenario_stock_access, scenario_po_approval_fnb, scenario_outlet_sales, scenario_dashboards_fnb, scenario_prints_fnb, scenario_print_descriptions, scenario_permissions, scenario_payment_methods, scenario_bank_account_delete] + day_one_returns.SCENARIOS_FNB,
+                  scenario_prints_jasa, scenario_coretax, scenario_tax_jasa, scenario_roles_jasa, scenario_billing_milestones, scenario_project_costs, scenario_project_margin, scenario_manpower_recap, scenario_cost_visibility, scenario_milestone_money, scenario_permissions, scenario_dashboards_jasa, scenario_money_rail, scenario_payment_methods, scenario_credit_limit_warning, scenario_payment_instruction, scenario_xendit_callbacks, scenario_bank_booked] + day_one_approval_presets.SCENARIOS_JASA,
+    "demo-fnb": [scenario_fnb_fixtures, scenario_stock, scenario_stock_access, scenario_po_approval_fnb, scenario_outlet_sales, scenario_dashboards_fnb, scenario_prints_fnb, scenario_print_descriptions, scenario_permissions, scenario_payment_methods, scenario_bank_account_delete] + day_one_returns.SCENARIOS_FNB + day_one_approval_presets.SCENARIOS_FNB,
     "demo-ritel": [scenario_ritel_fixtures, scenario_ritel_item_master, scenario_ritel_opening_stock, scenario_ritel_consignment_in, scenario_ritel_sales, scenario_ritel_loyverse,
                    scenario_ritel_purchase, scenario_ritel_transfer_count, scenario_ritel_settlement, scenario_ritel_takings, scenario_dashboards_ritel, scenario_ritel_access,
                    scenario_permissions, scenario_payment_methods] + day_one_returns.SCENARIOS_RITEL + [scenario_bank_takings],
     "demo-grosir": day_one_grosir.SCENARIOS + [scenario_payment_instruction, scenario_permissions, scenario_payment_methods],
     "demo-produksi": day_one_produksi.SCENARIOS + [scenario_permissions, scenario_payment_methods],
-    "demo-manpower": day_one_payroll.SCENARIOS + day_one_attendance.SCENARIOS + [scenario_permissions],
+    "demo-manpower": day_one_payroll.SCENARIOS + day_one_ebupot21.SCENARIOS + day_one_attendance.SCENARIOS + [scenario_permissions],
     "demo-sewa": day_one_rental.SCENARIOS + [scenario_permissions],
     "demo-kursus": day_one_courses.SCENARIOS + [scenario_permissions, day_one_accounting.scenario_accounting],
     "demo-langganan": day_one_subscriptions.SCENARIOS + day_one_loyalty.SCENARIOS_LANGGANAN + [scenario_permissions, day_one_accounting.scenario_accounting],
-    "demo-kasir": day_one_pos.SCENARIOS + day_one_kitchen.SCENARIOS + day_one_promotions.SCENARIOS + day_one_loyalty.SCENARIOS + day_one_offline.SCENARIOS + [scenario_permissions, day_one_accounting.scenario_accounting],
+    "demo-kasir": day_one_pos.SCENARIOS + day_one_kitchen.SCENARIOS + day_one_self_order.SCENARIOS + day_one_online_order.SCENARIOS + day_one_promotions.SCENARIOS + day_one_loyalty.SCENARIOS + day_one_offline.SCENARIOS + day_one_commission.SCENARIOS + [scenario_permissions, day_one_accounting.scenario_accounting],
     "demo-kepingan-keuangan": day_one_keuangan.SCENARIOS + [scenario_permissions, day_one_accounting.scenario_accounting],
 }
 SCENARIOS["demo-whatsapp"] = day_one_whatsapp.SCENARIOS + day_one_whatsapp_order.SCENARIOS   # orders need its shift and key
-SCENARIOS["demo-karyawan"] = day_one_karyawan.SCENARIOS + day_one_leave.SCENARIOS + [scenario_permissions]
+# QRIS through DOKU from Rangka Cloud and the gateway ledger: after the WhatsApp scenarios (their paid cashier receipt)
+SCENARIOS["demo-whatsapp"] += day_one_doku_hosted.SCENARIOS
+SCENARIOS["demo-karyawan"] = day_one_karyawan.SCENARIOS + day_one_commission.SCENARIOS_KARYAWAN + day_one_leave.SCENARIOS + [scenario_permissions]
 SCENARIOS["demo-salon"] = day_one_appointments.SCENARIOS + [scenario_permissions]
 # module promotions on demo-jasa: the invoice promo as a new line's default discount, before the permission matrix
 _i = SCENARIOS["demo-jasa"].index(scenario_permissions)

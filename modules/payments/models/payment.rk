@@ -96,6 +96,9 @@ fields:
     options:
       - {value: xendit, label: {id: Xendit}}
       - {value: doku, label: {id: DOKU}}
+      # DOKU through Rangka Cloud (module payments_hosted): the business's own DOKU sub-account, kept apart from 'doku'
+      # (the owner's own keys) because the money sits at DOKU until it settles (rangka-os contract 0063 §5)
+      - {value: doku_hosted, label: {id: DOKU dari Rangka Cloud}}
       - {value: midtrans, label: {id: Midtrans}}
   - name: gateway_ref
     type: data

@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# One line of an online order. The rate is a default set when the order is made, so a later price change does not
+# move an order the buyer already saw.
+name: web_order_item
+is_child: true
+fields:
+  - {name: item, type: link, to: item, label: {id: Barang}, required: true}
+  - {name: qty, type: int, label: {id: Qty}, default: '1'}
+  - {name: note, type: data, label: {id: Catatan}}
+  - {name: description, type: data, label: {id: Uraian}, compute: item.item_name}
+  - {name: rate, type: currency, label: {id: Harga}, default: item.rate, read_only: true}
+  - {name: amount, type: currency, label: {id: Jumlah}, compute: round(qty * rate)}

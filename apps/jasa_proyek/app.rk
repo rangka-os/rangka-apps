@@ -45,7 +45,7 @@ menu:
   - group: {id: Tenaga kerja}
     items: [worker]
   - group: {id: Penggajian}
-    items: [payroll_run, payslip, payroll_close, payroll_profile, cash_advance]
+    items: [payroll_run, payslip, payroll_close, payroll_profile, cash_advance, pph21_period, pph21_annual]
   - group: {id: Keuangan}
     items: [payment, bank_transaction, invoice_reminder, withholding, vendor_bill, bank_account]
   - group: {id: Pembelian}
@@ -69,3 +69,13 @@ onboarding:
     sets: settings.business_line
   - ask: {id: 'Berapa PT yang kamu kelola?'}
     sets: seed.orgs
+# Approval presets are opt-in (docs/presets/approvals/README.md): the answer 'ya' makes Raka copy the preset to custom/.
+  - ask: {id: 'Mau pasang Persetujuan PO di atas batas? Pesanan pembelian di atas Rp 5.000.000 menunggu persetujuan dulu.'}
+    options: ['ya', 'tidak']
+    sets: approvals.po_threshold
+  - ask: {id: 'Mau pasang Persetujuan pengeluaran? Pembayaran keluar dan tagihan pemasok di atas Rp 5.000.000 menunggu persetujuan dulu.'}
+    options: ['ya', 'tidak']
+    sets: approvals.spending
+  - ask: {id: 'Mau pasang Persetujuan diskon besar? Faktur dan penawaran dengan diskon di atas 20% menunggu persetujuan dulu.'}
+    options: ['ya', 'tidak']
+    sets: approvals.big_discount

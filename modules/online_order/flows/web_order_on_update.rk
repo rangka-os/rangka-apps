@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Staff handle an online order, or the buyer cancels through the receipt (the kernel's portal route, as the receipt's
+# actor portal:<receipt id>). What the buyer sent (outlet, name, phone, fulfilment, address, note, lines, fee) never
+# changes. Status moves one step: new -> accepted -> ready -> done, or new -> rejected; new -> cancelled is the buyer's
+# receipt only. Moving away from new records who handled it and when; that write is made by the flow, so it starts no flow.
+name: web_order_on_update
+label: {id: 'Pesanan online ditangani staf: isi terkunci, status maju satu langkah'}
+description: {id: 'Isi pesanan online dari pembeli tidak bisa diubah staf. Status maju Baru, Diproses, Siap, Selesai, atau Ditolak dari Baru; hanya struk pembeli yang membatalkan.'}
+on: web_order.updated
+if: event.before != null
+steps:
+  - create: web_order_guard
+    if: >-
+      event.outlet != event.before.outlet || event.customer_name != event.before.customer_name || event.customer_phone != event.before.customer_phone
+      || event.fulfilment != event.before.fulfilment || event.delivery_address != event.before.delivery_address || event.note != event.before.note
+      || event.delivery_fee != event.before.delivery_fee
+      || event.items.map(l, l.item + '|' + string(l.qty) + '|' + l.note + '|' + string(l.rate)) != event.before.items.map(l, l.item + '|' + string(l.qty) + '|' + l.note + '|' + string(l.rate))
+    set: {reason: "'locked'", document: event.name}
+  - create: web_order_guard
+    if: >-
+      event.before.status != event.status && !((event.before.status + '>' + event.status) in ['new>accepted', 'new>rejected', 'new>cancelled', 'accepted>ready', 'ready>done'])
+    set: {reason: "'bad_step'", document: event.name}
+  # only the visitor's receipt cancels (its actor is portal:<receipt id>)
+  - create: web_order_guard
+    if: "event.before.status != event.status && event.status == 'cancelled' && !user.email.startsWith('portal:')"
+    set: {reason: "'bad_step'", document: event.name}
+  - create: web_order_guard
+    if: >-
+      event.before.status != event.status && event.status in ['accepted', 'ready', 'done', 'rejected']
+      && !('cashier' in user.roles || 'outlet_staff' in user.roles || 'head_office' in user.roles || 'owner' in user.roles)
+    set: {reason: "'bad_step'", document: event.name}
+  - {find: web_order, if: "event.before.status == 'new' && event.status != 'new'", where: name == event.name, as: me}
+  - update: me
+    if: "event.before.status == 'new' && event.status != 'new' && event.status != 'cancelled'"
+    set: {handled_by: user.name, handled_at: now()}

@@ -448,7 +448,8 @@ def scenario_loyalty_expiry_check(api):
     st, run = api.call("POST", "/api/v1/flows/points_expiry/run", {"as_of": day})
     eq("11 months without a purchase: the points stay", (st, member(api, CTX["loy_a"]).get("points_balance")), (200, pts))
     y, mo, d = (int(x) for x in a["last_activity"].split("-"))
-    st, run = api.call("POST", "/api/v1/flows/points_expiry/run", {"as_of": f"{y + 1}-{mo:02d}-{min(d, 28):02d}" if (mo, d) != (2, 29) else f"{y + 1}-03-01"})
+    # the same day a year later (29 Feb -> 1 Mar); capping the day at 28 fell short of add_months on the 29th to 31st
+    st, run = api.call("POST", "/api/v1/flows/points_expiry/run", {"as_of": f"{y + 1}-{mo:02d}-{d:02d}" if (mo, d) != (2, 29) else f"{y + 1}-03-01"})
     # a run by hand may not write ledger rows (contract 0026: only events, hooks, seed and the scheduler do), so the
     # 12-month run is refused exactly where it would write the expire row: the member was selected. The 02:00
     # scheduler run writes it (system actor).

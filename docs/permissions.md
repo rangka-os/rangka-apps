@@ -59,6 +59,8 @@ outlet_supervisor): their flows create guard records only those roles are grante
 | bank_transaction | r c w e i | r c w d e i | | | r c w e i | | |
 | payment | all | all | | | r c w s p if `direction == 'pay'` (vendor payments only) | | |
 | gateway_ref_claim (written by the payment flows) | r c w e | r c w e | | | r c w | | |
+| gateway_entry (gateway ledger, `append_only`, contract 0026: rows come only from the gateway's signed events, so nobody creates, edits or deletes one; the owner reads all) | | r e | | | r e | | |
+| pay_link (a payment page for a submitted invoice; write: its flow notes attempt and request_job as the person who saves it) | r c w e | r c w e | | | r | | |
 | bank_transaction_claim (written by the bank_statement flows) | r c w e | r c w e | | | r c w | | |
 | purchase_request | | | all | r c w s | all | r c w s | |
 | purchase_order | | r p | all | | all | | |
@@ -81,6 +83,7 @@ outlet_supervisor): their flows create guard records only those roles are grante
 | outlet_takings | | | | | all + i | r c w s | |
 | consignment_settlement | | | | | all except d (a deleted cancelled settlement would free its month) | | |
 | lead, deal, activity | all | r | r | r | r | r | r c w on own records (`owner == user.name`) |
+| web_inquiry (Pesan dari web: made only by the open page `kontak`, no role creates one) | r w e | | | | r | | r |
 
 ### Distributor and factory (grosir_distribusi, produksi_pabrik)
 
@@ -143,6 +146,8 @@ Sales and purchasing have no access.
 | payroll_profile (NIK, PTKP, BPJS, pay basis) | | r c w e p i | | r |
 | payroll_run (not submittable: payslips link to it; `closed`, locks and totals written by flows; no delete) | | r c w e p | | r |
 | payslip | | all | | r c (draft from the recap's flow) |
+| pph21_period (Masa PPh 21: the Coretax XML downloads; no submit) | | r c w d e p | | |
+| pph21_annual (Rekap PPh 21 setahun for the 1721-A1; made by flows only: every field is read-only, so finance cannot hand-edit it; staff read and print their own once released) | | r c w e p | | |
 | payroll_close (Tutup periode gaji: freezes totals, margin row, client invoice) | | all | | r |
 | cash_advance (kasbon: Dr Piutang karyawan / Cr Kas or Bank; repaid through payslip other_deduction) | | all | | r |
 | payroll_guard (never stored; a flow's refusal, also inside a recap cancel and an invoice save) | c | c | | c |
@@ -256,6 +261,18 @@ a receipt waits for head office (approval `big_discount`). `MATRIX` rows live in
 | item, item_category (the counter's category tabs), uom, uom_conversion, outlet, stock_balance, period_close, outlet_sales, outlet_takings | r | (as above) |
 | gl_entry | r (lines of `pos_sale`; `pos_shift_close` lines created, not read) | (as above) |
 | customer (pick or sign up at the counter's checkout; money, credit and tax identity hidden, credit and terms read-only) | r c | (as before) |
+
+### Online orders (module online_order, piece pesan_online)
+
+A `web_order` is made only by the kernel's open-link route (page `katalog`), as the link's actor `portal:open:<link id>`:
+no role has create. Staff read it and move its status (flow `web_order_on_update`: one step at a time, the content is
+locked; only the buyer's receipt cancels). The new-order notice reaches the cashiers of the order's outlet, head
+office and the owner (its body carries the buyer's phone), not other outlets' cashiers. The flat delivery fee applies only to Diantar (pickup is 0). `MATRIX` rows live in `tests/day_one_online_order.py`.
+
+| Model | cashier | outlet_staff | head_office |
+| --- | --- | --- | --- |
+| web_order (Pesanan online; made only by the open page `katalog`, no role creates one; own outlet for cashier and outlet staff) | r w | r w | r w e |
+| web_order_guard (never stored; flow `web_order_on_update`'s refusal) | c | c | c |
 
 ### Promotions (module promotions, next to the kasir piece)
 

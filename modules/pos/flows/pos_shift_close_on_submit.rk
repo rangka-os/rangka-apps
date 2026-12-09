@@ -20,5 +20,10 @@ steps:
     set:
       state: "'closed'"
       closed_by: event.name
+      # when the drawer was counted (a device's close: when the cashier pressed it, contract 0058 §10): a late receipt
+      # sold before it was in the count (gl_pos_sale_post lines 12 to 14, pos_sale rule sold_after_count)
+      closed_at: now()
+      close_date: event.close_date
       counted_cash: event.counted_cash
-      cash_difference: event.cash_difference
+      # late receipts settled before a reopen are still in the drawer this count holds (t_d7335f28)
+      cash_difference: event.cash_difference - s.late_cash_total

@@ -30,7 +30,7 @@ def load(path, name):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--site", required=True, choices=["kopi-senja", "demo-jasa", "demo-fnb", "demo-manpower"])
+    ap.add_argument("--site", required=True, choices=["kopi-senja", "demo-jasa", "demo-fnb", "demo-manpower", "demo-kasir"])
     ap.add_argument("--new-site", action="store_true", help="run the old tree on THIS tree's site folder (a check that needs an org or setting the old site lacks)")
     ap.add_argument("--check", required=True)
     ap.add_argument("--from", dest="ref", default="origin/main")

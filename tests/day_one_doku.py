@@ -7,11 +7,16 @@ TestSignedConnector and rangka-connectors tests/check_doku_mock.py) and go throu
 Covered: a QRIS payment drafts one payment for the invoice (gateway doku, method qris), the repeat and DOKU's retries
 record nothing more, FAILED and zero notifications are skipped, a VA channel is va, a cancelled or unknown invoice
 records nothing and tells the owner, an overpayment leaves the rest unallocated, and six parallel notifications with
-one gateway id give one payment.
+one gateway id give one payment. DOKU's real shapes (docs read 9 Dec 2026): QRIS_DOKU without a request id (gateway_ref
+is the invoice number) and "20000.00", retried twice, gives one payment; a fraction of a rupiah tells the owner. Flow
+payment_refund_from_doku: a card refund (REFUNDED, Back Office id) names the card payment found by the invoice, a
+repeat of it is skipped, two equal partial refunds of a QRIS payment are two notices, a void without an id notifies,
+and a refund with no whole amount tells the owner; nothing is cancelled.
 """
 import threading
 
 H = {}
+CTX_DOKU = {}
 
 
 def bind(m):
@@ -39,7 +44,7 @@ def scenario_doku_callbacks(api):
 
     def notified(**event):
         event.setdefault("status", "SUCCESS" if event.get("paid") else "FAILED")
-        event.setdefault("channel", "QRIS")
+        event.setdefault("channel", "QRIS_DOKU")   # what DOKU Checkout sends for QRIS
         event.setdefault("service", "QRIS")
         st, out = api.call("POST", "/api/v1/flows/payment_from_doku/run", {"event": event})
         return st, out or {}
@@ -78,8 +83,22 @@ def scenario_doku_callbacks(api):
           and not out.get("created") and len(api.find("payment", "gateway == 'doku'")) == before, (st, out))
     st, out = notified(gateway_ref="dk-0003b", external_id=inv2, paid_amount="abc", paid=True)
     check("an unreadable amount: no payment, the owner is told", st == 200 and told(out) and not payments_of("dk-0003b"), (st, out))
-    st, out = notified(gateway_ref="dk-refund-0001", external_id=inv, paid_amount=750_000, paid=False, status="SUCCESS", type="REFUND")
-    check("a REFUND notification (paid false from the connector): skipped, no payment", out.get("skipped") is True and not payments_of("dk-refund-0001"), out)
+    st, out = notified(gateway_ref=inv, external_id=inv, paid_amount=750_000, paid=False, status="REFUNDED", refunded=True,
+                       refund_amount=750_000, refund_id="BO-0001")
+    check("a REFUNDED notification (paid false from the connector): skipped, no payment", out.get("skipped") is True and len(payments_of(inv)) == 0, out)
+    # QRIS through Checkout: no original_request_id, so the connector's gateway_ref is the invoice number, and DOKU
+    # writes the amount as "20000.00" (the connector emits whole rupiah; a string of digits with .00 is read too)
+    invq = submitted(20_000)
+    st, out = notified(gateway_ref=invq, external_id=invq, paid_amount="20000.00", paid=True, channel="QRIS_DOKU", service="QRIS")
+    pq = payments_of(invq)
+    check("QRIS_DOKU without a request id: one payment keyed on the invoice, 20.000, method qris",
+          len(pq) == 1 and pq[0]["amount"] == 20_000 and pq[0]["method"] == "qris" and pq[0]["allocated_total"] == 20_000, (st, out, pq))
+    for _ in range(2):
+        notified(gateway_ref=invq, external_id=invq, paid_amount="20000.00", paid=True, channel="QRIS_DOKU", service="QRIS")
+    eq("two retries of that QRIS payment: still one payment", len(payments_of(invq)), 1)
+    st, out = notified(gateway_ref="dk-frac", external_id=invq, paid_amount=None, paid=True)
+    check("a fraction of a rupiah (paid_amount null from the connector): no payment, the owner is told", st == 200 and told(out) and not payments_of("dk-frac"), (st, out))
+    CTX_DOKU.update(qris=(invq, pq[0]["name"] if pq else ""))
     inv2b = submitted(120_000)
     st, out = notified(gateway_ref="dk-str-0009", external_id=inv2b, paid_amount="120000", paid=True)
     p9 = payments_of("dk-str-0009")
@@ -116,4 +135,52 @@ def scenario_doku_callbacks(api):
        [c["payment"] for c in api.find("gateway_ref_claim", "gateway_ref == 'dk-race-0008'")], [p["name"] for p in payments_of("dk-race-0008")])
 
 
-SCENARIOS = [scenario_doku_callbacks]
+def scenario_doku_refunds(api):
+    """Refunds as DOKU sends them (status REFUNDED, PARTIAL_REFUNDED or VOIDED; never type REFUND with SUCCESS), through
+    flow payment_refund_from_doku: the owner is told with the payment, found by the invoice; nothing is cancelled."""
+    def refunded(**event):
+        event.setdefault("refunded", True)
+        event.setdefault("paid", False)
+        st, out = api.call("POST", "/api/v1/flows/payment_refund_from_doku/run", {"event": event})
+        return st, out or {}
+
+    def notices(out):
+        return [n.get("text", "") for n in out.get("notifications", [])]
+
+    # a card payment: its gateway_ref is DOKU's request id; the refund carries the invoice number and the BO id
+    customer = api.list("customer")[0]["name"]
+    item = (services(api) or api.list("item"))[0]["name"]
+    st, inv = api.create("sales_invoice", invoice_body(customer, item, rate=500_000, tax_rate=0, tax_rate_reason="not_taxable"))
+    st, resp = api.verb("sales_invoice", inv.get("name", ""), "submit", {"force": True})
+    card_inv = resp.get("name", inv.get("name"))
+    st, out = api.call("POST", "/api/v1/flows/payment_from_doku/run", {"event": {
+        "gateway_ref": "req-card-7781", "external_id": card_inv, "paid_amount": 500_000, "paid": True, "status": "SUCCESS",
+        "type": "SALE", "channel": "CREDIT_CARD", "service": "CREDIT_CARD"}})
+    card = api.find("payment", "gateway_ref == 'req-card-7781' && docstatus != 2")
+    check("a card SALE: one payment keyed on DOKU's request id, method other", len(card) == 1 and card[0]["method"] == "other", (st, out, card))
+    if not card:
+        return
+    st, out = refunded(gateway_ref=card_inv, external_id=card_inv, status="REFUNDED", refund_amount=500_000, refund_id="BO-34204", channel="CREDIT_CARD")
+    check("a card refund (REFUNDED, BO id, gateway_ref the invoice): the owner is told, with the card payment",
+          st == 200 and any(f"Rp 500000 untuk {card_inv}, pembayaran {card[0]['name']}" in t for t in notices(out)), (st, out))
+    st, out = refunded(gateway_ref=card_inv, external_id=card_inv, status="REFUNDED", refund_amount=500_000, refund_id="BO-34204", channel="CREDIT_CARD", note="retry")
+    check("the same refund again (same BO id): skipped", out.get("skipped") is True, out)
+    check("the card payment is not cancelled", api.get("payment", card[0]["name"]).get("docstatus") == 0, "")
+
+    invq, payq = CTX_DOKU.get("qris", ("", ""))
+    if payq:
+        texts = []
+        for rid in ("BO-40001", "BO-40002"):   # two partial refunds of the same amount, each with its own BO id
+            st, out = refunded(gateway_ref=invq, external_id=invq, status="PARTIAL_REFUNDED", refund_amount=5_000, refund_id=rid, channel="QRIS_DOKU")
+            texts += notices(out)
+        check("two partial refunds of a QRIS payment, same amount, own BO ids: two notices, each naming the QRIS payment",
+              len([t for t in texts if f"Rp 5000 untuk {invq}, pembayaran {payq}" in t]) == 2, texts)
+    st, out = refunded(gateway_ref=card_inv, external_id=card_inv, status="VOIDED", refund_amount=500_000, refund_id=None, channel="CREDIT_CARD")
+    check("a void without a refund id: the owner is told (no key; the flow only notifies)",
+          st == 200 and out.get("skipped") is not True and any(f"Rp 500000 untuk {card_inv}" in t for t in notices(out)), (st, out))
+    st, out = refunded(gateway_ref=card_inv, external_id=card_inv, status="PARTIAL_REFUNDED", refund_amount=None, refund_id="BO-40009")
+    check("a refund with a fraction of a rupiah (refund_amount null): the owner is told, nothing recorded",
+          st == 200 and any("tanpa jumlah rupiah utuh" in t for t in notices(out)), (st, out))
+
+
+SCENARIOS = [scenario_doku_callbacks, scenario_doku_refunds]
