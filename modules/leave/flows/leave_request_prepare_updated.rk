@@ -8,7 +8,7 @@ label: {id: Hari libur dan sisa jatah pengajuan cuti (diubah)}
 on: leave_request.updated
 if: "event.docstatus == 0"
 steps:
-  # Reads in the order of the approval flow (leave_type, public_holiday, leave_request, leave_balance; contract 0025 lock
+  # Reads in the order leave_type, public_holiday, leave_request, leave_profile, leave_balance (contract 0025 lock
   # order, audit 114 L2), so a save and an approval of the same request never wait on each other in a cycle.
   - find: leave_type
     where: name == event.leave_type
@@ -19,6 +19,12 @@ steps:
   - find: leave_request
     where: name == event.name
     as: me
+  # A request filed for someone else (head office) takes the employee's outlet from their leave profile, never the
+  # filer's (audit 114 r2 finding 1): the outlet routes the approval and the outlet attendance period. A request without
+  # a profile was refused at create; an approver who cannot read profiles (the outlet supervisor) leaves the outlet as is.
+  - find: leave_profile
+    where: employee == event.employee && active
+    as: prof
   - find: leave_balance
     where: employee == event.employee && leave_type == event.leave_type && year == event.year
     as: bal
@@ -36,5 +42,6 @@ steps:
       document: event.name
   - update: me
     set:
+      outlet: "event.employee != user.name && prof != null ? prof.outlet : event.outlet"
       holiday_days: "lt != null && lt.calendar_days ? 0 : hols.filter(h, days_between('2000-01-03', h.holiday_date) % 7 < event.week_days).size()"
       balance_left: "bal != null ? bal.granted - bal.used - bal.joint_used : 0"

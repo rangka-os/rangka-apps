@@ -25,6 +25,7 @@ fields:
       - {value: period_closed, label: {id: Absen periode itu sudah direkap}}
       - {value: joint_locked, label: {id: Cuti bersama tidak bisa diubah}}
       - {value: holiday_in_leave, label: {id: Hari libur di dalam cuti yang sudah disetujui}}
+      - {value: no_profile, label: {id: Karyawan belum punya data cuti}}
   - {name: document, type: data, label: {id: Dokumen}}
 rules:
   - name: over_balance
@@ -55,3 +56,7 @@ rules:
     on: save
     check: reason != 'holiday_in_leave'
     message: {id: 'Tanggal ini ada di dalam cuti yang sudah disetujui dan jatahnya sudah terpotong. Batalkan cuti itu dulu, lalu tambah hari liburnya.'}
+  - name: no_profile
+    on: save
+    check: reason != 'no_profile'
+    message: {id: 'Karyawan ini belum punya Data cuti karyawan, jadi outlet tempat dia bekerja belum diketahui. Isi Data cuti karyawan dulu.'}
