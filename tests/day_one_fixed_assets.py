@@ -3,8 +3,9 @@
 Loaded by tests/day_one.py (bind() hands over its helpers): `python3 tests/day_one.py --site demo-sewa --only fixed`.
 Every amount is checked against the hand-written oracle tests/fixed_assets_oracle.py, not against the .rk files.
 
-demo-sewa (not PKP, pieces sewa_alat + pembukuan): seven assets on a fixed timeline from October 2023 to October 2026,
-one depreciation run per month (37 runs, the last one drafted by the scheduled flow when its month is last month):
+demo-sewa (not PKP, pieces sewa_alat + pembukuan): seven assets on a fixed timeline from October 2023, one depreciation
+run per month up to last month (at least October 2026, 37 runs; one more for each month since, the last one drafted by
+the scheduled flow):
 a rental camera (the issue's case: 24 months, nothing in the month it was bought, Habis disusutkan after 24 runs), a
 Rp 10.000.000 asset over 36 months (rounding: the last month takes the remainder), an old asset brought in mid-life,
 an asset whose first run catches up five months, a camera sold at month 12 with a gain, an asset written off with a
@@ -257,7 +258,8 @@ def _run(cl, period, label, draft=None):
 
 
 def scenario_fixed_assets_depreciation(api):
-    """37 monthly runs, October 2023 to October 2026, each listing exactly what the oracle owes each asset."""
+    """Monthly runs from October 2023 to last month (at least October 2026), each listing exactly what the oracle owes
+    each asset."""
     fm = CTX.get("fm") or api
     if not S.get("cam"):
         fail("depreciation: the assets of the timeline", "not created")
@@ -421,7 +423,8 @@ def scenario_fixed_assets_cancel_and_lock(api):
 
 
 def scenario_fixed_assets_register_print(api):
-    """Daftar aset tetap prints from a run; the balance sheet's fixed assets = the register's book values."""
+    """Daftar aset tetap prints from a run; the balance sheet at the end of that run's month (not a fixed date: runs go up to
+    last month, audit 2026-12-08 (b)) shows fixed assets = the register's book values."""
     runs = [r for r in api.find("depreciation_run", "docstatus == 1")]
     if not runs:
         fail("register print: a submitted run", "none")
