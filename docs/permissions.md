@@ -139,7 +139,10 @@ role (2xx / 403 `permission_denied`).
 
 Pay and tax data belong to finance. The project admin reads them, and creates draft payslips, because the payslip of an
 attendance recap is made inside the recap's submit as that person; only finance submits a payslip or closes a run.
-Sales and purchasing have no access.
+Sales and purchasing have no access. Head office reads `payroll_profile` with every pay, tax identity and bank field
+hidden (`hidden_for`, contract 0027): it sees who is paid by the day, because the cuti bersama it adds is taken off the
+annual balance of monthly staff only (module leave). Finance reads every `staff_attendance` log: a day with a log is
+paid as worked, never cut or paid as leave (rangka-apps#114 audit r2).
 
 | Model | sales_manager | finance_manager | purchasing_manager | project_admin |
 | --- | --- | --- | --- | --- |
@@ -424,7 +427,7 @@ The outlet supervisor is row scoped by `outlet` (their outlets only); `if own` m
 | Model | cashier, outlet_staff, employee | outlet_supervisor | head_office | finance_manager |
 | --- | --- | --- | --- | --- |
 | leave_request | r c w d (if own), no submit, no cancel | r w s x; c d (if own); cannot approve their own request | r c w d s x e p | r e |
-| leave_balance (numbers written by flows only, all fields read only) | r (member, own) | r w (the approval flows write it as them) | r c w e | r |
+| leave_balance (numbers written by flows only, all fields read only) | r w (member, own: a log on a leave day gives the day back as them) | r w (the approval flows write it as them) | r c w e | r |
 | leave_type | r | r | r c w d e | r |
 | leave_profile | r (member, own) | | r c w d e | r |
 | public_holiday | r | r | r c w e | r |

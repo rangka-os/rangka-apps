@@ -62,8 +62,9 @@ Tests: `tests/day_one_payroll.py` against the hand-written oracle `tests/payroll
   attendance module); on every morning after, drafts whose summaries changed are refreshed (attendance of another outlet
   submitted late reaches them). Drafts deleted or slips cancelled are not made again; ticking again does.
 - From the summaries (summed when the period holds several): `days` = days present, `late_min_total`, `overtime_hours`,
-  and the link `attendance_summary` (the last one). Not filled: `unpaid_days` (an absence is not unpaid leave until leave
-  is recorded, rangka-apps#114: finance types it) and `overtime_days` (a summary has no count of days with overtime, so
+  and the link `attendance_summary` (the last one). With module leave, `unpaid_days` and a daily worker's paid
+  `leave_days` are counted from the approved leave requests in the run's week (docs/leave.md, bridge); an absence
+  without approved leave is not unpaid leave. Not filled: `overtime_days` (a summary has no count of days with overtime, so
   without a weighted overtime rate every hour counts 2x, never less than PP 35/2021 asks, until finance enters the
   days).
 - One slip per worker per tax month: a worker who already has a live slip in the tax month (in this run or another) gets
@@ -184,10 +185,11 @@ which pay date is three days away or less, with what is still missing. It runs n
   slip); a closed run keeps what its close froze (`locked_by_close`); runs are never deleted; one run per project and
   start of period.
 - Fee only: the margin row takes the recaps' labour cost back off the project (the client funds the wages).
-- Unpaid days (`unpaid_days`, monthly pay only): each costs salary / 25 (6-day week) or / 21 (5-day week), rounded to
-  the rupiah, taken off the base pay, so PPh 21 is withheld on what is paid. The BPJS base stays the contractual wage
+- Unpaid days (`unpaid_days`): for a monthly salary each costs salary / 25 (6-day week) or / 21 (5-day week), rounded
+  to the rupiah, never more than leaves the days present paid, taken off the base pay, so PPh 21 is withheld on what is paid. The BPJS base stays the contractual wage
   (salary + fixed allowance, never below the UMK: upah pokok + tunjangan tetap of PP 44/2015 and Perpres 82/2018), and
-  the overtime hour and THR keep the full month's wage. A daily worker is paid for days present, so the field stays 0.
+  the overtime hour and THR keep the full month's wage. A daily worker is paid for days present (and paid leave days),
+  so their unpaid days are shown with what was not paid and never taken off a second time.
 - Lateness (`late_min_total` x the run's `late_rate_per_min`, off by default at 0): a pay cut off the cash gross, so PPh
   21 is withheld on less; the BPJS base stays the contractual wage. The rate is locked with the other run rates once a
   slip is submitted. A slip whose lateness takes more than half the base pay is warned at submit (PP 36/2021 Pasal 65).
