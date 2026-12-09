@@ -18,9 +18,10 @@ icon: money-dollar-box-line
 # sources: docs/payroll.md. 2.4 (rangka-apps#128): PPh 21 Coretax exports (masa PPh 21 pph21_period with the BPMP, BP21
 # and BPA1 XML) and the annual summary pph21_annual with the employee's own 1721-A1; sources: docs/ebupot21.md. 2.6 (rangka-apps#114): unpaid
 # leave from module leave reaches the slip (unpaid_days from the attendance summary, unpaid_deduction and its printed
-# basis), and a daily worker's paid leave days are paid at the day rate (leave_days).
+# basis), and a daily worker's paid leave days are paid at the day rate (leave_days); leave days are counted from
+# the approved requests in the run's week (audit 114 r2).
 requires: {rangka: '>=0.5', users: ^1.0, workforce: ^1.0}
-optional: {projects: ^1.0, invoicing: ^1.7, contacts: ^1.0, catalogue: ^1.0, outlets: ^1.0, attendance: ^1.0, reimbursement: ^1.0}
+optional: {projects: ^1.0, invoicing: ^1.7, contacts: ^1.0, catalogue: ^1.0, outlets: ^1.0, attendance: ^1.4, reimbursement: ^1.0, leave: ^1.0}
 # What this module tells people (contract 0066 §1.1), both from flow payroll_reminder. Nothing here runs payroll.
 notices:
   - name: payroll_ready
