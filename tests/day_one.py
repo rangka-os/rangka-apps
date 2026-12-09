@@ -13,6 +13,9 @@ Exit 1 on any fail, and on any gap with --strict. The last line reads `N ok · M
 """
 import argparse
 import atexit
+import base64
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -105,6 +108,9 @@ SITE_ENV = {}
 SITE_SETUP = {}
 
 
+KERNELS = {}   # base URL -> Kernel, so Api.login finds the two-factor state of the kernel it signs in to
+
+
 class Kernel:
     """A temp Postgres plus `rangka serve` for one site."""
 
@@ -129,6 +135,10 @@ class Kernel:
         self.state_dir = state_dir
         self.plan_site = False  # test_plan_site added the test plan
         self.sold_plan = None   # `rangka plan show --json` of the site as sold, before the test plan (contract 0028)
+        # kernel contract 0100: the second step of a password sign-in. Per email: the TOTP secret Api.login enrolled,
+        # the recovery codes it was given and the last 30-second step it answered (a code works once).
+        self.two_factor = {}
+        KERNELS[self.base] = self
 
     def args(self):
         return ["--apps", os.path.join(ROOT, "apps"), "--site", self.site_dir, "--connectors", self.connectors, "--db", self.db]
@@ -234,6 +244,32 @@ class Kernel:
 
 # ---------- REST client
 
+_TWO_FACTOR = {}   # base -> email -> two-factor state, for a server no Kernel of this run started
+
+
+def totp(secret_b32, step):
+    """RFC 6238 (HMAC-SHA-1, 6 digits, 30-second steps) of a base32 secret, as an authenticator app computes it."""
+    key = base64.b32decode(secret_b32.upper() + "=" * (-len(secret_b32) % 8))
+    mac = hmac.new(key, step.to_bytes(8, "big"), hashlib.sha1).digest()
+    off = mac[-1] & 0x0F
+    return "%06d" % ((int.from_bytes(mac[off:off + 4], "big") & 0x7FFFFFFF) % 1_000_000)
+
+
+def _next_totp(state):
+    """The code of the next step this account has not answered yet. The kernel takes the current step and one either
+    side but each step only once (contract 0100 §3), so quick sign-ins of one account use the current step and the
+    next, and a third waits for the clock to move on."""
+    while True:
+        now = int(time.time())
+        cur = now // 30
+        lowest = cur - 1 if now % 30 < 20 else cur   # the previous step only while it cannot fall out of the window
+        step = max(lowest, state.get("last", 0) + 1)
+        if step <= cur + 1:
+            state["last"] = step
+            return totp(state["secret"], step)
+        time.sleep((cur + 1) * 30 - now + 0.5)
+
+
 class Api:
     def __init__(self, base, cookie=""):
         self.base = base
@@ -241,20 +277,67 @@ class Api:
 
     @classmethod
     def login(cls, base, email, password, org=None):
-        """A client signed in as `email` (POST /auth/login) in `org` (default: the user's first membership), or None when refused."""
+        """A client signed in as `email` (POST /auth/login) in `org` (default: the user's first membership), or None when refused.
+
+        Kernel contract 0100: a password sign-in of someone who must use two-factor (`two_factor: owners` in every
+        site's system.rk) opens a pending session first. Like a real owner, the client enrols once per account (its
+        TOTP secret and recovery codes kept in the Kernel's `two_factor`) and answers the code at later sign-ins."""
         body = {"email": email, "password": password}
         if org:
             body["org"] = org
-        req = urllib.request.Request(base + "/auth/login", data=json.dumps(body).encode(),
-                                     method="POST", headers={"Content-Type": "application/json"})
+        st, out, cookie = cls._post(base, "/auth/login", body, "")
+        if st != 200 or not cookie:
+            return None
+        step = (out or {}).get("step")
+        if not step:
+            return cls(base, cookie)
+        state = (KERNELS[base].two_factor if base in KERNELS else _TWO_FACTOR.setdefault(base, {})).setdefault(email, {})
+        if step == "two_factor_enrol":
+            st, en, _ = cls._post(base, "/auth/two-factor/enrol", {}, cookie)
+            if st != 200 or not en.get("secret"):   # 202 email_code or 403 enrol_code_required: a test kernel mails nothing
+                print(f"  two-factor enrolment of {email} refused: {st} {en}", file=sys.stderr)
+                return None
+            state.update(secret=en["secret"], last=0, recovery=[])
+            st, res, full = cls._post(base, "/auth/two-factor/confirm", {"code": _next_totp(state)}, cookie)
+            if st == 200 and full:
+                state["recovery"] = list(res.get("recovery_codes") or [])
+                return cls(base, full)
+            print(f"  two-factor confirmation of {email} refused: {st} {res}", file=sys.stderr)
+            return None
+        if step == "two_factor":
+            if state.get("secret"):
+                code = _next_totp(state)
+            elif state.get("recovery"):
+                code = state["recovery"].pop()
+            else:
+                print(f"  {email} has two-factor on but this run did not enrol it", file=sys.stderr)
+                return None
+            st, res, full = cls._post(base, "/auth/two-factor/verify", {"code": code}, cookie)
+            if st == 200 and full:
+                return cls(base, full)
+            print(f"  two-factor code of {email} refused: {st} {res}", file=sys.stderr)
+        return None
+
+    @staticmethod
+    def _post(base, path, body, cookie):
+        """POST JSON without following anything: (status, answer, "rk_session=..." it set or the one sent)."""
+        h = {"Content-Type": "application/json"}
+        if cookie:
+            h["Cookie"] = cookie
+        req = urllib.request.Request(base + path, data=json.dumps(body).encode(), method="POST", headers=h)
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
                 for c in r.headers.get_all("Set-Cookie") or []:
                     if c.startswith("rk_session="):
-                        return cls(base, c.split(";")[0])
-        except urllib.error.HTTPError:
-            pass
-        return None
+                        cookie = c.split(";")[0]
+                raw = r.read()
+                return r.status, (json.loads(raw) if raw else {}), cookie
+        except urllib.error.HTTPError as e:
+            raw = e.read()
+            try:
+                return e.code, json.loads(raw), ""
+            except ValueError:
+                return e.code, {"raw": raw.decode(errors="replace")[:200]}, ""
 
     def headers(self, extra=None):
         h = dict(extra or {})
@@ -378,6 +461,16 @@ def invoice_body(customer, item, rate=10_000_000, qty=1, **extra):
 
 def eq(name, got, want):
     check(name, got == want, f"got {got!r}, want {want!r}")
+
+
+def check_session_org(name, cl, org):
+    """cl's /auth/me is its own password session in org. dev-open answers a missing or pending session (the unfinished
+    second step of kernel contract 0100) with the owner of the first org, so a second org's requests would quietly run
+    in the first one."""
+    st, me = cl.call("GET", "/auth/me")
+    me = me or {}
+    eq(f"{name} is a real session in {org} (not dev-open)",
+       (st, me.get("via"), (me.get("org") or {}).get("id"), (me.get("user") or {}).get("org")), (200, "session", org, org))
 
 
 def services(api):
@@ -532,6 +625,9 @@ def scenario_masters_jasa(api):
     if org2 is None:
         fail("sign in to CV Contoh Pelatihan", "login refused")
         return
+    # dev-open stands in for a missing or pending session with the owner of the first org: a sign-in that did not
+    # finish (the two-factor step of kernel contract 0100) would run every request below in PT Contoh Inspeksi
+    check_session_org("the owner's sign-in to CV Contoh Pelatihan", org2, "cv_contoh_pelatihan")
     st, pl2 = org2.create("price_list", {"list_name": "Harga pelatihan 2026", "items": [{"item": "BRG-0001", "uom": "UOM-001", "rate": 9_500_000}]})
     check("create a price list in CV Contoh Pelatihan", st == 201, (st, pl2))
     eq("each PT sees only its own price list", ([p["list_name"] for p in api.list("price_list")], [p["list_name"] for p in org2.list("price_list")]),
