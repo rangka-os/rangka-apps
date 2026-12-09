@@ -5,6 +5,13 @@ label: {id: 'Absen dibatalkan, hari hadir dibatalkan'}
 # Runs as the person cancelling the log (head office).
 on: staff_attendance.cancelled
 steps:
+  # a hand run with an empty body gets an empty event (kernel manualRecordEvent): refuse it (422) instead of failing on
+  # the missing fields (audit 114 r5 L2)
+  - if: "!('name' in event) || !('employee' in event)"
+    create: staff_attendance_guard
+    set:
+      reason: "'flow_only'"
+      document: "''"
   - find_all: attendance_day
     where: log == event.name && !cancelled
     as: days
