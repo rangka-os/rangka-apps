@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: payroll_profile_basis_updated
+label: {id: Riwayat dasar gaji berganti}
+# A changed pay basis closes the open stretch of the worker's history today and opens a new one from today (model
+# pay_basis_period), so days before today keep how the worker was paid then. A profile with no history yet (made
+# before this flow) first gets its old pay basis from 1900-01-01 to today. A hand run carries no before and does
+# nothing. Runs as finance.
+on: payroll_profile.updated
+if: "event.before != null && event.before.pay_basis != event.pay_basis"
+steps:
+  - find: worker
+    where: name == event.worker
+    as: w
+  - find_all: pay_basis_period
+    where: worker == event.worker
+    as: hist
+  - if: size(hist) == 0
+    create: pay_basis_period
+    set:
+      worker: event.worker
+      employee: "w != null ? w.employee : ''"
+      pay_basis: event.before.pay_basis
+      valid_from: "'1900-01-01'"
+      valid_until: today()
+  - for_each: hist
+    as: h
+    do:
+      - if: h.valid_until == ''
+        update: h
+        set:
+          valid_until: today()
+  - create: pay_basis_period
+    set:
+      worker: event.worker
+      employee: "w != null ? w.employee : ''"
+      pay_basis: event.pay_basis
+      valid_from: today()

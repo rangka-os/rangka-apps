@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: pay_basis_period_guard_created
+label: {id: Riwayat dasar gaji hanya dari data gaji pekerja}
+# pay_basis_period rows come from the payroll profile flows only, whose writes start no flow: a row created through the
+# API or a form is always refused (its fields are read only, so it would be empty anyway).
+on: pay_basis_period.created
+steps:
+  - create: payroll_guard
+    set:
+      reason: "'flow_only'"
+      document: event.name
