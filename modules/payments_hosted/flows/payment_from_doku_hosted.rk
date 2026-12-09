@@ -1,6 +1,7 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
 # A DOKU capture forwarded by Rangka Cloud (connector doku_hosted, trigger entry_posted, kind capture) whose
-# external_id is a submitted sales invoice becomes a DRAFT payment allocated to that invoice, gateway doku, exactly as
+# external_id is a submitted sales invoice becomes a DRAFT payment allocated to that invoice, gateway doku_hosted
+# (the money sits at DOKU until it settles; rangka-os contract 0110 draft), as
 # the owner-keys flow payment_from_doku does (that flow holds the reasoning): gateway_ref (DOKU's original request id)
 # is claimed in gateway_ref_claim BEFORE the payment is made, so two events racing, or the same capture arriving
 # through both connectors, record one payment. The ledger row is posted by gateway_entry_from_doku_hosted.
@@ -42,7 +43,7 @@ steps:
               payment_date: today()
               amount: double(string(event.amount))
               method: "string(event.method) == 'qris' || string(event.method) == 'va' || string(event.method) == 'ewallet' ? string(event.method) : 'other'"
-              gateway: "'doku'"
+              gateway: "'doku_hosted'"
               gateway_ref: string(event.gateway_ref)
               reference: inv.name
               notes: "'Dari DOKU lewat Rangka Cloud ' + string(event.gateway_ref)"

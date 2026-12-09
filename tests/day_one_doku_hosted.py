@@ -10,7 +10,9 @@ Nothing reaches DOKU: create_payment calls stay in the kernel's job queue, where
 
 Covered: the host writes the keys; a capture for a submitted invoice posts one ledger row and drafts one payment
 (gateway doku, method from the event, allocated, gateway id claimed); the same entry again, identical or with another
-body, changes nothing, nor does the same payment under a new entry_key (DOKU's retry with a new Request-Id); a capture for an unknown invoice posts the row, makes no payment and tells the owner; a capture
+body, changes nothing, nor do DOKU's retries of a QRIS capture or the same payment under another entry_key; captures and refunds use
+DOKU's real shapes (QRIS without a request id: gateway_ref is the invoice; refunds keyed by DOKU's Back Office id,
+partial, card and void); a capture for an unknown invoice posts the row, makes no payment and tells the owner; a capture
 for a cashier receipt is ledger only and tells the owner; a refund posts a negative row linked to the payment, tells
 the owner and cancels nothing; an entry whose sign does not match its kind is not posted and the owner is told; nobody
 writes the ledger through the API; a pay_link asks doku_hosted (or the owner's own doku keys) for a page, one attempt
@@ -68,8 +70,12 @@ def settle(seconds=2.0):
     time.sleep(seconds)
 
 
-def entry(n, kind="capture", amount=150_000, ref=None, ext="", method="qris", **extra):
-    e = {"entry_key": f"doku:req-{n}:{kind}", "kind": kind, "amount": amount, "gateway_ref": ref or f"dh-{n}",
+def entry(ext, kind="capture", amount=150_000, ref=None, rid="", method="qris", **extra):
+    """One ledger entry as Rangka Cloud forwards it (contract rules of 9 Dec 2026): a capture is keyed
+    doku:<invoice>:capture, a refund doku:<invoice>:refund:<DOKU's refund id>; gateway_ref is DOKU's original request id,
+    or the invoice number when DOKU sends none (QRIS), and a refund's is always the invoice number."""
+    key = f"doku:{ext}:capture" if kind == "capture" else f"doku:{ext}:{kind}:{rid}"
+    e = {"entry_key": key, "kind": kind, "amount": amount, "gateway_ref": ref or ext,
          "external_id": ext, "method": method, "occurred_at": "2026-12-08T10:15:00+07:00", "payout_ref": "", "note": ""}
     e.update(extra)
     return e
@@ -144,106 +150,130 @@ def scenario_dh_host_keys(api):
 
 
 def scenario_dh_capture(api):
-    """A capture for a submitted invoice: one ledger row, one draft payment; the same entry again changes nothing."""
+    """A QRIS capture (no request id at DOKU: gateway_ref is the invoice number) for a submitted invoice: one ledger
+    row, one draft payment; the same entry again, and DOKU's retries of it, change nothing."""
     if not CTX.get("dh_webhook_key"):
         fail("doku_hosted capture", "no webhook key (scenario_dh_host_keys)")
         return
     inv = submitted_invoice(api, 150_000)
     CTX["dh_invoice"] = inv
-    ev = entry(1, ext=inv)
+    ev = entry(inv)
     check("a forged entry (wrong key) -> refused", hook(ev, key="not-the-key") in (401, 403), "")
     check("an unsigned entry -> refused", hook(ev, sign=False) in (401, 403), "")
-    check("the signed capture -> 200", hook(ev) == 200, "")
+    check("the signed QRIS capture -> 200", hook(ev) == 200, "")
     rows = wait_for(lambda: entries(api, f"entry_key == '{ev['entry_key']}'"))
-    check("one ledger row: capture +150.000, gateway doku, the invoice, method qris, DOKU's time",
-          len(rows) == 1 and rows[0]["kind"] == "capture" and rows[0]["amount"] == 150_000 and rows[0]["gateway"] == "doku"
-          and rows[0]["external_id"] == inv and rows[0]["gateway_ref"] == "dh-1" and rows[0]["method"] == "qris"
+    check("one ledger row: capture +150.000, gateway doku_hosted, gateway_ref = the invoice, method qris, DOKU's time",
+          len(rows) == 1 and rows[0]["kind"] == "capture" and rows[0]["amount"] == 150_000 and rows[0]["gateway"] == "doku_hosted"
+          and rows[0]["external_id"] == inv and rows[0]["gateway_ref"] == inv and rows[0]["method"] == "qris"
           and str(rows[0].get("occurred_at", "")).startswith("2026-12-08T03:15"), rows)
-    pays = wait_for(lambda: payments_of(api, "dh-1"))
-    check("one draft payment for the invoice: gateway doku, method qris, all of it allocated",
-          len(pays) == 1 and pays[0]["docstatus"] == 0 and pays[0]["gateway"] == "doku" and pays[0]["method"] == "qris"
+    pays = wait_for(lambda: payments_of(api, inv))
+    check("one draft payment for the invoice: gateway doku_hosted, method qris, all of it allocated",
+          len(pays) == 1 and pays[0]["docstatus"] == 0 and pays[0]["gateway"] == "doku_hosted" and pays[0]["method"] == "qris"
           and pays[0]["reference"] == inv and pays[0]["amount"] == 150_000 and pays[0]["allocated_total"] == 150_000, pays)
     check("the gateway id is claimed by that payment",
-          [c["payment"] for c in api.find("gateway_ref_claim", "gateway_ref == 'dh-1'")] == [p["name"] for p in pays], "")
+          [c["payment"] for c in api.find("gateway_ref_claim", f"gateway_ref == '{inv}'")] == [p["name"] for p in pays], "")
     CTX["dh_payment"] = pays[0]["name"] if pays else ""
 
     check("the same body again -> 200 (the kernel drops it as seen)", hook(ev) == 200, "")
-    check("the same entry with another body (a retry, a statement replay) -> 200", hook(dict(ev, note="replay")) == 200, "")
+    for n in (1, 2):   # DOKU retries the notification; Rangka Cloud forwards each under the same entry_key
+        check(f"DOKU's retry {n} of the QRIS capture (same entry_key, another body) -> 200",
+              hook(dict(ev, note=f"retry {n}", occurred_at=f"2026-12-08T10:4{n}:00+07:00")) == 200, "")
     settle()
-    eq("the same entry twice: still one ledger row", len(entries(api, f"entry_key == '{ev['entry_key']}'")), 1)
-    eq("the same entry twice: still one payment", len(payments_of(api, "dh-1")), 1)
-    retry = dict(ev, entry_key="doku:req-1-retry:capture", note="DOKU retry, new Request-Id")
-    check("DOKU's retry of the same payment under a new Request-Id -> 200", hook(retry) == 200, "")
+    eq("two retries of one QRIS capture: one ledger row", len(entries(api, f"gateway_ref == '{inv}' && kind == 'capture'")), 1)
+    eq("two retries of one QRIS capture: one payment", len(payments_of(api, inv)), 1)
+    hook(dict(ev, entry_key=ev["entry_key"] + ":other", note="another key, same payment"))
     settle()
     eq("a capture with another entry_key but the same gateway_ref: still one capture row",
-       len(entries(api, "gateway_ref == 'dh-1' && kind == 'capture'")), 1)
-    eq("a capture with another entry_key but the same gateway_ref: still one payment", len(payments_of(api, "dh-1")), 1)
+       len(entries(api, f"gateway_ref == '{inv}' && kind == 'capture'")), 1)
+    eq("a capture with another entry_key but the same gateway_ref: still one payment", len(payments_of(api, inv)), 1)
 
-    va = entry(2, ext=submitted_invoice(api, 80_000), amount=80_000, method="va")
-    hook(va)
-    p2 = wait_for(lambda: payments_of(api, "dh-2"))
+    inv2 = submitted_invoice(api, 80_000)
+    hook(entry(inv2, amount=80_000, method="va"))
+    p2 = wait_for(lambda: payments_of(api, inv2))
     check("a VA capture: method va", len(p2) == 1 and p2[0]["method"] == "va", p2)
-    odd = entry(3, ext=submitted_invoice(api, 50_000), amount=50_000, method="credit_card")
-    hook(odd)
-    p3 = wait_for(lambda: payments_of(api, "dh-3"))
-    r3 = wait_for(lambda: entries(api, "gateway_ref == 'dh-3'"))
-    check("another method: other, on the payment and the ledger row",
-          len(p3) == 1 and p3[0]["method"] == "other" and len(r3) == 1 and r3[0]["method"] == "other", (p3, r3))
+    inv3 = submitted_invoice(api, 50_000)
+    hook(entry(inv3, amount=50_000, ref="req-card-0003", method="other"))
+    p3 = wait_for(lambda: payments_of(api, "req-card-0003"))
+    r3 = wait_for(lambda: entries(api, "gateway_ref == 'req-card-0003'"))
+    check("a card capture keyed on DOKU's request id: method other, on the payment and the ledger row",
+          len(p3) == 1 and p3[0]["method"] == "other" and p3[0]["reference"] == inv3 and len(r3) == 1 and r3[0]["method"] == "other", (p3, r3))
+    CTX["dh_card"] = (inv3, p3[0]["name"] if p3 else "")
 
 
 def scenario_dh_unknown(api):
     """A capture for a document this business does not have: the row is posted, no payment, the owner is told."""
     if not CTX.get("dh_webhook_key"):
         return
-    ev = entry(4, ext="INV-TIDAK-ADA", amount=99_000)
-    hook(ev)
-    rows = wait_for(lambda: entries(api, "gateway_ref == 'dh-4'"))
+    hook(entry("INV-TIDAK-ADA", amount=99_000))
+    rows = wait_for(lambda: entries(api, "gateway_ref == 'INV-TIDAK-ADA'"))
     check("unknown invoice: the money is in the ledger", len(rows) == 1 and rows[0]["amount"] == 99_000, rows)
     check("unknown invoice: the owner is told", wait_for(lambda: told(api, "INV-TIDAK-ADA")), "")
-    eq("unknown invoice: no payment", payments_of(api, "dh-4"), [])
+    eq("unknown invoice: no payment", payments_of(api, "INV-TIDAK-ADA"), [])
 
     inv = submitted_invoice(api, 70_000)
     api.verb("sales_invoice", inv, "cancel")
-    hook(entry(5, ext=inv, amount=70_000))
-    check("a cancelled invoice: no payment, the owner is told", wait_for(lambda: told(api, f"dh-5: Rp 70000 untuk {inv}")) and not payments_of(api, "dh-5"), "")
+    hook(entry(inv, amount=70_000))
+    check("a cancelled invoice: no payment, the owner is told", wait_for(lambda: told(api, f"{inv}: Rp 70000 untuk {inv}")) and not payments_of(api, inv), "")
 
     sale = (CTX.get("wa_plain_sale") or {}).get("name")
     if not sale:
         fail("doku_hosted: a cashier receipt to pay", "day_one_whatsapp left no paid sale")
         return
-    hook(entry(6, ext=sale, amount=12_000))
-    rows = wait_for(lambda: entries(api, "gateway_ref == 'dh-6'"))
+    hook(entry(sale, amount=12_000))
+    rows = wait_for(lambda: entries(api, f"gateway_ref == '{sale}'"))
     check("a capture for a cashier receipt: in the ledger", len(rows) == 1 and rows[0]["external_id"] == sale, rows)
     check("a capture for a cashier receipt: the owner is told it is in the gateway ledger",
           wait_for(lambda: told(api, f"struk {sale} dicatat di buku besar gateway")), "")
-    eq("a capture for a cashier receipt: no invoice payment", payments_of(api, "dh-6"), [])
+    eq("a capture for a cashier receipt: no invoice payment", payments_of(api, sale), [])
 
 
 def scenario_dh_refund(api):
-    """A refund: a negative row linked to the payment, the owner is told, nothing is cancelled."""
+    """Refunds as DOKU sends them: keyed by DOKU's refund id, gateway_ref the invoice, linked to the payment through
+    the invoice; the owner is told and nothing is cancelled."""
     if not (CTX.get("dh_webhook_key") and CTX.get("dh_payment")):
         fail("doku_hosted refund", "no captured payment (scenario_dh_capture)")
         return
-    ev = entry(7, kind="refund", amount=-50_000, ref="dh-1", ext=CTX["dh_invoice"])
-    check("the signed refund -> 200", hook(ev) == 200, "")
+    inv, pay = CTX["dh_invoice"], CTX["dh_payment"]
+    ev = entry(inv, kind="refund", amount=-50_000, rid="BO-34201")
+    check("a partial refund of the QRIS payment -> 200", hook(ev) == 200, "")
     rows = wait_for(lambda: entries(api, f"entry_key == '{ev['entry_key']}'"))
-    check("one refund row: -50.000, linked to the captured payment",
-          len(rows) == 1 and rows[0]["kind"] == "refund" and rows[0]["amount"] == -50_000 and rows[0]["payment"] == CTX["dh_payment"], rows)
-    check("the owner is told, with the payment", wait_for(lambda: told(api, f"Refund DOKU Rp -50000 untuk {CTX['dh_invoice']}, pembayaran {CTX['dh_payment']}")), "")
-    p = api.get("payment", CTX["dh_payment"])
-    check("the payment is not cancelled", p.get("docstatus") == 0, p)
-    hook(dict(ev, note="replay"))
+    check("one refund row: -50.000, linked to the QRIS payment",
+          len(rows) == 1 and rows[0]["kind"] == "refund" and rows[0]["amount"] == -50_000 and rows[0]["payment"] == pay, rows)
+    check("the owner is told, with the payment", wait_for(lambda: told(api, f"Refund DOKU Rp -50000 untuk {inv}, pembayaran {pay}")), "")
+    check("the payment is not cancelled", api.get("payment", pay).get("docstatus") == 0, "")
+    hook(dict(ev, note="retry"))
+    ev2 = entry(inv, kind="refund", amount=-50_000, rid="BO-34202")
+    hook(ev2)
+    wait_for(lambda: entries(api, f"entry_key == '{ev2['entry_key']}'"))
     settle()
-    eq("the refund again: still one row", len(entries(api, f"entry_key == '{ev['entry_key']}'")), 1)
-    rows = entries(api, "gateway_ref == 'dh-1'")
-    eq("the balance of dh-1 in the ledger: 150.000 - 50.000", sum(r["amount"] for r in rows), 100_000)
+    eq("the first refund again: one row; a second partial refund of the same amount (its own BO id): its own row",
+       sorted(r["entry_key"] for r in entries(api, f"external_id == '{inv}' && kind == 'refund'")), sorted([ev["entry_key"], ev2["entry_key"]]))
+    eq("the ledger of the invoice: 150.000 - 50.000 - 50.000", sum(r["amount"] for r in entries(api, f"external_id == '{inv}'")), 50_000)
+
+    card_inv, card_pay = CTX.get("dh_card", ("", ""))
+    if card_pay:
+        # a card refund: DOKU sends REFUNDED with its Back Office id; the capture's gateway_ref was the request id
+        cr = entry(card_inv, kind="refund", amount=-50_000, rid="BO-34204", method="other")
+        hook(cr)
+        rows = wait_for(lambda: entries(api, f"entry_key == '{cr['entry_key']}'"))
+        check("a card refund (REFUNDED, BO id, gateway_ref the invoice): linked to the card payment by the invoice",
+              len(rows) == 1 and rows[0]["gateway_ref"] == card_inv and rows[0]["payment"] == card_pay, rows)
+    vinv = submitted_invoice(api, 30_000)
+    hook(entry(vinv, amount=30_000))
+    vpay = wait_for(lambda: payments_of(api, vinv))
+    vd = entry(vinv, kind="refund", amount=-30_000, rid="BO-34205")
+    hook(vd)
+    rows = wait_for(lambda: entries(api, f"entry_key == '{vd['entry_key']}'"))
+    check("a void (VOIDED: a refund of the whole amount): one row, the invoice's ledger nets to 0",
+          len(rows) == 1 and vpay and rows[0]["payment"] == vpay[0]["name"]
+          and sum(r["amount"] for r in entries(api, f"external_id == '{vinv}'")) == 0, rows)
 
 
 def scenario_dh_unreadable(api):
     """An entry whose sign does not match its kind is not posted; the owner is told. Nobody writes the ledger by hand."""
     if not CTX.get("dh_webhook_key"):
         return
-    bad = entry(8, kind="refund", amount=50_000, ref="dh-8", ext="INV-X")
+    bad = entry("INV-X", kind="refund", amount=50_000, rid="BO-9")
     hook(bad)
     check("a refund with a positive amount: the owner is told", wait_for(lambda: told(api, f"mutasi {bad['entry_key']}")), "")
     eq("a refund with a positive amount: not in the ledger", entries(api, f"entry_key == '{bad['entry_key']}'"), [])

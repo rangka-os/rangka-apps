@@ -43,13 +43,15 @@ fields:
     in_list: true
     options:
       - {value: doku, label: {id: DOKU}}
+      - {value: doku_hosted, label: {id: DOKU dari Rangka Cloud}}
       - {value: xendit, label: {id: Xendit}}
       - {value: midtrans, label: {id: Midtrans}}
   - {name: gateway_ref, type: data, label: {id: ID transaksi gateway}, index: true, in_list: true}
   # The document the money is for (a sales invoice or a cashier receipt), as the gateway sends it back.
   - {name: external_id, type: data, label: {id: Dokumen}, index: true, in_list: true}
-  # The payment this row is about: the original payment of a refund or chargeback. A capture's payment is found by
-  # gateway_ref (one live payment per id, gateway_ref_claim): the two are made by separate flows from the same event.
+  # The payment this row is about: the original payment of a refund or chargeback, found by the document
+  # (external_id). A capture's payment is found by gateway_ref (one live payment per id, gateway_ref_claim): the two are
+  # made by separate flows from the same event.
   - {name: payment, type: link, to: payment, label: {id: Pembayaran}}
   - name: method
     type: select
