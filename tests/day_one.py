@@ -3330,7 +3330,7 @@ APPEND_ONLY = {"project_ledger", "stock_adjustment_value", "gateway_entry"}
 
 # Member grants (rangka-os contract 0074): every member holds them next to their own role, read-only own records here.
 MEMBER = {"payslip": _RP, "pph21_annual": _RP, "attendance_summary": _R, "staff_attendance": _R, "cash_advance": _R, "cash_advance_balance": _R,
-          "leave_request": _R, "leave_balance": {"read", "write"}, "leave_profile": _R, "expense_claim": _R, "claim_settlement": _R, "shift_assignment": _R, "shift_swap": _R}
+          "leave_request": _R, "leave_balance": _R, "leave_profile": _R, "expense_claim": _R, "claim_settlement": _R, "shift_assignment": _R, "shift_swap": _R}
 
 
 def granted(role, model):

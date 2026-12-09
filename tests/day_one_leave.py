@@ -10,7 +10,7 @@ less than 12 months of service), Dodi (head office), Rina (finance). Scenarios:
   leave_concurrent_requests_cannot_overdraw, leave_unpaid_deducts_on_slip, leave_employee_sees_only_own,
   leave_no_balance_and_doctor_note, leave_worked_day_not_leave, leave_cancel_after_fill_refused,
   leave_outlet_and_rules, leave_two_outlets_month_boundary, leave_holiday_inside_and_untracked_cancel (audit 114 fixes),
-  leave_r2_* (audit 114 r2 findings 1-6).
+  leave_r2_* (audit 114 r2 findings 1-6), leave_r3_* (audit 114 r3 findings 1-3).
 """
 import calendar
 import datetime
@@ -446,7 +446,9 @@ def scenario_leave_worked_day_not_leave(api):
         check("head office approves it", st == 200, (st, resp))
     bal_before = balance(hq, "USR-004", pf.year).get("used")
     check("Bagas clocks in on his leave Wednesday", log_day(hq, bagas, wed, "OUT-01", "06:00", "14:00"), wed)
-    eq("the worked leave day comes back to Bagas's balance (audit 114 r2 finding 5)", balance(hq, "USR-004", pf.year).get("used"), bal_before - 1)
+    grant(api, pt)   # the morning refresh
+    eq("the worked leave day comes back to Bagas's balance on the morning refresh (audit 114 r2 finding 5)",
+       balance(hq, "USR-004", pf.year).get("used"), bal_before - 1)
     check("Ayu clocks in on her unpaid Thursday", log_day(hq, ayu, thu2, "OUT-02", "08:00", "17:00"), thu2)
     st, per = hq.create("attendance_period", {"period_from": str(pf), "period_to": str(pt)})
     st, resp = hq.verb("attendance_period", per.get("name", ""), "submit") if st == 201 else (st, per)
@@ -738,6 +740,7 @@ def scenario_leave_r2_balance_worked_and_joint(api):
     leave = rec(resp).get("name")
     eq("2 days spent", balance(hq, "USR-004", Y).get("used", 0) - used0, 2)
     check("Bagas clocks in on the Wednesday", log_day(hq, bagas, wed, "OUT-01", "06:00", "14:00"), wed)
+    grant(api, pt)   # the morning refresh recomputes the balance
     eq("finding 5: the worked Wednesday comes back, 1 day spent (was 2)", balance(hq, "USR-004", Y).get("used", 0) - used0, 1)
     st, resp = hq.verb("leave_request", leave, "cancel")
     check("head office cancels the leave", st == 200, (st, resp))
@@ -818,10 +821,11 @@ def scenario_leave_r2_late_log_other_outlet(api):
     f = slips.get("USR-007")
     eq("Fajar's draft: 1 unpaid day, cut 2.800.000 / 25 = 112.000", pay(f, "unpaid_days", "unpaid_deduction"), (1, 112000))
     check("Fajar's late kitchen log of that Wednesday is approved", log_day(hq, fajar, wed, "OUT-01", "08:00", "16:00"), wed)
-    st, resp = fm.verb("payslip", (f or {}).get("name", ""), "submit", {"force": True})
-    check("finding 2: the draft that cuts a worked day is refused at submit (attendance_changed)", st == 422 and said(resp, "absen"), (st, resp))
     st, _, resp = submit_period(hq, pf, pt, "OUT-01")
     check("head office submits the kitchen's period", st == 200, (st, resp))
+    st, resp = fm.verb("payslip", (f or {}).get("name", ""), "submit", {"force": True})
+    check("finding 2: the draft that cuts a worked day is refused at submit (attendance_changed)",
+          st == 422 and any(e.get("rule") == "attendance_changed" for e in (resp or {}).get("errors", [])), (st, resp))
     fm.patch("payroll_run", run, {"fill_from_attendance": True})
     again = {x["employee"]: x for x in fm.find("payslip", f"payroll_run == '{run}'")}
     eq("the refill: 1 day present, 0 unpaid, cut 0, base 2.800.000 (was 1 / 1 / 112.000 / 2.688.000)",
@@ -888,10 +892,129 @@ def scenario_leave_r2_calendar_leave_daily(api):
        pay(slips.get("USR-008"), "days", "leave_days", "base_pay"), (0, 12, 1200000))
 
 
+# ---- audit 114 r3 (findings 1-3) ----
+
+FLOW_RUNS = ("leave_request_on_submit", "leave_request_on_cancel", "staff_attendance_leave_cancelled", "public_holiday_joint_apply",
+             "leave_grant_daily")
+
+
+def scenario_leave_r3_hand_runs_do_not_move_balance(api):
+    """Audit 114 r3 finding 1, month 28 back. Every flow that writes a balance recomputes it from the records, so running
+    any of them again by hand, 3 times each as Bagas (employee), Rina (finance) and Dodi (head office), leaves Bagas's
+    balance where it is. Bagas took annual Monday to Thursday (4 days), a fifth day was approved and cancelled, a sixth
+    approved and worked (given back on the morning refresh): used 4. Was: his runs of leave_request_on_cancel gave the
+    cancelled day back again and again (4 -> 0), head office's run of leave_request_on_submit spent 4 days again."""
+    got = members("fm", "hq", "bagas")
+    if not got:
+        return
+    fm, hq, bagas = got
+    t = kernel_today()
+    pf = month_back(t, 28)
+    pt = month_end(pf)
+    Y, mon = pf.year, monday_on_or_after(pf)
+    grant(api, pt)
+    annual = ltype(hq, "annual")
+    used0 = balance(hq, "USR-004", Y).get("used", 0)
+    st, r = request(bagas, "USR-004", annual, mon, mon + datetime.timedelta(days=3))
+    st, resp = hq.verb("leave_request", rec(r).get("name", ""), "submit") if st == 201 else (st, r)
+    if not check("head office approves Bagas's annual Monday to Thursday", st == 200, (st, resp)):
+        return
+    approved = rec(resp).get("name")
+    d = mon + datetime.timedelta(days=7)
+    st, r = request(bagas, "USR-004", annual, d, d)
+    st, resp = hq.verb("leave_request", rec(r).get("name", ""), "submit") if st == 201 else (st, r)
+    cancelled = rec(resp).get("name")
+    st, resp = hq.verb("leave_request", cancelled, "cancel")
+    check("a fifth day approved and cancelled by head office", st == 200, (st, resp))
+    d3 = mon + datetime.timedelta(days=15)
+    st, r = request(bagas, "USR-004", annual, d3, d3)
+    st, resp = hq.verb("leave_request", rec(r).get("name", ""), "submit") if st == 201 else (st, r)
+    check("a sixth day approved", st == 200, (st, resp))
+    check("Bagas clocks in on the sixth day", log_day(hq, bagas, d3, "OUT-01", "06:00", "14:00"), d3)
+    d4 = mon + datetime.timedelta(days=16)
+    check("and on the day after (no leave)", log_day(hq, bagas, d4, "OUT-01", "06:00", "14:00"), d4)
+    grant(api, pt)
+    eq("used 4 (Monday to Thursday; the cancelled day and the worked day are not spent)", balance(hq, "USR-004", Y).get("used", 0) - used0, 4)
+    logs = hq.find("staff_attendance", f"employee == 'USR-004' && work_date == '{d4}' && docstatus == 1")
+    st, resp = hq.verb("staff_attendance", logs[0]["name"] if logs else "", "cancel")
+    check("head office cancels the log of the day after (a cancelled log to run the log flow on)", st == 200, (st, resp))
+    st, h = hq.create("public_holiday", {"holiday_date": str(mon + datetime.timedelta(days=24)), "holiday_name": "Cuti bersama r3", "joint": True})
+    check("head office adds a cuti bersama (a holiday to run the joint flow on)", st == 201, (st, h))
+    before = balance(hq, "USR-004", Y)
+    eq("still used 4, no cuti bersama for a daily worker", (before.get("used", 0) - used0, before.get("joint_used")), (4, 0))
+    bodies = {"leave_request_on_submit": {"name": approved}, "leave_request_on_cancel": {"name": cancelled},
+              "staff_attendance_leave_cancelled": {"name": logs[0]["name"] if logs else ""},
+              "public_holiday_joint_apply": {"name": h.get("name", "")}, "leave_grant_daily": {"event": {"as_of": str(pt)}}}
+    codes = {}
+    for who, cl in (("Bagas", bagas), ("Rina", fm), ("Dodi", hq)):
+        for flow in FLOW_RUNS:
+            for _ in range(3):
+                st, _out = cl.call("POST", f"/api/v1/flows/{flow}/run", bodies[flow])
+                codes.setdefault(f"{who} {flow}", set()).add(st)
+    after = balance(hq, "USR-004", Y)
+    eq("45 hand runs later Bagas's balance is unchanged (granted, used, joint_used, remaining)",
+       tuple(after.get(k) for k in ("granted", "used", "joint_used", "remaining")),
+       tuple(before.get(k) for k in ("granted", "used", "joint_used", "remaining")))
+    check("head office's runs went through (they recompute, they are not refused)",
+          all(codes.get(f"Dodi {f}") == {200} for f in ("leave_request_on_submit", "leave_request_on_cancel", "public_holiday_joint_apply")), codes)
+
+
+def scenario_leave_r3_full_month_unpaid_cut(api):
+    """Audit 114 r3 finding 2, month 17 back. Ayu (monthly 3.000.000) takes unpaid Monday and Tuesday of the second week
+    and works every other working day of the month (25 or more): the cut is still salary / 25 per unpaid day, 240.000,
+    base 2.760.000 (was 0 / 3.000.000 once the days present reach 25)."""
+    got = members("fm", "hq", "ayu", "citra")
+    if not got:
+        return
+    fm, hq, ayu, citra = got
+    t = kernel_today()
+    pf = month_back(t, 17)
+    pt = month_end(pf)
+    mon2 = monday_on_or_after(pf) + datetime.timedelta(days=7)
+    st, r = request(ayu, "USR-003", ltype(hq, "unpaid"), mon2, mon2 + datetime.timedelta(days=1))
+    st, resp = citra.verb("leave_request", rec(r).get("name", ""), "submit") if st == 201 else (st, r)
+    if not check("Citra approves Ayu's 2 unpaid days", st == 200, (st, resp)):
+        return
+    work = [pf + datetime.timedelta(days=i) for i in range((pt - pf).days + 1)]
+    work = [d for d in work if d.weekday() < 6 and d not in (mon2, mon2 + datetime.timedelta(days=1))]
+    ok_logs = sum(1 for d in work if log_day(hq, ayu, d, "OUT-02", "08:00", "17:00"))
+    eq(f"Ayu clocks in on the other {len(work)} working days", ok_logs, len(work))
+    st, _, resp = submit_period(hq, pf, pt)
+    check("head office submits the period", st == 200, (st, resp))
+    st, _, slips, resp = open_run(fm, pf, pt)
+    eq(f"Ayu's slip: {len(work)} days present, 2 unpaid, cut 3.000.000 x 2 / 25 = 240.000, base 2.760.000",
+       pay(slips.get("USR-003"), "days", "unpaid_days", "unpaid_deduction", "base_pay"), (len(work), 2, 240000, 2760000))
+
+
+def scenario_leave_r3_finance_sees_no_logs(api):
+    """Audit 114 r3 finding 3 (UU PDP). Finance fills payslips from the attendance summaries and never reads the staff
+    logs: another person's log, its attachments (selfies), its history and the export are refused, and the list shows
+    none, so no position or photo reaches finance."""
+    got = members("fm", "hq")
+    if not got:
+        return
+    fm, hq = got
+    logs = hq.find("staff_attendance", "docstatus == 1")
+    if not check("there are submitted logs", bool(logs), len(logs)):
+        return
+    n = logs[0]["name"]
+    for what, path in (("list", "/api/v1/r/staff_attendance?limit=3"), ("record", f"/api/v1/r/staff_attendance/{n}"),
+                       ("attachments", f"/api/v1/r/staff_attendance/{n}/attachments"), ("export", "/api/v1/export/r/staff_attendance"),
+                       ("history", f"/api/v1/r/staff_attendance/{n}/versions")):
+        st, out = fm.call("GET", path)
+        rows = (out or {}).get("data") if isinstance(out, dict) else None
+        # Rina is also a member, whose own logs (none: she does not clock in) a member reads: an empty list is fine
+        check(f"finance cannot read other people's logs ({what}): {st}",
+              st in (403, 404) or (what == "list" and st == 200 and not rows), (st, json.dumps(out, ensure_ascii=False)[:160]))
+    sums = fm.find("attendance_summary", "!cancelled")
+    check("finance reads the summaries with their worked dates", bool(sums) and "worked_dates" in sums[0], sums[:1])
+
+
 SCENARIOS = [scenario_leave_request_within_balance, scenario_leave_public_holiday_not_counted, scenario_leave_over_balance_rejected,
              scenario_leave_cancel_returns_days, scenario_leave_concurrent_requests_cannot_overdraw, scenario_leave_unpaid_deducts_on_slip,
              scenario_leave_employee_sees_only_own, scenario_leave_no_balance_and_doctor_note,
              scenario_leave_worked_day_not_leave, scenario_leave_cancel_after_fill_refused, scenario_leave_outlet_and_rules,
              scenario_leave_two_outlets_month_boundary, scenario_leave_holiday_inside_and_untracked_cancel,
              scenario_leave_r2_balance_worked_and_joint, scenario_leave_r2_head_office_outlet, scenario_leave_r2_late_log_other_outlet,
-             scenario_leave_r2_one_week, scenario_leave_r2_calendar_leave_daily]
+             scenario_leave_r2_one_week, scenario_leave_r2_calendar_leave_daily,
+             scenario_leave_r3_hand_runs_do_not_move_balance, scenario_leave_r3_full_month_unpaid_cut, scenario_leave_r3_finance_sees_no_logs]
