@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/app.json
 name: karyawan_gaji
-version: 1.4.0
+version: 1.5.0
 title: {id: Karyawan dan gaji, en: Staff and payroll}
 label: {id: Rangka Karyawan dan Gaji, en: Rangka Staff and Payroll}
 summary:
@@ -20,8 +20,8 @@ modules:
   users: ^1.5
   workforce: ^1.1
   outlets: ^1.6
-  attendance: ^1.0
-  payroll: ^2.7
+  attendance: ^1.4
+  payroll: ^2.8
   reimbursement: ^1.0
   leave: ^1.0
 # shifts (rangka-apps#120) comes with absen_karyawan; the saya dashboard shows the coming shifts where it is installed
