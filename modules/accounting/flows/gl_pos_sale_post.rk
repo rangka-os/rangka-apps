@@ -25,11 +25,11 @@ steps:
       outlet: "event.outlet"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
-    if: "(0 - (event.net_before_charges - event.ppn_in_sales)) != 0"
+    if: "(0 - (event.net_before_charges - (event.ppn_in_sales - (event.grand_total != 0 ? round(event.ppn_in_sales * event.service_charge * 1.0 / event.grand_total) : 0) - (event.grand_total != 0 ? round(event.ppn_in_sales * event.rounding * 1.0 / event.grand_total) : 0)))) != 0"
     set:
       posting_date: "event.date"
       account: "'41100'"
-      amount: "0 - (event.net_before_charges - event.ppn_in_sales)"
+      amount: "0 - (event.net_before_charges - (event.ppn_in_sales - (event.grand_total != 0 ? round(event.ppn_in_sales * event.service_charge * 1.0 / event.grand_total) : 0) - (event.grand_total != 0 ? round(event.ppn_in_sales * event.rounding * 1.0 / event.grand_total) : 0)))"
       voucher_type: event.model
       voucher: event.name
       entry: "'post'"
@@ -110,11 +110,11 @@ steps:
       party: "event.member"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
-    if: "(0 - event.service_charge) != 0"
+    if: "(0 - (event.service_charge - (event.grand_total != 0 ? round(event.ppn_in_sales * event.service_charge * 1.0 / event.grand_total) : 0))) != 0"
     set:
       posting_date: "event.date"
       account: "'41300'"
-      amount: "0 - event.service_charge"
+      amount: "0 - (event.service_charge - (event.grand_total != 0 ? round(event.ppn_in_sales * event.service_charge * 1.0 / event.grand_total) : 0))"
       voucher_type: event.model
       voucher: event.name
       entry: "'post'"
@@ -134,11 +134,11 @@ steps:
       outlet: "event.outlet"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
-    if: "(0 - event.rounding) != 0"
+    if: "(0 - (event.rounding - (event.grand_total != 0 ? round(event.ppn_in_sales * event.rounding * 1.0 / event.grand_total) : 0))) != 0"
     set:
       posting_date: "event.date"
       account: "'49400'"
-      amount: "0 - event.rounding"
+      amount: "0 - (event.rounding - (event.grand_total != 0 ? round(event.ppn_in_sales * event.rounding * 1.0 / event.grand_total) : 0))"
       voucher_type: event.model
       voucher: event.name
       entry: "'post'"

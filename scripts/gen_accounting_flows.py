@@ -95,6 +95,10 @@ BILL_LEFT = "(" + BILL_COST + ") + prior.map(r, r.amount).sum() - event.amount"
 MOVED = "event.vendor_bill != '' && bl != null ? event.amount : 0"
 SALES_RETURN = "event.direction == 'receive' && event.method == 'sales_return' && event.sales_return != '' && ret != null && ret.return_total > 0"
 CASH_TAKEN = "event.lines.filter(l, l.method == 'cash').map(l, l.received).sum()"
+# The PPN inside a receipt's service charge and inside its rounding (pos_sale lines 2, 9 and 11): the same share of
+# ppn_in_sales as the part's share of grand_total, rounded to the rupiah; 0 when the receipt carries no PPN.
+PPN_OF_SERVICE = "(event.grand_total != 0 ? round(event.ppn_in_sales * event.service_charge * 1.0 / event.grand_total) : 0)"
+PPN_OF_ROUNDING = "(event.grand_total != 0 ? round(event.ppn_in_sales * event.rounding * 1.0 / event.grand_total) : 0)"
 # A device receipt on a shift head office already closed, paid before the drawer was counted (gl_pos_sale_post lines
 # 12 to 14): settled on the close's date.
 LATE = "(device.event && late != null && late.closed_at != null && event.sold_at <= late.closed_at)"
@@ -163,17 +167,22 @@ POSTINGS = {
         # revenue (4-1300), PBJT is owed to the region (2-1330), the rounding is 4-9400 (4-9300 is taken by asset disposals) (a gain when positive, a loss
         # when negative). Revenue 4-1100 is the net before charges, so the voucher still sums to 0:
         # grand_total = net + service + pbjt + rounding.
+        # PPN of a PKP shop is inside every rupiah the customer pays, the rounding and a service charge included
+        # (ppn_in_sales is on grand_total; a PBJT sale carries no PPN). Each revenue line is booked net of its own PPN
+        # share (audit 2026-12-01 pos-rounding-up F1): 4-1300 and 4-9400 give up round(ppn_in_sales x their part of the
+        # total) and 4-1100 takes the rest of the PPN, so 4-1100 + 4-1300 + 4-9400 = the sale's DPP and 2-1200 is the
+        # receipt's PPN. Without PPN (non-PKP, or PBJT) both shares are 0 and the lines are as before.
         lines=[("'11150'", "event.grand_total - event.deposit_used"),
-               ("'41100'", "0 - (event.net_before_charges - event.ppn_in_sales)"),
+               ("'41100'", "0 - (event.net_before_charges - (event.ppn_in_sales - " + PPN_OF_SERVICE + " - " + PPN_OF_ROUNDING + "))"),
                ("'21200'", "0 - event.ppn_in_sales"),
                ("'69100'", "event.pph_final"),
                ("'21310'", "0 - event.pph_final"),
                ("'51100'", "event.cogs_total"),
                ("'11400'", "0 - event.cogs_total"),
                ("'21400'", "event.deposit_used", {"party": "event.member"}),
-               ("'41300'", "0 - event.service_charge"),
+               ("'41300'", "0 - (event.service_charge - " + PPN_OF_SERVICE + ")"),
                ("'21330'", "0 - event.pbjt"),
-               ("'49400'", "0 - event.rounding"),
+               ("'49400'", "0 - (event.rounding - " + PPN_OF_ROUNDING + ")"),
                # A late receipt (rangka-os contract 0058 §10, t_d7335f28): a paired device's sale that reaches the kernel
                # after head office closed its shift. The close never read it (flow pos_sale_on_submit leaves a closed
                # shift's sales totals as counted), so its cash and QRIS sit in 1-1150. When the sale was paid before the
