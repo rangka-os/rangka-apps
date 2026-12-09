@@ -3,14 +3,19 @@
 # gateway ledger (gateway_entry, rangka-os contract 0063 §5). The kernel checks the event's signature (the business's
 # own webhook_key) before this runs, and drops a body it has seen before; the flow's idempotency and the unique
 # entry_key drop the same entry sent again with another body (a retry, later the daily statement's replay). A capture
-# is also posted once per gateway_ref (DOKU's retry may carry a new Request-Id, hence a new entry_key). Refunds stay on
-# entry_key alone: two genuine partial refunds of the same amount look alike, and phase 1 carries no refund id.
+# is also posted once per gateway_ref, a guard in case a key ever changes between retries. Refunds stay on entry_key
+# alone: it carries the refund's own id, and two genuine partial refunds of the same amount must both post.
 # The ledger takes the entry whatever happens to the documents: making the capture's payment is another flow
 # (payment_from_doku_hosted), so a refused payment never loses a ledger row.
 # An entry that cannot be read (no entry_key, an unknown kind, an amount that is not whole rupiah, or a sign that does
 # not match its kind) is not posted and the owner is told: the ledger must equal DOKU's balance, so it is fixed at the
 # source, never guessed here.
-# A refund or chargeback names the original payment when a live one holds its gateway_ref.
+# Keys (rules from DOKU's docs, 9 Dec 2026): a capture is doku:<invoice>:capture, a refund doku:<invoice>:refund:<id>
+# (DOKU's Back Office refund id, else refund.id, else the notification's Request-Id: a refund without either id,
+# retried under a new Request-Id, could post twice; DOKU's docs show none). gateway_ref is DOKU's original request id,
+# or the invoice number when there is none (QRIS); a refund's is always the invoice number.
+# A refund or chargeback names the original payment, found by the document (external_id) among DOKU payments: a card
+# capture's gateway_ref is its request id, a refund's the invoice number, so gateway_ref cannot link them.
 name: gateway_entry_from_doku_hosted
 label: {id: 'Mutasi DOKU dari Rangka Cloud: catat di buku besar gateway'}
 on: doku_hosted.entry_posted
@@ -30,7 +35,7 @@ steps:
         where: "event.kind == 'capture' && string(event.gateway_ref) != '' && kind == 'capture' && gateway_ref == string(event.gateway_ref)"
         as: captured
       - find: payment
-        where: "(event.kind == 'refund' || event.kind == 'chargeback') && string(event.gateway_ref) != '' && gateway_ref == string(event.gateway_ref) && docstatus != 2"
+        where: "(event.kind == 'refund' || event.kind == 'chargeback') && string(event.external_id) != '' && reference == string(event.external_id) && (gateway == 'doku_hosted' || gateway == 'doku') && docstatus != 2"
         as: paid
       - create: gateway_entry
         if: done == null && captured == null
@@ -38,7 +43,7 @@ steps:
           entry_key: string(event.entry_key)
           kind: event.kind
           amount: int(string(event.amount))
-          gateway: "'doku'"
+          gateway: "'doku_hosted'"
           gateway_ref: string(event.gateway_ref)
           external_id: string(event.external_id)
           payment: "paid != null ? paid.name : ''"

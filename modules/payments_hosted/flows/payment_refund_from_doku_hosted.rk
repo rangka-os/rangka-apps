@@ -2,7 +2,8 @@
 # A DOKU refund forwarded by Rangka Cloud (connector doku_hosted, trigger entry_posted, kind refund, amount negative):
 # the money went back to the payer from the DOKU balance. As with the owner-keys flow payment_refund_from_doku, nothing
 # is booked or cancelled here (no credit note or money-out document yet): the owner is told the document, the amount,
-# DOKU's id and the payment it was for, to record the return. The ledger row, which names that payment, is posted by
+# DOKU's id and the payment it was for (found by the document: a refund's gateway_ref is the invoice number, a card
+# capture's its request id), to record the return. The ledger row, which names that payment, is posted by
 # gateway_entry_from_doku_hosted.
 name: payment_refund_from_doku_hosted
 label: {id: 'Refund DOKU dari Rangka Cloud diberitahukan ke pemilik'}
@@ -11,7 +12,7 @@ if: event.kind == 'refund'
 idempotency: string(event.entry_key)
 steps:
   - find: payment
-    where: "string(event.gateway_ref) != '' && gateway_ref == string(event.gateway_ref) && docstatus != 2"
+    where: "string(event.external_id) != '' && reference == string(event.external_id) && (gateway == 'doku_hosted' || gateway == 'doku') && docstatus != 2"
     as: paid
   - notify: owner
     if: paid != null
