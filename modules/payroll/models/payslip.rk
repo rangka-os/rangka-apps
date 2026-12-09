@@ -200,6 +200,17 @@ fields:
   - {name: ytd_pph21, type: currency, label: {id: PPh 21 sebelumnya tahun ini}, default: '0', read_only: true, hidden_for: [cashier, collector, course_admin, employee, field_sales, field_worker, head_office, instructor, kitchen, outlet_staff, outlet_supervisor, purchasing_manager, rental_staff, sales_manager, sales_rep, service_staff, site_supervisor, warehouse_staff]}
   - {name: ytd_pension, type: currency, label: {id: JHT + JP pekerja sebelumnya}, default: '0', read_only: true, hidden_for: [cashier, collector, course_admin, employee, field_sales, field_worker, head_office, instructor, kitchen, outlet_staff, outlet_supervisor, purchasing_manager, rental_staff, sales_manager, sales_rep, service_staff, site_supervisor, warehouse_staff]}
   - {name: ytd_months, type: int, label: {id: Bulan sebelumnya tahun ini}, default: '0', read_only: true, hidden_for: [cashier, collector, course_admin, employee, field_sales, field_worker, head_office, instructor, kitchen, outlet_staff, outlet_supervisor, purchasing_manager, rental_staff, sales_manager, sales_rep, service_staff, site_supervisor, warehouse_staff]}
+  # Earlier income of the tax year that is not on a slip here (payroll_opening, audit 2026-12-08 F1), filled by the same
+  # flows as the year to date. opening_*: months this business paid before its payroll was kept here (same employer:
+  # gross, months, pension and PPh 21 join the year). prior_*: the 1721-A1 of a previous employer the worker handed
+  # over (PMK 168/2023 Lampiran contoh I.2.2.2: its net joins the year net, its tax is taken off; biaya jabatan stays
+  # per employer, Pasal 10 ayat 3). Only the last-month recomputation reads them.
+  - {name: opening_gross, type: currency, label: {id: Bruto sebelum dicatat di sini}, default: '0', read_only: true, hidden_for: [cashier, collector, course_admin, employee, field_sales, field_worker, head_office, instructor, kitchen, outlet_staff, outlet_supervisor, purchasing_manager, rental_staff, sales_manager, sales_rep, service_staff, site_supervisor, warehouse_staff]}
+  - {name: opening_pph21, type: currency, label: {id: PPh 21 sebelum dicatat di sini}, default: '0', read_only: true, hidden_for: [cashier, collector, course_admin, employee, field_sales, field_worker, head_office, instructor, kitchen, outlet_staff, outlet_supervisor, purchasing_manager, rental_staff, sales_manager, sales_rep, service_staff, site_supervisor, warehouse_staff]}
+  - {name: opening_pension, type: currency, label: {id: JHT + JP pekerja sebelum dicatat di sini}, default: '0', read_only: true, hidden_for: [cashier, collector, course_admin, employee, field_sales, field_worker, head_office, instructor, kitchen, outlet_staff, outlet_supervisor, purchasing_manager, rental_staff, sales_manager, sales_rep, service_staff, site_supervisor, warehouse_staff]}
+  - {name: opening_months, type: int, label: {id: Bulan sebelum dicatat di sini}, default: '0', read_only: true, hidden_for: [cashier, collector, course_admin, employee, field_sales, field_worker, head_office, instructor, kitchen, outlet_staff, outlet_supervisor, purchasing_manager, rental_staff, sales_manager, sales_rep, service_staff, site_supervisor, warehouse_staff]}
+  - {name: prior_net, type: currency, label: {id: Neto dari tempat kerja sebelumnya}, default: '0', read_only: true, hidden_for: [cashier, collector, course_admin, employee, field_sales, field_worker, head_office, instructor, kitchen, outlet_staff, outlet_supervisor, purchasing_manager, rental_staff, sales_manager, sales_rep, service_staff, site_supervisor, warehouse_staff]}
+  - {name: prior_pph21, type: currency, label: {id: PPh 21 dari tempat kerja sebelumnya}, default: '0', read_only: true, hidden_for: [cashier, collector, course_admin, employee, field_sales, field_worker, head_office, instructor, kitchen, outlet_staff, outlet_supervisor, purchasing_manager, rental_staff, sales_manager, sales_rep, service_staff, site_supervisor, warehouse_staff]}
   # Pay.
   - name: unpaid_deduction
     type: currency
@@ -319,18 +330,20 @@ fields:
     type: currency
     label: {id: PTKP setahun}
     compute: "54000000 + (ptkp_status.startsWith('k') ? 4500000 : 0) + (ptkp_status.endsWith('1') ? 4500000 : (ptkp_status.endsWith('2') ? 9000000 : (ptkp_status.endsWith('3') ? 13500000 : 0)))"
-  - {name: year_gross, type: currency, label: {id: Bruto setahun}, compute: ytd_gross + gross_taxable, hidden_for: [cashier, collector, course_admin, employee, field_sales, field_worker, head_office, instructor, kitchen, outlet_staff, outlet_supervisor, purchasing_manager, rental_staff, sales_manager, sales_rep, service_staff, site_supervisor, warehouse_staff]}
-  # Biaya jabatan 5%, at most 500.000 per month worked (6.000.000 a year).
+  - {name: year_gross, type: currency, label: {id: Bruto setahun}, compute: ytd_gross + opening_gross + gross_taxable, hidden_for: [cashier, collector, course_admin, employee, field_sales, field_worker, head_office, instructor, kitchen, outlet_staff, outlet_supervisor, purchasing_manager, rental_staff, sales_manager, sales_rep, service_staff, site_supervisor, warehouse_staff]}
+  # Biaya jabatan 5%, at most 500.000 per month worked for this employer (6.000.000 a year): slips here plus the months
+  # before payroll was kept here; a previous employer's months never count (Pasal 10 ayat 3).
   - name: job_cost
     hidden_for: [cashier, collector, course_admin, employee, field_sales, field_worker, head_office, instructor, kitchen, outlet_staff, outlet_supervisor, purchasing_manager, rental_staff, sales_manager, sales_rep, service_staff, site_supervisor, warehouse_staff]
     type: currency
     label: {id: Biaya jabatan setahun}
-    compute: "round(year_gross * 5 / 100.0 - 0.5) < 500000 * (ytd_months + 1) ? round(year_gross * 5 / 100.0 - 0.5) : 500000 * (ytd_months + 1)"
+    compute: "round(year_gross * 5 / 100.0 - 0.5) < 500000 * (ytd_months + opening_months + 1) ? round(year_gross * 5 / 100.0 - 0.5) : 500000 * (ytd_months + opening_months + 1)"
   - name: year_net
     hidden_for: [cashier, collector, course_admin, employee, field_sales, field_worker, head_office, instructor, kitchen, outlet_staff, outlet_supervisor, purchasing_manager, rental_staff, sales_manager, sales_rep, service_staff, site_supervisor, warehouse_staff]
     type: currency
     label: {id: Neto setahun}
-    compute: year_gross - job_cost - ytd_pension - jht_employee - jp_employee
+    # plus the net on a previous employer's 1721-A1 (prior_net), so the PTKP and the Pasal 17 layers apply once to the year
+    compute: year_gross - job_cost - ytd_pension - opening_pension - jht_employee - jp_employee + prior_net
   # Rounded down to thousands.
   - name: year_pkp
     hidden_for: [cashier, collector, course_admin, employee, field_sales, field_worker, head_office, instructor, kitchen, outlet_staff, outlet_supervisor, purchasing_manager, rental_staff, sales_manager, sales_rep, service_staff, site_supervisor, warehouse_staff]
@@ -349,11 +362,13 @@ fields:
       + (year_pkp > 500000000 ? 250000000 : (year_pkp > 250000000 ? year_pkp - 250000000 : 0)) * 25
       + (year_pkp > 5000000000 ? 4500000000 : (year_pkp > 500000000 ? year_pkp - 500000000 : 0)) * 30
       + (year_pkp > 5000000000 ? year_pkp - 5000000000 : 0) * 35) * (has_tax_id ? 100 : 120) / 10000.0 - 0.5)
-  # Negative on a last slip = over-withheld this year, paid back to the worker on this slip.
+  # Negative on a last slip = over-withheld this year, paid back to the worker on this slip (PMK 168/2023 Lampiran: the
+  # employer returns the excess with the last-month bukti potong). Withheld before = slips here + months before payroll
+  # was kept here + the previous employer's 1721-A1 tax.
   - name: pph21
     type: currency
     label: {id: PPh 21 dipotong}
-    compute: "ter_daily ? daily_pph21 : (last_month ? year_pph21 - ytd_pph21 : ter_pph21)"
+    compute: "ter_daily ? daily_pph21 : (last_month ? year_pph21 - ytd_pph21 - opening_pph21 - prior_pph21 : ter_pph21)"
   - name: employee_bpjs
     type: currency
     label: {id: BPJS dipotong dari pekerja}
@@ -501,7 +516,7 @@ views:
       - section: {id: PPh 21}
         columns:
           - [gross_taxable, ter_category, ter_bp, daily_gross, pph21]
-          - [ytd_gross, ytd_pph21, year_gross, job_cost, year_net, year_pkp, year_pph21]
+          - [ytd_gross, ytd_pph21, opening_gross, opening_pph21, prior_net, prior_pph21, year_gross, job_cost, year_net, year_pkp, year_pph21]
       - section: {id: Bersih}
         columns:
           - [total_deduction, reimbursement, net_pay, employer_cost]

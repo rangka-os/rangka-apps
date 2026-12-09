@@ -94,6 +94,13 @@ steps:
                   worker == p.worker && tax_year == run.tax_year && tax_month < run.tax_month && docstatus == 1 && !(employment == 'casual' && pay_basis == 'daily')
                   && tax_month > (size(ended) > 0 ? ended[0].tax_month : 0)
                 as: prev
+              # Earlier income of the year kept outside these slips (payroll_opening, audit 2026-12-08 F1), not after an ended period of work.
+              - find_all: payroll_opening
+                where: worker == p.worker && tax_year == run.tax_year && source == 'this_business' && month_to < run.tax_month && docstatus == 1 && size(ended) == 0
+                as: opn
+              - find_all: payroll_opening
+                where: worker == p.worker && tax_year == run.tax_year && source == 'previous_employer' && month_to < run.tax_month && docstatus == 1 && size(ended) == 0
+                as: pre
               - find_all: payslip
                 where: worker == p.worker && cash_advance != '' && docstatus == 1
                 as: repaid
@@ -142,6 +149,12 @@ steps:
                   ytd_pph21: "prev.map(x, x.pph21).sum()"
                   ytd_pension: "prev.map(x, x.jht_employee + x.jp_employee).sum()"
                   ytd_months: "size(prev)"
+                  opening_gross: "opn.map(o, o.gross).sum()"
+                  opening_pph21: "opn.map(o, o.pph21).sum()"
+                  opening_pension: "opn.map(o, o.pension).sum()"
+                  opening_months: "opn.map(o, o.months).sum()"
+                  prior_net: "pre.map(o, o.net_income).sum()"
+                  prior_pph21: "pre.map(o, o.pph21).sum()"
                   open_advance: "kas.exists(k, repaid.map(x, x.cash_advance == k.name ? x.other_deduction : 0).sum() < k.amount) ? kas.filter(k, repaid.map(x, x.cash_advance == k.name ? x.other_deduction : 0).sum() < k.amount)[0].name : ''"
                   cash_advance: "size(bal) > 0 ? bal[0].cash_advance : ''"
                   other_deduction: "size(bal) > 0 ? (bal[0].installment < bal[0].remaining ? bal[0].installment : bal[0].remaining) : 0"
