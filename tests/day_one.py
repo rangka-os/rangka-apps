@@ -3277,7 +3277,7 @@ MATRIX = {
     "consignment_settlement": {"head_office": _ALL - {"delete"}},
     # payroll (manpower): pay and tax data are finance's; the project admin reads them because the payslip of a recap is
     # made inside the recap's submit, as that person (create, no submit)
-    "payroll_profile": {"finance_manager": {"read", "create", "write", "export", "import", "print"}, "project_admin": _R},
+    "payroll_profile": {"finance_manager": {"read", "create", "write", "export", "import", "print"}, "project_admin": _R, "head_office": _R},
     "payroll_run": {"finance_manager": {"read", "create", "write", "export", "print"}, "project_admin": _R},   # no delete: slips point at it
     "payroll_close": {"finance_manager": _ALL, "project_admin": _R},
     # PPh 21 Coretax exports (rangka-apps#128): finance's; the annual summary is made by flows, staff read their own (MEMBER)
@@ -3328,7 +3328,7 @@ APPEND_ONLY = {"project_ledger", "stock_adjustment_value", "gateway_entry"}
 
 # Member grants (rangka-os contract 0074): every member holds them next to their own role, read-only own records here.
 MEMBER = {"payslip": _RP, "pph21_annual": _RP, "attendance_summary": _R, "staff_attendance": _R, "cash_advance": _R, "cash_advance_balance": _R,
-          "leave_request": _R, "leave_balance": _R, "leave_profile": _R, "expense_claim": _R, "claim_settlement": _R, "shift_assignment": _R, "shift_swap": _R}
+          "leave_request": _R, "leave_balance": {"read", "write"}, "leave_profile": _R, "expense_claim": _R, "claim_settlement": _R, "shift_assignment": _R, "shift_swap": _R}
 
 
 def granted(role, model):
