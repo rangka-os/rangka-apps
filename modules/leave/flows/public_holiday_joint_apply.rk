@@ -1,18 +1,21 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
 name: public_holiday_joint_apply
 label: {id: Cuti bersama memotong cuti tahunan}
-# Once, when a cuti bersama day is added on a working day of the annual type's week (week_days: Monday to Saturday, or
-# Monday to Friday): every annual balance of that year that already exists and began on or before the day loses one day
-# (joint_used), unless the annual type has joint_deducts off or the employee is paid by the day. A balance granted later counts the joint days it covers
-# when it is made (flow leave_grant_daily), so each pair is counted once. A joint day outside the working week costs
-# nothing. The mark cannot be changed afterwards (flow public_holiday_joint_lock).
+# When a cuti bersama day is added, every annual balance of that year gets its joint_used RECOMPUTED (audit 114 r3
+# finding 1): the cuti bersama days of the year inside the balance's validity, on a working day of the annual type's
+# week (week_days: Monday to Saturday, or Monday to Friday), unless the annual type has joint_deducts off or the
+# employee is paid by the day (a daily worker is not paid the joint day, so it costs no balance: audit 114 r2 finding
+# 4). A balance granted later counts the same days when it is made (flow leave_grant_daily). Run again, it writes the
+# same numbers. The mark cannot be changed afterwards (flow public_holiday_joint_lock). Runs as head office.
 on: public_holiday.created
 if: event.joint
 steps:
   - find: leave_type
     where: code == 'annual' && active
     as: lt
-  # monthly-paid employees only: a daily worker is not paid the joint day, so it costs no balance (audit 114 r2 finding 4)
+  - find_all: public_holiday
+    where: joint && holiday_date >= truncate(event.holiday_date, 4) + '-01-01' && holiday_date <= truncate(event.holiday_date, 4) + '-12-31'
+    as: joints
   - if: "app_installed('payroll')"
     then:
       - find_all: payroll_profile
@@ -28,15 +31,15 @@ steps:
       - find_all: leave_type
         where: "name == ''"
         as: dworkers
-  - if: "lt != null && lt.joint_deducts && days_between('2000-01-03', event.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6)"
+  - if: lt != null
     then:
       - find_all: leave_balance
-        where: leave_type == lt.name && year == int(truncate(event.holiday_date, 4)) && valid_from <= event.holiday_date
+        where: leave_type == lt.name && year == int(truncate(event.holiday_date, 4))
         as: bals
       - for_each: bals
         as: b
         do:
-          - if: "!dworkers.exists(w, w.employee == b.employee && dprofs.exists(q, q.worker == w.name))"
+          - if: "(lt.joint_deducts && !dworkers.exists(w, w.employee == b.employee && dprofs.exists(q, q.worker == w.name)) ? (joints.filter(h, h.holiday_date >= b.valid_from && h.holiday_date <= b.valid_to && days_between('2000-01-03', h.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6)).size() + (event.joint && !joints.exists(h, h.name == event.name) && event.holiday_date >= b.valid_from && event.holiday_date <= b.valid_to && days_between('2000-01-03', event.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6) ? 1 : 0)) : 0) != b.joint_used"
             update: b
             set:
-              joint_used: b.joint_used + 1
+              joint_used: "lt.joint_deducts && !dworkers.exists(w, w.employee == b.employee && dprofs.exists(q, q.worker == w.name)) ? (joints.filter(h, h.holiday_date >= b.valid_from && h.holiday_date <= b.valid_to && days_between('2000-01-03', h.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6)).size() + (event.joint && !joints.exists(h, h.name == event.name) && event.holiday_date >= b.valid_from && event.holiday_date <= b.valid_to && days_between('2000-01-03', event.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6) ? 1 : 0)) : 0"

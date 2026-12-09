@@ -5,11 +5,12 @@ icon: calendar
 naming: LVB-{######}
 title_field: employee_name
 # The days of one tracked leave type an employee has in one calendar year: granted (flow leave_grant_daily, once per
-# employee, type and year), used (a submitted request spends it, a cancelled one returns it, both under the flow read
-# lock of contract 0025: flows leave_request_on_submit and leave_request_on_cancel read this model before they write,
-# so two approvals sent at the same moment run one after the other and the second sees the first one's days) and
-# joint_used (cuti bersama days taken off the annual balance by flow public_holiday_joint_apply). Nobody types the
-# numbers: every one is read only and written by the flows.
+# employee, type and year), opening_days (taken on paper before, set by the grant), used and joint_used. used and
+# joint_used are never moved by a difference: every flow that writes them recomputes them from the records (approved
+# requests less the days worked, the year's cuti bersama), so a flow run again or by hand writes the same number
+# (audit 114 r3 finding 1): leave_request_on_submit and leave_request_on_cancel (under the flow read lock of contract
+# 0025, so two approvals sent at the same moment run one after the other), staff_attendance_leave_cancelled,
+# public_holiday_joint_apply and the morning leave_grant_daily. Nobody types the numbers: every one is read only.
 permissions:
   - {role: head_office, read: true, create: true, write: true, export: true}
   - {role: finance_manager, read: true}
@@ -17,10 +18,6 @@ permissions:
   - {role: outlet_supervisor, read: true, write: true}
   # Every employee reads their own balance (member grant, contract 0074); their request flows read it as them.
   - {role: member, read: true, if: "employee == user.name"}
-  # A log submitted on a day of approved leave gives the day back (flows staff_attendance_leave_*, module attendance),
-  # run as the person submitting it, who may be the employee: every field is read only, so the grant writes nothing a
-  # client sends (audit 114 r2 finding 5).
-  - {role: member, write: true, if: "employee == user.name"}
 fields:
   - {name: employee, type: link, to: user, label: {id: Karyawan}, read_only: true, in_list: true}
   - {name: employee_name, type: data, label: {id: Nama}, read_only: true, in_list: true, compute: "employee != '' ? employee.full_name : ''"}
@@ -30,6 +27,7 @@ fields:
   - {name: valid_from, type: date, label: {id: Berlaku sejak}, read_only: true}
   - {name: valid_to, type: date, label: {id: Berlaku sampai}, read_only: true}
   - {name: granted, type: float, label: {id: Jatah}, default: '0', read_only: true, in_list: true}
+  - {name: opening_days, type: float, label: {id: Terpakai sebelum dicatat di sini}, default: '0', read_only: true}
   - {name: used, type: float, label: {id: Terpakai}, default: '0', read_only: true, in_list: true}
   - {name: joint_used, type: float, label: {id: Terpotong cuti bersama}, default: '0', read_only: true}
   - name: remaining

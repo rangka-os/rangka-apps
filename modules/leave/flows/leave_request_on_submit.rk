@@ -1,16 +1,18 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
 name: leave_request_on_submit
 label: {id: 'Cuti disetujui, jatah dipotong'}
-# Approval (the submit of a request): refuses days an attendance period has already summarised (payroll reads them, so a
-# later approval would never reach the slip), stale days (a public holiday added since the draft was saved) and a day
-# that overlaps leave already approved for the employee. For a type with a balance it then spends the days from the
-# balance, less the days the employee already has a submitted log on (a day worked is not a day of leave: audit 114 r2
-# finding 5; flows staff_attendance_leave_* in module attendance keep this true for logs submitted or cancelled later).
+# Approval (the submit of a request): refuses days an attendance period has already summarised (payroll checks the slips
+# against them), stale days (a public holiday added since the draft was saved) and a day that overlaps leave already
+# approved for the employee. For a type with a balance it then sets the balance's used days.
+# The balance is RECOMPUTED here from the records, never moved by a difference (audit 114 r3 finding 1): used =
+# opening_days + the days of every approved request of the employee, type and year, less the days of each that the
+# employee has a submitted log on (a day worked is not spent, r2 finding 5). Run again, by hand or twice, it writes
+# the same number.
 # The find of leave_balance takes the flow read lock of contract 0025 and holds it to the end of this submit, so two
 # approvals of the same employee sent at the same moment run one after the other and the second one sees the first
-# one's days (day_one scenario leave_race). Reads in the order leave_type, attendance_summary, attendance_period,
-# staff_attendance, public_holiday, leave_request, leave_balance (the order of attendance_period_on_submit, audit 114
-# r2 L4). Runs as the approver.
+# one's request (day_one scenario leave_race). Reads in the order leave_type, attendance_summary, attendance_period,
+# staff_attendance, public_holiday, leave_request, leave_balance (the order of attendance_period_on_submit). Runs as the
+# approver.
 on: leave_request.submitted
 steps:
   - find: leave_type
@@ -29,7 +31,7 @@ steps:
           && (only_outlet == '' || only_outlet == event.outlet)
         as: closed
       - find_all: staff_attendance
-        where: docstatus == 1 && employee == event.employee && work_date >= event.date_from && work_date <= event.date_to
+        where: docstatus == 1 && employee == event.employee && work_date >= truncate(event.date_from, 4) + '-01-01' && work_date <= truncate(event.date_from, 4) + '-12-31'
         as: wlogs
     else:
       - find: leave_request
@@ -47,9 +49,9 @@ steps:
       reason: "'period_closed'"
       document: event.name
   - find_all: public_holiday
-    where: holiday_date >= event.date_from && holiday_date <= event.date_to
-    as: hols
-  - if: "!event.calendar && hols.filter(h, days_between('2000-01-03', h.holiday_date) % 7 < event.week_days).size() != event.holiday_days"
+    where: holiday_date >= truncate(event.date_from, 4) + '-01-01' && holiday_date <= truncate(event.date_from, 4) + '-12-31'
+    as: yhols
+  - if: "!event.calendar && yhols.filter(h, h.holiday_date >= event.date_from && h.holiday_date <= event.date_to && days_between('2000-01-03', h.holiday_date) % 7 < event.week_days).size() != event.holiday_days"
     create: leave_guard
     set:
       reason: "'days_stale'"
@@ -64,6 +66,12 @@ steps:
     set:
       reason: "'overlap'"
       document: other.name
+  # the employee's other approved requests of this type and year (this one is added on its own, approved or not yet)
+  - find_all: leave_request
+    where: >-
+      docstatus == 1 && tracked && employee == event.employee && leave_type == event.leave_type && year == event.year
+      && name != event.name
+    as: reqs
   - if: lt != null && lt.tracked
     find: leave_balance
     where: employee == event.employee && leave_type == event.leave_type && year == event.year
@@ -73,7 +81,7 @@ steps:
     set:
       reason: "'no_balance'"
       document: event.name
-  - if: "lt != null && lt.tracked && bal != null && bal.granted - bal.used - bal.joint_used < event.days - wlogs.filter(l, event.calendar || (days_between('2000-01-03', l.work_date) % 7 < event.week_days && !hols.exists(h, h.holiday_date == l.work_date))).size()"
+  - if: "lt != null && lt.tracked && bal != null && bal.granted - (bal.opening_days + reqs.map(r, max(0, r.days - wlogs.filter(l, l.employee == r.employee && l.work_date >= r.date_from && l.work_date <= r.date_to && (r.calendar || (days_between('2000-01-03', l.work_date) % 7 < r.week_days && !yhols.exists(h, h.holiday_date == l.work_date)))).size())).sum() + max(0, event.days - wlogs.filter(l, l.employee == event.employee && l.work_date >= event.date_from && l.work_date <= event.date_to && (event.calendar || (days_between('2000-01-03', l.work_date) % 7 < event.week_days && !yhols.exists(h, h.holiday_date == l.work_date)))).size())) - bal.joint_used < 0"
     create: leave_guard
     set:
       reason: "'over_balance'"
@@ -81,4 +89,4 @@ steps:
   - if: lt != null && lt.tracked && bal != null
     update: bal
     set:
-      used: "bal.used + max(0, event.days - wlogs.filter(l, event.calendar || (days_between('2000-01-03', l.work_date) % 7 < event.week_days && !hols.exists(h, h.holiday_date == l.work_date))).size())"
+      used: "bal.opening_days + reqs.map(r, max(0, r.days - wlogs.filter(l, l.employee == r.employee && l.work_date >= r.date_from && l.work_date <= r.date_to && (r.calendar || (days_between('2000-01-03', l.work_date) % 7 < r.week_days && !yhols.exists(h, h.holiday_date == l.work_date)))).size())).sum() + max(0, event.days - wlogs.filter(l, l.employee == event.employee && l.work_date >= event.date_from && l.work_date <= event.date_to && (event.calendar || (days_between('2000-01-03', l.work_date) % 7 < event.week_days && !yhols.exists(h, h.holiday_date == l.work_date)))).size())"

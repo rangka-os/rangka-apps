@@ -57,6 +57,16 @@ steps:
   - find_all: leave_profile
     where: active
     as: profs
+  # the year's submitted logs, holidays and approved requests, for the morning recompute of every balance below
+  - find_all: staff_attendance
+    where: "docstatus == 1 && work_date >= (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01') && work_date <= (truncate(('as_of' in event ? event.as_of : today()), 4) + '-12-31')"
+    as: wlogs
+  - find_all: public_holiday
+    where: "holiday_date >= (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01') && holiday_date <= (truncate(('as_of' in event ? event.as_of : today()), 4) + '-12-31')"
+    as: yhols
+  - find_all: leave_request
+    where: "docstatus == 1 && tracked && lt != null && leave_type == lt.name && year == int(truncate(('as_of' in event ? event.as_of : today()), 4))"
+    as: yreqs
   - find_all: public_holiday
     where: "joint && holiday_date >= (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01') && holiday_date <= (truncate(('as_of' in event ? event.as_of : today()), 4) + '-12-31')"
     as: joints
@@ -98,5 +108,19 @@ steps:
           granted: lt.annual_days
           # the opening days belong to their own year only (audit 114 L3); a profile from before opening_year (0) keeps the old
           # rule: the employee's first balance
+          opening_days: "p.opening_year > 0 ? (p.opening_year == int(truncate(('as_of' in event ? event.as_of : today()), 4)) ? p.opening_used : 0) : (bals.exists(b, b.employee == p.employee) ? 0 : p.opening_used)"
           used: "p.opening_year > 0 ? (p.opening_year == int(truncate(('as_of' in event ? event.as_of : today()), 4)) ? p.opening_used : 0) : (bals.exists(b, b.employee == p.employee) ? 0 : p.opening_used)"
           joint_used: "lt.joint_deducts && !dworkers.exists(w, w.employee == p.employee && dprofs.exists(q, q.worker == w.name)) ? joints.filter(h, h.holiday_date >= (add_months(p.join_date, 12) > (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01') ? add_months(p.join_date, 12) : (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01')) && days_between('2000-01-03', h.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6)).size() : 0"
+  # Every morning each balance of the year is recomputed from the records (audit 114 r3 finding 1): used from the
+  # approved requests less the days worked (a log submitted on a leave day gives the day back here, r2 finding 5),
+  # joint_used from the year's cuti bersama. A balance already right is not written.
+  - for_each: bals
+    as: b
+    do:
+      - if: >-
+          b.year == int(truncate(('as_of' in event ? event.as_of : today()), 4))
+          && ((b.opening_days + yreqs.filter(r, r.employee == b.employee).map(r, max(0, r.days - wlogs.filter(l, l.employee == r.employee && l.work_date >= r.date_from && l.work_date <= r.date_to && (r.calendar || (days_between('2000-01-03', l.work_date) % 7 < r.week_days && !yhols.exists(h, h.holiday_date == l.work_date)))).size())).sum()) != b.used || (lt.joint_deducts && !dworkers.exists(w, w.employee == b.employee && dprofs.exists(q, q.worker == w.name)) ? joints.filter(h, h.holiday_date >= b.valid_from && h.holiday_date <= b.valid_to && days_between('2000-01-03', h.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6)).size() : 0) != b.joint_used)
+        update: b
+        set:
+          used: "b.opening_days + yreqs.filter(r, r.employee == b.employee).map(r, max(0, r.days - wlogs.filter(l, l.employee == r.employee && l.work_date >= r.date_from && l.work_date <= r.date_to && (r.calendar || (days_between('2000-01-03', l.work_date) % 7 < r.week_days && !yhols.exists(h, h.holiday_date == l.work_date)))).size())).sum()"
+          joint_used: "lt.joint_deducts && !dworkers.exists(w, w.employee == b.employee && dprofs.exists(q, q.worker == w.name)) ? joints.filter(h, h.holiday_date >= b.valid_from && h.holiday_date <= b.valid_to && days_between('2000-01-03', h.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6)).size() : 0"
