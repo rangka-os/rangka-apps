@@ -10,7 +10,7 @@ less than 12 months of service), Dodi (head office), Rina (finance). Scenarios:
   leave_concurrent_requests_cannot_overdraw, leave_unpaid_deducts_on_slip, leave_employee_sees_only_own,
   leave_no_balance_and_doctor_note, leave_worked_day_not_leave, leave_cancel_after_fill_refused,
   leave_outlet_and_rules, leave_two_outlets_month_boundary, leave_holiday_inside_and_untracked_cancel (audit 114 fixes),
-  leave_r2_* (audit 114 r2 findings 1-6), leave_r3_* (audit 114 r3 findings 1-3), leave_r4_* (audit 114 r4).
+  leave_r2_* (audit 114 r2 findings 1-6), leave_r3_* (audit 114 r3 findings 1-3), leave_r4_* (audit 114 r4), leave_r5_* (audit 114 r5).
 """
 import calendar
 import datetime
@@ -1122,6 +1122,47 @@ def scenario_leave_r4_year_end_log(api):
     eq("the January morning run gives the worked day back on the December balance", balance(hq, "USR-004", Y).get("used", 0), u0 - 1)
 
 
+def scenario_leave_r5_worker_linked_after_profile(api):
+    """Audit 114 r5 finding 1, the usual karyawan_gaji order. Finance makes Hana's worker with no employee link and a
+    daily payroll profile; head office links the worker to her account later (Tim); finance then switches her to
+    monthly. The year-31-months-back cuti bersama days, when she was paid by the day, stay uncharged: (12, 0, 0, 12)
+    (was (12, 0, 4, 8): the history copied an empty employee and was not found)."""
+    got = members("fm", "hq")
+    if not got:
+        return
+    fm, hq = got
+    st, u = api.create("user", {"full_name": "Hana Contoh", "email": "hana@contohroti.test"})
+    hana = rec(u).get("name", "")
+    if not check("the owner adds Hana's employee record (Tim)", st == 201 and hana, (st, u)):
+        return
+    Y = month_back(kernel_today(), 31).year
+    st, lp = hq.create("leave_profile", {"employee": hana, "outlet": "OUT-01", "join_date": "2020-01-06"})
+    check("head office gives Hana a leave profile from 2020", st == 201, (st, lp))
+    st, w = fm.create("worker", {"worker_name": "Hana Contoh"})
+    wn = rec(w).get("name", "")
+    st2, p = fm.create("payroll_profile", {"worker": wn, "pay_basis": "daily", "ptkp_status": "tk0"})
+    pn = rec(p).get("name", "")
+    if not check("finance makes Hana's worker (no account yet) and a daily payroll profile", st == 201 and st2 == 201, (st, w, st2, p)):
+        return
+    st, resp = hq.patch("worker", wn, {"employee": hana})
+    check("head office links the worker to Hana's account afterwards", st == 200, (st, resp))
+    joints = hq.find("public_holiday", f"joint && holiday_date >= '{Y}-01-01' && holiday_date <= '{Y}-12-31'")
+    check(f"{Y} has cuti bersama days", len(joints) >= 1, joints)
+    grant(api, datetime.date(Y, 12, 31))
+    key = lambda b: tuple(b.get(k) for k in ("granted", "used", "joint_used", "remaining"))
+    eq(f"Hana (daily) is charged none of the {Y} joint days", key(balance(hq, hana, Y)), (12, 0, 0, 12))
+    st, resp = fm.patch("payroll_profile", pn, {"pay_basis": "monthly", "monthly_salary": 3000000})
+    check("finance switches Hana from daily to monthly", st == 200, (st, resp))
+    hist = fm.find("pay_basis_period", f"worker == '{wn}'")
+    eq("her history is kept by worker: daily from 1900, monthly from today",
+       sorted((h.get("pay_basis"), h.get("valid_from") == "1900-01-01") for h in hist), [("daily", True), ("monthly", False)])
+    grant(api, datetime.date(Y, 12, 31))
+    eq(f"finding 1 (r5): after the switch Hana's {Y} joint days stay uncharged (was (12, 0, 4, 8))",
+       key(balance(hq, hana, Y)), (12, 0, 0, 12))
+    st, resp = hq.call("POST", "/api/v1/flows/staff_attendance_day_submitted/run", {})
+    check("an empty hand run of staff_attendance_day_submitted is refused with 4xx, not 500 (audit 114 r5 L2)", 400 <= st < 500, (st, resp))
+
+
 SCENARIOS = [scenario_leave_request_within_balance, scenario_leave_public_holiday_not_counted, scenario_leave_over_balance_rejected,
              scenario_leave_cancel_returns_days, scenario_leave_concurrent_requests_cannot_overdraw, scenario_leave_unpaid_deducts_on_slip,
              scenario_leave_employee_sees_only_own, scenario_leave_no_balance_and_doctor_note,
@@ -1130,4 +1171,5 @@ SCENARIOS = [scenario_leave_request_within_balance, scenario_leave_public_holida
              scenario_leave_r2_balance_worked_and_joint, scenario_leave_r2_head_office_outlet, scenario_leave_r2_late_log_other_outlet,
              scenario_leave_r2_one_week, scenario_leave_r2_calendar_leave_daily,
              scenario_leave_r3_hand_runs_do_not_move_balance, scenario_leave_r3_full_month_unpaid_cut, scenario_leave_r3_finance_sees_no_logs,
-             scenario_leave_r4_joint_by_pay_basis_on_the_day, scenario_leave_r4_late_log_before_the_other_period, scenario_leave_r4_year_end_log]
+             scenario_leave_r4_joint_by_pay_basis_on_the_day, scenario_leave_r4_late_log_before_the_other_period, scenario_leave_r4_year_end_log,
+             scenario_leave_r5_worker_linked_after_profile]

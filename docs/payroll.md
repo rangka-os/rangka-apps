@@ -12,7 +12,8 @@ Tests: `tests/day_one_payroll.py` against the hand-written oracle `tests/payroll
 ## Flow of one month
 1. Finance keeps one **Data gaji pekerja** (`payroll_profile`) per worker: NIK/NPWP, PTKP status (TER category A/B/C),
    pay basis (daily: pay per day x days present; monthly: fixed salary), fixed allowance, allowance per day present,
-   BPJS programmes.
+   BPJS programmes. Every pay basis change is kept in `pay_basis_period` (by worker, no amounts, written only by flows) and takes
+   effect on the day it is saved, not on an earlier date typed in a note; module leave reads it for the cuti bersama.
 2. Finance opens a **Periode gaji** (`payroll_run`) per client contract (project) and cut-off period: tax year and
    month (the month paid), UMK of the site, JKK rate, JP and BPJS Kesehatan wage caps, how the client is billed.
 3. The project admin imports and submits the attendance recap (`attendance_recap`, rangka-apps#28), or makes it from the

@@ -41,8 +41,11 @@ the annual balance moves by itself; unpaid leave reaches the payslip. Apps: `kar
   day is added (flow `public_holiday_joint_apply`); a balance granted later counts the joint days it covers. A daily
   worker is not paid the joint day, so it costs no balance either, decided by how the employee was paid ON THAT DAY
   (model `pay_basis_period` of module payroll, a history written when finance makes a payroll profile or changes its
-  `pay_basis`; an employee with no history falls back to the current active profile; audit 114 r4 finding 1). Untick `joint_deducts` on the
-  annual type to leave balances alone. The joint mark cannot be ticked or unticked after the day is added (flow
+  `pay_basis`, keyed by worker and read through the worker's current employee link, so linking the worker to the
+  employee account later keeps it; an employee with no history falls back to the current active profile; audit 114 r4
+  finding 1, r5 finding 1). A pay basis change takes effect on the day it is saved: a switch saved on 20 May "from
+  1 May" judges a joint day between those dates by the old basis. Untick `joint_deducts` on the annual type to leave
+  balances alone. The joint mark cannot be ticked or unticked after the day is added (flow
   `public_holiday_joint_lock`, `joint_locked`): the balances already counted it. A joint day added by mistake is not undone
   by a flow: no screen edits the balance numbers, so it is fixed by the platform owner (open item).
 - **Holiday inside approved leave.** A public holiday added on a working day inside approved leave of a type with a
@@ -85,7 +88,11 @@ the annual balance moves by itself; unpaid leave reaches the payslip. Apps: `kar
   the run's period, working days of the RUN's week (`workdays_per_week`), less public holidays, less the days worked
   at any outlet (the live `attendance_day` rows of the employee, written when a log is submitted or its approval goes
   through, plus the `worked_dates` of live attendance summaries for older logs; payroll never reads the logs, so
-  finance sees no position or selfie). The unpaid ones become `payslip.unpaid_days`. Because leave is matched by employee and
+  finance sees no position or selfie). Logs submitted before `attendance_day` existed have no row, so until their
+  period is submitted a leave day worked on such a day is still cut. Head office backfills them by running flow
+  `staff_attendance_day_submitted` by hand with `{"name": "<log>"}` for each submitted log (Flows list, or
+  `POST /api/v1/flows/staff_attendance_day_submitted/run`); a log that already has its row is left alone, an empty
+  body is refused (422). The unpaid ones become `payslip.unpaid_days`. Because leave is matched by employee and
   the worker has one slip per tax month, an outlet run cuts or pays a leave day once, in the run that makes the slip.
   Calendar-day leave (maternity) is paid on working days for a daily worker (UU 13/2003 Pasal 82 and 84 as amended:
   wages during maternity leave are the wages the worker would have earned), and a monthly salary is paid in full. A daily worker is also paid for the
