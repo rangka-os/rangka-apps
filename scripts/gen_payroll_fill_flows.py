@@ -34,10 +34,11 @@ out = os.path.join(ROOT, "modules", "payroll", "flows")
 # a leave day exactly once, in the run that makes the employee's slip (one slip per worker per tax month). A leave day
 # is a working day of the RUN's week (workdays_per_week, the one source of the week for money: flows
 # payroll_run_leave_week_* refuse a run whose week differs from the leave types'), inside the run's period, not a
-# public holiday, and not a day worked: a date in the worked_dates of any live attendance summary of the employee, at
-# any outlet (r2 finding 2: a day worked is paid as a day present and never also as leave or cut; a log approved late
-# reaches a summary when its period is submitted, and the snapshot catches it at submit). Payroll reads the summaries,
-# never the logs, so finance sees no position or selfie (audit 114 r3 finding 3). A type counting calendar days
+# public holiday, and not a day worked at any outlet: a live attendance_day row of the employee (written when a log is
+# submitted or its approval goes through, so a log approved late after the fill refuses the slip at submit whatever
+# order the outlet periods come in: audit 114 r2 finding 2, r4 finding 2), or a date in the worked_dates of a live
+# attendance summary that has no such row (logs from before attendance_day). Payroll never reads the logs, so finance
+# sees no position or selfie (audit 114 r3 finding 3). A type counting calendar days
 # (maternity) is paid on working days too (r2 finding 6). `leaves`, `lhols` and `wsums` are read by LEAVE_READS; the
 # employee is an expression.
 W = "(run.workdays_per_week == 5 ? 5 : 6)"
@@ -50,8 +51,10 @@ HOLS = f"lhols.filter(h, h.holiday_date >= {LO} && h.holiday_date <= {HI} && day
 
 
 def leave_days(emp, unpaid):
-    worked = (f"wsums.filter(s, s.employee == {emp}).map(s, s.worked_dates.split(',').filter(d, d != '' && d >= {LO} && d <= {HI}"
-              f" && days_between('2000-01-03', d) % 7 < {W} && !lhols.exists(h, h.holiday_date == d)).size()).sum()")
+    day = f"days_between('2000-01-03', d) % 7 < {W} && !lhols.exists(h, h.holiday_date == d)"
+    worked = (f"(adays.filter(a, a.employee == {emp}).map(a, a.work_date).filter(d, d >= {LO} && d <= {HI} && {day}).size()"
+              f" + wsums.filter(s, s.employee == {emp}).map(s, s.worked_dates.split(',').filter(d, d != '' && d >= {LO} && d <= {HI}"
+              f" && {day} && !adays.exists(a, a.employee == {emp} && a.work_date == d)).size()).sum())")
     kind = "r.is_unpaid" if unpaid else "!r.is_unpaid"
     return f"leaves.filter(r, r.employee == {emp} && {kind}).map(r, max(0, {WDAYS} - {HOLS} - {worked})).sum()"
 
@@ -109,17 +112,24 @@ att_unpaid: "{SUMU}"
 att_leave: "{SUMLV}"'''
 
 
-# What leave_days() reads: the live summaries over the period at every outlet (their worked_dates), then the public
+# What leave_days() reads: the live summaries over the period at every outlet (their worked_dates) and the days present
+# (attendance_day), then the public
 # holidays and the approved leave in it (the order of attendance_period_on_submit, contract 0025 lock order).
 LEAVE_READS = '''- if: "app_installed('attendance')"
   then:
     - find_all: attendance_summary
       where: "!cancelled && period_from <= run.period_to && period_to >= run.period_from"
       as: wsums
+    - find_all: attendance_day
+      where: "!cancelled && work_date >= run.period_from && work_date <= run.period_to"
+      as: adays
   else:
     - find_all: payslip
       where: "name == ''"
       as: wsums
+    - find_all: payslip
+      where: "name == ''"
+      as: adays
 - if: "app_installed('leave')"
   then:
     - find_all: public_holiday
@@ -363,12 +373,13 @@ guard = HDR + '''name: payslip_attendance_guard
 label: {id: Slip dari absen hanya diajukan bila rekap absennya masih sama}
 # Written by scripts/gen_payroll_fill_flows.py (edit the script, not this file). A slip made by an attendance fill
 # (from_fill) stores what the fill counted (att_days, att_late, att_ot from the summaries; att_unpaid, att_leave from the
-# approved leave and the logs, audit 114 F2 and r2). At submit the worker's current non-cancelled summaries inside the
-# run's period (of the run's outlet when it names one), leave and logs must still give that snapshot: a period cancelled
-# or submitted again with other days, a leave cancelled or approved, a log approved late on a leave day since the fill
-# is refused, and ticking "Isi slip dari absen" again refreshes the draft. The fields finance may edit (days, late
+# approved leave less the days present in attendance_day and the summaries, audit 114 F2, r2, r4). At submit the
+# worker's current non-cancelled summaries inside the run's period (of the run's outlet when it names one), leave and
+# days present must still give that snapshot: a period cancelled or submitted again with other days, a leave cancelled
+# or approved, a log approved late on a leave day at any outlet since the fill (its period submitted or not) is
+# refused, and ticking "Isi slip dari absen" again refreshes the draft. The fields finance may edit (days, late
 # minutes, overtime hours) are not compared, so a correction typed on the draft stays. Audit 101b RF2. Runs as the
-# submitter (finance reads the summaries, attendance 1.0.2).
+# submitter (finance reads the summaries and attendance_day, never the logs).
 on: payslip.submitted
 if: "event.from_fill && app_installed('attendance')"
 steps:

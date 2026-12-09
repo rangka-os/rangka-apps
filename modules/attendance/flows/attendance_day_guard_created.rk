@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: attendance_day_guard_created
+label: {id: Hari hadir hanya dicatat dari absen}
+# attendance_day rows come from the log flows only, whose writes start no flow: a row created through the API or a form
+# never runs that path, so it is always refused (its fields are read only, so it would be empty anyway).
+on: attendance_day.created
+steps:
+  - create: staff_attendance_guard
+    set:
+      reason: "'flow_only'"
+      document: event.name
