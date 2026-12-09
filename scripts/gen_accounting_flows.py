@@ -170,7 +170,7 @@ POSTINGS = {
         # PPN of a PKP shop is inside every rupiah the customer pays, the rounding and a service charge included
         # (ppn_in_sales is on grand_total; a PBJT sale carries no PPN). Each revenue line is booked net of its own PPN
         # share (audit 2026-12-01 pos-rounding-up F1): 4-1300 and 4-9400 give up round(ppn_in_sales x their part of the
-        # total) and 4-1100 takes the rest of the PPN, so 4-1100 + 4-1300 + 4-9400 = the sale's DPP and 2-1200 is the
+        # total) and 4-1100 takes the rest of the PPN, so 4-1100 + 4-1300 + 4-9400 = the sale's price net of PPN (Harga Jual) and 2-1200 is the
         # receipt's PPN. Without PPN (non-PKP, or PBJT) both shares are 0 and the lines are as before.
         lines=[("'11150'", "event.grand_total - event.deposit_used"),
                ("'41100'", "0 - (event.net_before_charges - (event.ppn_in_sales - " + PPN_OF_SERVICE + " - " + PPN_OF_ROUNDING + "))"),

@@ -1291,13 +1291,13 @@ def scenario_pos_rounding(api):
         eq("change from the rounded total: 150.000 - 121.000", a.get("change_amount"), 29_000)
         g = gl(api, "pos_sale", a["name"])
         # PKP shop: PPN 12% x 11/12 is inside the whole 121.000 (11.991); the 880 holds round(11.991 x 880 / 121.000) =
-        # 87 of it (audit 2026-12-01 F1), so 4-9400 gets 793 and 4-1100 the DPP of the 120.120 price (120.120 - 11.904)
+        # 87 of it (audit 2026-12-01 F1), so 4-9400 gets 793 and 4-1100 the price net of PPN of the 120.120 price (120.120 - 11.904)
         ppn = ppn_of(121_000)
         eq("the +880 less its PPN share (87) is a credit on 4-9400, the cash 121.000 waits in 1-1150, the voucher sums to 0",
            (g.get("49400"), g.get("11150"), sum(g.values())), (-793, 121_000, 0))
-        eq("2-1200 is the receipt's PPN (11.991) and 4-1100 the DPP of the unrounded price (120.120 - 11.904)",
+        eq("2-1200 is the receipt's PPN (11.991) and 4-1100 the price net of PPN of the unrounded price (120.120 - 11.904)",
            (g.get("21200"), g.get("41100"), ppn_of(120_120)), (-ppn, -(120_120 - ppn_of(120_120)), 11_904))
-        eq("4-1100 + 4-9400 is the sale's DPP (121.000 - PPN)", -(g.get("41100", 0) + g.get("49400", 0)), 121_000 - ppn)
+        eq("4-1100 + 4-9400 is the sale's price net of PPN (121.000 - PPN)", -(g.get("41100", 0) + g.get("49400", 0)), 121_000 - ppn)
         shv = shift_of(api, sh["name"])
         eq("the shift counts the rounding", shv.get("rounding_total"), 880)
         st, c = void(hq, a["name"])
@@ -1353,10 +1353,10 @@ def scenario_pos_rounding(api):
             eq("journal: 4-1100 108.216, 4-1300 5.411, 4-9400 787, 2-1200 12.586, 1-1150 127.000, sums to 0",
                ({k: g.get(k) for k in ("11150", "41100", "41300", "49400", "21200")}, sum(g.values())),
                ({"11150": 127_000, "41100": -108_216, "41300": -5_411, "49400": -787, "21200": -12_586}, 0))
-            eq("the three revenue lines add up to the DPP (total - PPN)", -(g["41100"] + g["41300"] + g["49400"]), 127_000 - ppn_of(127_000))
+            eq("the three revenue lines add up to the price net of PPN (total - PPN)", -(g["41100"] + g["41300"] + g["49400"]), 127_000 - ppn_of(127_000))
         api.patch("outlet", out, {"service_pct": 0})
     # a negative rounding (down) gives back its PPN share too: 120.120 down to 120.000 (-120): share round(11.892 x -120 /
-    # 120.000) = -12, so 4-9400 is a debit of 108 and 4-1100 the DPP of 120.120 (108.216)
+    # 120.000) = -12, so 4-9400 is a debit of 108 and 4-1100 the price net of PPN of 120.120 (108.216)
     api.patch("outlet", out, {"rounding_unit": "1000", "rounding_mode": "down"})
     st, dn = sale(hq, sh["name"], [{"item": MENU, "qty": 1}], "", payments=[{"method": "cash", "amount": 120_000}])
     if check("Rp 120.120 rounded down to 120.000 at a PKP outlet -> paid", st == 200, (st, dn)):
