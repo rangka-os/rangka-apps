@@ -3308,6 +3308,9 @@ MATRIX = {
                    "outlet_staff": _R, "employee": _R},
     "leave_profile": {"head_office": {"read", "create", "write", "delete", "export"}, "finance_manager": _R},
     "leave_balance": {"head_office": {"read", "create", "write", "export"}, "finance_manager": _R, "outlet_supervisor": {"read", "write"}},
+    "attendance_day": {"cashier": {"create"}, "outlet_staff": {"create"}, "employee": {"create"}, "outlet_supervisor": {"create"},
+                       "head_office": {"read", "create", "write"}, "finance_manager": _R},
+    "pay_basis_period": {"finance_manager": {"read", "create", "write"}, "project_admin": _R, "head_office": _R},
     "public_holiday": {"head_office": {"read", "create", "write", "export"}, "finance_manager": _R, "outlet_supervisor": _R, "cashier": _R,
                        "outlet_staff": _R, "employee": _R},
     "leave_request": {"head_office": {"read", "create", "write", "delete", "submit", "cancel", "export", "print"},
@@ -3330,7 +3333,7 @@ APPEND_ONLY = {"project_ledger", "stock_adjustment_value", "gateway_entry"}
 
 # Member grants (rangka-os contract 0074): every member holds them next to their own role, read-only own records here.
 MEMBER = {"payslip": _RP, "pph21_annual": _RP, "attendance_summary": _R, "staff_attendance": _R, "cash_advance": _R, "cash_advance_balance": _R,
-          "leave_request": _R, "leave_balance": _R, "leave_profile": _R, "expense_claim": _R, "claim_settlement": _R, "shift_assignment": _R, "shift_swap": _R}
+          "leave_request": _R, "leave_balance": _R, "leave_profile": _R, "attendance_day": _R, "expense_claim": _R, "claim_settlement": _R, "shift_assignment": _R, "shift_swap": _R}
 
 
 def granted(role, model):

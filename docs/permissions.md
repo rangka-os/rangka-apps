@@ -142,7 +142,10 @@ attendance recap is made inside the recap's submit as that person; only finance 
 Sales and purchasing have no access. Head office reads `payroll_profile` with every pay, tax identity and bank field
 hidden (`hidden_for`, contract 0027): it sees who is paid by the day, because the cuti bersama it adds is taken off the
 annual balance of monthly staff only (module leave). Finance does not read `staff_attendance` (positions and selfies):
-payroll takes the days worked from the attendance summaries' `worked_dates` (rangka-apps#114 audit r3).
+payroll takes the days worked from `attendance_day` (one photo-free row per submitted log: employee, date, outlet;
+finance read, created only by the log flows) and the attendance summaries' `worked_dates` (rangka-apps#114 audit r3,
+r4). `pay_basis_period` (pay basis history, no amounts) is read by head office for the cuti bersama flows. Head office
+keeps create on `leave_balance` for the hand-run grant flow, but a balance created outside that flow is refused.
 
 | Model | sales_manager | finance_manager | purchasing_manager | project_admin |
 | --- | --- | --- | --- | --- |

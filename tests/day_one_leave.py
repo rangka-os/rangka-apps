@@ -10,7 +10,7 @@ less than 12 months of service), Dodi (head office), Rina (finance). Scenarios:
   leave_concurrent_requests_cannot_overdraw, leave_unpaid_deducts_on_slip, leave_employee_sees_only_own,
   leave_no_balance_and_doctor_note, leave_worked_day_not_leave, leave_cancel_after_fill_refused,
   leave_outlet_and_rules, leave_two_outlets_month_boundary, leave_holiday_inside_and_untracked_cancel (audit 114 fixes),
-  leave_r2_* (audit 114 r2 findings 1-6), leave_r3_* (audit 114 r3 findings 1-3).
+  leave_r2_* (audit 114 r2 findings 1-6), leave_r3_* (audit 114 r3 findings 1-3), leave_r4_* (audit 114 r4).
 """
 import calendar
 import datetime
@@ -470,6 +470,9 @@ def scenario_leave_worked_day_not_leave(api):
         check("a month of 27 unpaid days is accepted (audit 114 F7)", st == 200, (st, resp))
         eq("the cut leaves the 1 day she worked paid (audit 114 r2 L1): deduction 3.000.000 - 120.000 = 2.880.000, base pay 120.000",
            (rec(resp).get("unpaid_deduction"), rec(resp).get("base_pay")), (2880000, 120000))
+        st, resp = fm.patch("payslip", ays["name"], {"unpaid_days": 25})
+        eq("25 unpaid days (= the divisor) and 1 day worked: the worked day stays paid (audit 114 r4 L2): deduction 2.880.000, "
+           "base pay 120.000 (was 3.000.000 / 0)", (rec(resp).get("unpaid_deduction"), rec(resp).get("base_pay")), (2880000, 120000))
         fm.patch("payslip", ays["name"], {"unpaid_days": 6})
 
 
@@ -1010,6 +1013,115 @@ def scenario_leave_r3_finance_sees_no_logs(api):
     check("finance reads the summaries with their worked dates", bool(sums) and "worked_dates" in sums[0], sums[:1])
 
 
+# ---- audit 114 r4 (findings 1-2, L1), in the auditor's order ----
+
+def profile_of(fm, user):
+    ws = fm.find("worker", f"employee == '{user}'")
+    ps = fm.find("payroll_profile", f"worker == '{ws[0]['name']}'") if ws else []
+    return ps[0] if ps else {}
+
+
+def scenario_leave_r4_joint_by_pay_basis_on_the_day(api):
+    """Audit 114 r4 finding 1, month 31 back. A cuti bersama counts on the annual balance by how the employee was paid ON
+    THAT DAY. Ayu (monthly) keeps her joint days when finance switches her to daily (was: all given back, 2 -> 0);
+    Bagas (daily) is not charged the joint days from before his switch to monthly (was: 0 -> 2), only one after it."""
+    got = members("fm", "hq")
+    if not got:
+        return
+    fm, hq = got
+    t = kernel_today()
+    pf = month_back(t, 31)
+    pt = month_end(pf)
+    Y = pf.year
+    grant(api, pt)
+    d = monday_on_or_after(pf) + datetime.timedelta(days=10)   # a Thursday
+    st, h = hq.create("public_holiday", {"holiday_date": str(d), "holiday_name": "Cuti bersama r4", "joint": True})
+    if not check(f"head office adds a cuti bersama on {d}", st == 201, (st, h)):
+        return
+    ayu0, bagas0 = balance(hq, "USR-003", Y), balance(hq, "USR-004", Y)
+    key = lambda b: tuple(b.get(k) for k in ("granted", "used", "joint_used", "remaining"))
+    check("Ayu (monthly) has the joint day on her balance, Bagas (daily) has none", ayu0.get("joint_used", 0) >= 1 and bagas0.get("joint_used") == 0,
+          (key(ayu0), key(bagas0)))
+    pa, pb = profile_of(fm, "USR-003"), profile_of(fm, "USR-004")
+    st, resp = fm.patch("payroll_profile", pa.get("name", ""), {"pay_basis": "daily"})
+    check("finance switches Ayu from monthly to daily", st == 200, (st, resp))
+    grant(api, pt)
+    eq(f"finding 1: Ayu keeps her joint days {key(ayu0)} after the morning run (was all given back)", key(balance(hq, "USR-003", Y)), key(ayu0))
+    st, resp = fm.patch("payroll_profile", pa.get("name", ""), {"pay_basis": "monthly", "monthly_salary": pa.get("monthly_salary") or 3000000})
+    check("finance switches Ayu back to monthly", st == 200, (st, resp))
+    st, resp = fm.patch("payroll_profile", pb.get("name", ""), {"pay_basis": "monthly", "monthly_salary": 3000000})
+    check("finance switches Bagas from daily to monthly", st == 200, (st, resp))
+    grant(api, pt)
+    eq(f"Bagas is not charged the joint days from before his switch {key(bagas0)} (was charged 2)", key(balance(hq, "USR-004", Y)), key(bagas0))
+    later = [t + datetime.timedelta(days=i) for i in range(1, (datetime.date(t.year, 12, 31) - t).days + 1)]
+    later = [x for x in later if x.weekday() < 6 and not hq.find("public_holiday", f"holiday_date == '{x}'")]
+    if later:
+        now0 = balance(hq, "USR-004", t.year)
+        st, h2 = hq.create("public_holiday", {"holiday_date": str(later[0]), "holiday_name": "Cuti bersama r4 sesudah", "joint": True})
+        check(f"a cuti bersama after his switch ({later[0]})", st == 201, (st, h2))
+        eq("Bagas (now monthly) is charged that one: joint_used + 1", balance(hq, "USR-004", t.year).get("joint_used", 0) - now0.get("joint_used", 0), 1)
+    st, resp = fm.patch("payroll_profile", pb.get("name", ""), {"pay_basis": "daily", "monthly_salary": pb.get("monthly_salary") or 0})
+    check("finance switches Bagas back to daily", st == 200, (st, resp))
+    grant(api, pt)
+    eq("Bagas's balance of that year is unchanged", key(balance(hq, "USR-004", Y)), key(bagas0))
+    st, bad = fm.create("pay_basis_period", {"worker": pb.get("worker"), "pay_basis": "monthly"})
+    check("a pay basis history row made by hand is refused", st == 422, (st, bad))
+
+
+def scenario_leave_r4_late_log_before_the_other_period(api):
+    """Audit 114 r4 finding 2, month 30 back, the auditor's order. Fajar's unpaid Wednesday (shop) is cut 112.000 on the
+    draft; his kitchen log of that Wednesday is approved late and the kitchen has no period yet: finance's submit is
+    refused (attendance_changed, was 200), and the refill gives 0 cut (finance still reads no log)."""
+    got = members("fm", "hq")
+    fajar = S.get("fajar")
+    if not got or not fajar:
+        return
+    fm, hq = got
+    t = kernel_today()
+    pf = month_back(t, 30)
+    pt = month_end(pf)
+    wed = monday_on_or_after(pf) + datetime.timedelta(days=2)
+    st, r = request(fajar, "USR-007", ltype(hq, "unpaid"), wed, wed, outlet="OUT-02")
+    st, resp = hq.verb("leave_request", rec(r).get("name", ""), "submit") if st == 201 else (st, r)
+    if not check("head office approves Fajar's unpaid Wednesday on the shop", st == 200, (st, resp)):
+        return
+    st, _, resp = submit_period(hq, pf, pt, "OUT-02")
+    check("head office submits the shop's period", st == 200, (st, resp))
+    st, run, slips, resp = open_run(fm, pf, pt)
+    f = slips.get("USR-007")
+    eq("Fajar's draft: 1 unpaid day, cut 112.000, base 2.688.000", pay(f, "unpaid_days", "unpaid_deduction", "base_pay"), (1, 112000, 2688000))
+    check("Fajar's late kitchen log of that Wednesday is approved", log_day(hq, fajar, wed, "OUT-01", "08:00", "16:00"), wed)
+    st, resp = fm.verb("payslip", (f or {}).get("name", ""), "submit", {"force": True})
+    check("finding 2: with no kitchen period yet, the slip that cuts the worked day is refused (attendance_changed, was 200)",
+          st == 422 and any(e.get("rule") == "attendance_changed" for e in (resp or {}).get("errors", [])), (st, resp))
+    fm.patch("payroll_run", run, {"fill_from_attendance": True})
+    again = {x["employee"]: x for x in fm.find("payslip", f"payroll_run == '{run}'")}
+    eq("the refill: 0 unpaid, cut 0, base 2.800.000", pay(again.get("USR-007"), "unpaid_days", "unpaid_deduction", "base_pay"), (0, 0, 2800000))
+    st, bad = hq.create("attendance_day", {"employee": "USR-007", "work_date": str(wed)})
+    check("a day present made by hand is refused", st == 422, (st, bad))
+
+
+def scenario_leave_r4_year_end_log(api):
+    """Audit 114 r4 L1, December 36 months back. Bagas's annual Monday and Tuesday in late December; his log of the
+    Monday is approved in January: the January morning run gives the day back on the December balance (was: only a run
+    dated in December did)."""
+    got = members("hq", "bagas")
+    if not got:
+        return
+    hq, bagas = got
+    Y = month_back(kernel_today(), 36).year
+    grant(api, datetime.date(Y, 12, 31))
+    m = monday_on_or_after(datetime.date(Y, 12, 20))
+    st, r = request(bagas, "USR-004", ltype(hq, "annual"), m, m + datetime.timedelta(days=1))
+    st, resp = hq.verb("leave_request", rec(r).get("name", ""), "submit") if st == 201 else (st, r)
+    if not check(f"head office approves Bagas's annual {m} and the day after", st == 200, (st, resp)):
+        return
+    u0 = balance(hq, "USR-004", Y).get("used", 0)
+    check("Bagas's log of the Monday is approved late", log_day(hq, bagas, m, "OUT-01", "06:00", "14:00"), m)
+    grant(api, datetime.date(Y + 1, 1, 4))
+    eq("the January morning run gives the worked day back on the December balance", balance(hq, "USR-004", Y).get("used", 0), u0 - 1)
+
+
 SCENARIOS = [scenario_leave_request_within_balance, scenario_leave_public_holiday_not_counted, scenario_leave_over_balance_rejected,
              scenario_leave_cancel_returns_days, scenario_leave_concurrent_requests_cannot_overdraw, scenario_leave_unpaid_deducts_on_slip,
              scenario_leave_employee_sees_only_own, scenario_leave_no_balance_and_doctor_note,
@@ -1017,4 +1129,5 @@ SCENARIOS = [scenario_leave_request_within_balance, scenario_leave_public_holida
              scenario_leave_two_outlets_month_boundary, scenario_leave_holiday_inside_and_untracked_cancel,
              scenario_leave_r2_balance_worked_and_joint, scenario_leave_r2_head_office_outlet, scenario_leave_r2_late_log_other_outlet,
              scenario_leave_r2_one_week, scenario_leave_r2_calendar_leave_daily,
-             scenario_leave_r3_hand_runs_do_not_move_balance, scenario_leave_r3_full_month_unpaid_cut, scenario_leave_r3_finance_sees_no_logs]
+             scenario_leave_r3_hand_runs_do_not_move_balance, scenario_leave_r3_full_month_unpaid_cut, scenario_leave_r3_finance_sees_no_logs,
+             scenario_leave_r4_joint_by_pay_basis_on_the_day, scenario_leave_r4_late_log_before_the_other_period, scenario_leave_r4_year_end_log]
