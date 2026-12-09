@@ -23,7 +23,9 @@ title_field: employee_name
 #
 # Privacy: positions and selfies are personal data (UU PDP). Staff read only their own logs (permission if: below, which
 # also filters lists and dashboards); the outlet supervisor reads the logs of their outlets (row scope outlet); head
-# office reads all. The selfie is an attachment of this record and is readable by whoever can read the record.
+# office reads all. The selfie is an attachment of this record and is readable by whoever can read the record, so no
+# other role gets a read grant here: finance pays from the attendance summaries (days present and worked_dates), never
+# from the logs (rangka-apps#114 audit r3 finding 3).
 permissions:
   # Staff: only their own logs, at their own outlets (cashier and outlet_staff are also row scoped by outlet). No cancel,
   # no delete.

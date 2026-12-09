@@ -1,12 +1,15 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
 name: payslip_attendance_guard
 label: {id: Slip dari absen hanya diajukan bila rekap absennya masih sama}
-# A slip made by an attendance fill (from_fill) stores what the summaries said (att_days, att_late, att_ot). At submit the
-# worker's current non-cancelled summaries inside the run's period (of the run's outlet when it names one) must still
-# add up to that snapshot: a period cancelled, or cancelled and submitted again with other days, since the fill is
-# refused, and ticking "Isi slip dari absen" again refreshes the draft. The fields finance may edit (days, late minutes,
-# overtime hours) are not compared, so a correction typed on the draft stays. Audit 101b RF2. Runs as the submitter
-# (finance reads the summaries, attendance 1.0.2).
+# Written by scripts/gen_payroll_fill_flows.py (edit the script, not this file). A slip made by an attendance fill
+# (from_fill) stores what the fill counted (att_days, att_late, att_ot from the summaries; att_unpaid, att_leave from the
+# approved leave less the days present in attendance_day and the summaries, audit 114 F2, r2, r4). At submit the
+# worker's current non-cancelled summaries inside the run's period (of the run's outlet when it names one), leave and
+# days present must still give that snapshot: a period cancelled or submitted again with other days, a leave cancelled
+# or approved, a log approved late on a leave day at any outlet since the fill (its period submitted or not) is
+# refused, and ticking "Isi slip dari absen" again refreshes the draft. The fields finance may edit (days, late
+# minutes, overtime hours) are not compared, so a correction typed on the draft stays. Audit 101b RF2. Runs as the
+# submitter (finance reads the summaries and attendance_day, never the logs).
 on: payslip.submitted
 if: "event.from_fill && app_installed('attendance')"
 steps:
@@ -21,9 +24,41 @@ steps:
       !cancelled && employee == (w != null ? w.employee : '') && w != null && w.employee != ''
       && period_from >= run.period_from && period_to <= run.period_to && (run.outlet == '' || outlet == run.outlet)
     as: sums
+  - if: "app_installed('attendance')"
+    then:
+      - find_all: attendance_summary
+        where: "!cancelled && period_from <= run.period_to && period_to >= run.period_from"
+        as: wsums
+      - find_all: attendance_day
+        where: "!cancelled && work_date >= run.period_from && work_date <= run.period_to"
+        as: adays
+    else:
+      - find_all: payslip
+        where: "name == ''"
+        as: wsums
+      - find_all: payslip
+        where: "name == ''"
+        as: adays
+  - if: "app_installed('leave')"
+    then:
+      - find_all: public_holiday
+        where: "holiday_date >= run.period_from && holiday_date <= run.period_to"
+        as: lhols
+      - find_all: leave_request
+        where: "docstatus == 1 && date_from <= run.period_to && date_to >= run.period_from"
+        as: leaves
+    else:
+      - find_all: payslip
+        where: "name == ''"
+        as: lhols
+      - find_all: payslip
+        where: "name == ''"
+        as: leaves
   - if: >-
       sums.map(s, s.days_present).sum() != event.att_days || sums.map(s, s.late_min_total).sum() != event.att_late
       || sums.map(s, s.overtime_hours).sum() != event.att_ot
+      || leaves.filter(r, r.employee == (w != null ? w.employee : '') && r.is_unpaid).map(r, max(0, (int((run.workdays_per_week == 5 ? 5 : 6) * (((days_between((r.date_from > run.period_from ? r.date_from : run.period_from), (r.date_to < run.period_to ? r.date_to : run.period_to)) + 1) - (days_between((r.date_from > run.period_from ? r.date_from : run.period_from), (r.date_to < run.period_to ? r.date_to : run.period_to)) + 1) % 7) / 7)) + max(0, min((days_between('2000-01-03', (r.date_from > run.period_from ? r.date_from : run.period_from)) % 7) + (days_between((r.date_from > run.period_from ? r.date_from : run.period_from), (r.date_to < run.period_to ? r.date_to : run.period_to)) + 1) % 7, (run.workdays_per_week == 5 ? 5 : 6)) - (days_between('2000-01-03', (r.date_from > run.period_from ? r.date_from : run.period_from)) % 7)) + max(0, min((days_between('2000-01-03', (r.date_from > run.period_from ? r.date_from : run.period_from)) % 7) + (days_between((r.date_from > run.period_from ? r.date_from : run.period_from), (r.date_to < run.period_to ? r.date_to : run.period_to)) + 1) % 7, 7 + (run.workdays_per_week == 5 ? 5 : 6)) - 7)) - lhols.filter(h, h.holiday_date >= (r.date_from > run.period_from ? r.date_from : run.period_from) && h.holiday_date <= (r.date_to < run.period_to ? r.date_to : run.period_to) && days_between('2000-01-03', h.holiday_date) % 7 < (run.workdays_per_week == 5 ? 5 : 6)).size() - (adays.filter(a, a.employee == (w != null ? w.employee : '')).map(a, a.work_date).filter(d, d >= (r.date_from > run.period_from ? r.date_from : run.period_from) && d <= (r.date_to < run.period_to ? r.date_to : run.period_to) && days_between('2000-01-03', d) % 7 < (run.workdays_per_week == 5 ? 5 : 6) && !lhols.exists(h, h.holiday_date == d)).size() + wsums.filter(s, s.employee == (w != null ? w.employee : '')).map(s, s.worked_dates.split(',').filter(d, d != '' && d >= (r.date_from > run.period_from ? r.date_from : run.period_from) && d <= (r.date_to < run.period_to ? r.date_to : run.period_to) && days_between('2000-01-03', d) % 7 < (run.workdays_per_week == 5 ? 5 : 6) && !lhols.exists(h, h.holiday_date == d) && !adays.exists(a, a.employee == (w != null ? w.employee : '') && a.work_date == d)).size()).sum()))).sum() != event.att_unpaid
+      || leaves.filter(r, r.employee == (w != null ? w.employee : '') && !r.is_unpaid).map(r, max(0, (int((run.workdays_per_week == 5 ? 5 : 6) * (((days_between((r.date_from > run.period_from ? r.date_from : run.period_from), (r.date_to < run.period_to ? r.date_to : run.period_to)) + 1) - (days_between((r.date_from > run.period_from ? r.date_from : run.period_from), (r.date_to < run.period_to ? r.date_to : run.period_to)) + 1) % 7) / 7)) + max(0, min((days_between('2000-01-03', (r.date_from > run.period_from ? r.date_from : run.period_from)) % 7) + (days_between((r.date_from > run.period_from ? r.date_from : run.period_from), (r.date_to < run.period_to ? r.date_to : run.period_to)) + 1) % 7, (run.workdays_per_week == 5 ? 5 : 6)) - (days_between('2000-01-03', (r.date_from > run.period_from ? r.date_from : run.period_from)) % 7)) + max(0, min((days_between('2000-01-03', (r.date_from > run.period_from ? r.date_from : run.period_from)) % 7) + (days_between((r.date_from > run.period_from ? r.date_from : run.period_from), (r.date_to < run.period_to ? r.date_to : run.period_to)) + 1) % 7, 7 + (run.workdays_per_week == 5 ? 5 : 6)) - 7)) - lhols.filter(h, h.holiday_date >= (r.date_from > run.period_from ? r.date_from : run.period_from) && h.holiday_date <= (r.date_to < run.period_to ? r.date_to : run.period_to) && days_between('2000-01-03', h.holiday_date) % 7 < (run.workdays_per_week == 5 ? 5 : 6)).size() - (adays.filter(a, a.employee == (w != null ? w.employee : '')).map(a, a.work_date).filter(d, d >= (r.date_from > run.period_from ? r.date_from : run.period_from) && d <= (r.date_to < run.period_to ? r.date_to : run.period_to) && days_between('2000-01-03', d) % 7 < (run.workdays_per_week == 5 ? 5 : 6) && !lhols.exists(h, h.holiday_date == d)).size() + wsums.filter(s, s.employee == (w != null ? w.employee : '')).map(s, s.worked_dates.split(',').filter(d, d != '' && d >= (r.date_from > run.period_from ? r.date_from : run.period_from) && d <= (r.date_to < run.period_to ? r.date_to : run.period_to) && days_between('2000-01-03', d) % 7 < (run.workdays_per_week == 5 ? 5 : 6) && !lhols.exists(h, h.holiday_date == d) && !adays.exists(a, a.employee == (w != null ? w.employee : '') && a.work_date == d)).size()).sum()))).sum() != event.att_leave
     create: payroll_guard
     set:
       reason: "'attendance_changed'"

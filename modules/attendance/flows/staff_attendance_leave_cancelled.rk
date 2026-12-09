@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: staff_attendance_leave_cancelled
+label: {id: 'Absen di hari cuti dibatalkan, jatah cuti dihitung ulang'}
+# A cancelled log on a day of approved leave with a balance (the day was not worked after all) recomputes that balance,
+# so the day is spent again (module leave, rangka-apps#114).
+# The balance is RECOMPUTED here from the records, never moved by a difference (audit 114 r3 finding 1): used =
+# opening_days + the days of every approved request of the employee, type and year, less the days of each that the
+# employee has a submitted log on (a day worked is not spent, r2 finding 5). Run again, by hand or twice, it writes
+# the same number.
+# A log submitted on a leave day gives the day back at the next approval or cancel of the employee's leave, or on the
+# next morning (flow leave_grant_daily): the log's submit runs as the employee, who never writes a balance. Reads
+# staff_attendance, public_holiday, leave_request, leave_balance: the order of the leave approval (contract 0025). Runs
+# as the person cancelling the log (head office). Without module leave nothing is read.
+on: staff_attendance.cancelled
+if: "app_installed('leave')"
+steps:
+  - find_all: staff_attendance
+    where: docstatus == 1 && employee == event.employee && name != event.name && work_date >= truncate(event.work_date, 4) + '-01-01' && work_date <= truncate(event.work_date, 4) + '-12-31'
+    as: wlogs
+  - find_all: public_holiday
+    where: holiday_date >= truncate(event.work_date, 4) + '-01-01' && holiday_date <= truncate(event.work_date, 4) + '-12-31'
+    as: yhols
+  - find: leave_request
+    where: >-
+      docstatus == 1 && tracked && employee == event.employee && date_from <= event.work_date && date_to >= event.work_date
+    as: hit
+  - if: hit != null
+    find_all: leave_request
+    where: docstatus == 1 && tracked && employee == hit.employee && leave_type == hit.leave_type && year == hit.year
+    as: reqs
+  - if: hit != null
+    find: leave_balance
+    where: employee == hit.employee && leave_type == hit.leave_type && year == hit.year
+    as: bal
+  - if: hit != null && bal != null
+    update: bal
+    set:
+      used: "bal.opening_days + reqs.map(r, max(0, r.days - wlogs.filter(l, l.employee == r.employee && l.work_date >= r.date_from && l.work_date <= r.date_to && (r.calendar || (days_between('2000-01-03', l.work_date) % 7 < r.week_days && !yhols.exists(h, h.holiday_date == l.work_date)))).size())).sum()"

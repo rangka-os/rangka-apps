@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: public_holiday_joint_lock
+label: {id: Tanda cuti bersama tetap setelah dibuat}
+# Audit 114 F6: the cuti bersama mark is fixed once the day is added. public_holiday_joint_apply takes the day off the
+# annual balances on create only and leave_grant_daily counts joint days when a balance is made, so a later tick or untick
+# would leave two balances of the same year disagreeing. The change is refused (the whole save rolls back).
+on: public_holiday.updated
+if: event.before != null && event.before.joint != event.joint
+steps:
+  - create: leave_guard
+    set:
+      reason: "'joint_locked'"
+      document: event.name

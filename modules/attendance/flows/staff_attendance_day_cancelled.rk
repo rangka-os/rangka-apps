@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: staff_attendance_day_cancelled
+label: {id: 'Absen dibatalkan, hari hadir dibatalkan'}
+# A cancelled log marks its attendance_day row cancelled (the row stays as the trail). Run again it changes nothing.
+# Runs as the person cancelling the log (head office).
+on: staff_attendance.cancelled
+steps:
+  # a hand run with an empty body gets an empty event (kernel manualRecordEvent): refuse it (422) instead of failing on
+  # the missing fields (audit 114 r5 L2)
+  - if: "!('name' in event) || !('employee' in event)"
+    create: staff_attendance_guard
+    set:
+      reason: "'flow_only'"
+      document: "''"
+  - find_all: attendance_day
+    where: log == event.name && !cancelled
+    as: days
+  - for_each: days
+    as: d
+    do:
+      - update: d
+        set:
+          cancelled: "true"

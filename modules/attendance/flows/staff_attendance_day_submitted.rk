@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: staff_attendance_day_submitted
+label: {id: 'Absen diajukan, hari hadir dicatat'}
+# A submitted log (a live clock-out, or a past day once its approval goes through) leaves one attendance_day row: the
+# day without times, position or selfie, for payroll (model attendance_day). Once per log: run again it finds the row.
+# Runs as the person submitting (the employee). Flows on one event run in name order, so this runs BEFORE
+# staff_attendance_guard_submitted; a submit that guard refuses rolls this row back with it (one transaction, audit 114
+# r5 L3). Logs submitted before this flow existed have no row: head office backfills one by running this flow by hand
+# with {"name": <log>} for each submitted log (docs/leave.md); run on a log that has its row it does nothing.
+on: staff_attendance.submitted
+steps:
+  # a hand run with an empty body gets an empty event (kernel manualRecordEvent): refuse it (422) instead of failing on
+  # the missing fields (audit 114 r5 L2)
+  - if: "!('name' in event) || !('employee' in event)"
+    create: staff_attendance_guard
+    set:
+      reason: "'flow_only'"
+      document: "''"
+  - find: attendance_day
+    where: log == event.name && !cancelled
+    as: day
+  - if: day == null
+    create: attendance_day
+    set:
+      employee: event.employee
+      work_date: event.work_date
+      outlet: event.outlet
+      log: event.name

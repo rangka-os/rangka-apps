@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+name: attendance_day
+label: {id: Hari hadir karyawan, en: Attendance day}
+icon: calendar
+naming: AHD-{########}
+title_field: work_date
+# One row per submitted staff log, without its clock times, position or selfie: who was present, on which day, at which
+# outlet. Written only by flows (staff_attendance_day_submitted when a log is submitted or its approval goes through,
+# staff_attendance_day_cancelled when it is cancelled); a row made by hand is refused (attendance_day_guard_created). Payroll
+# reads it as finance, so a leave day worked at any outlet is never cut or paid as leave, a log approved late included,
+# whatever order the outlet periods are submitted in, while finance never reads the logs (UU PDP; rangka-apps#114 audit
+# r4 finding 2).
+permissions:
+  # The log's submit runs as the person who clocked in (or asked for a past day): its flow writes the row as them.
+  - {role: cashier, create: true, if: "employee == user.name"}
+  - {role: outlet_staff, create: true, if: "employee == user.name"}
+  - {role: employee, create: true, if: "employee == user.name"}
+  - {role: outlet_supervisor, create: true, if: "employee == user.name"}
+  - {role: member, read: true, if: "employee == user.name"}
+  - {role: head_office, read: true, create: true, write: true}
+  - {role: finance_manager, read: true}
+fields:
+  - {name: employee, type: link, to: user, label: {id: Karyawan}, read_only: true, in_list: true}
+  - {name: work_date, type: date, label: {id: Tanggal}, read_only: true, in_list: true}
+  - {name: outlet, type: link, to: outlet, label: {id: Outlet}, read_only: true, in_list: true}
+  - {name: log, type: data, label: {id: Absen}, read_only: true}
+  - {name: cancelled, type: check, label: {id: Dibatalkan}, default: 'false', read_only: true, in_list: true}
+views:
+  list:
+    columns: [work_date, employee, outlet, cancelled]
+    filters: [employee, outlet, cancelled]
+    sort: -work_date

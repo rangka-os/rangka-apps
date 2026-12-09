@@ -1,0 +1,63 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: leave_request_on_cancel
+label: {id: 'Cuti dibatalkan, jatah kembali'}
+# Cancelling approved leave gives its days back: the balance's used days are recomputed without this request, under the
+# same lock as the approval.
+# The balance is RECOMPUTED here from the records, never moved by a difference (audit 114 r3 finding 1): used =
+# opening_days + the days of every approved request of the employee, type and year, less the days of each that the
+# employee has a submitted log on (a day worked is not spent, r2 finding 5). Run again, by hand or twice, it writes
+# the same number.
+# Refused once an attendance period covering the days is submitted, or a live summary of the employee covers them (its
+# summary already counted them): cancel that period first. Whether the balance is touched follows the request's own
+# tracked (as approved), not the type's current setting (audit 114 L4). Reads in the order of the approval.
+on: leave_request.cancelled
+steps:
+  - find: leave_type
+    where: name == event.leave_type
+    as: lt
+  - if: "app_installed('attendance')"
+    then:
+      # any live summary of the employee over these days, whatever outlet's period made it (audit 114 F3)
+      - find: attendance_summary
+        where: >-
+          !cancelled && employee == event.employee && period_from <= event.date_to && period_to >= event.date_from
+        as: summed
+      - find: attendance_period
+        where: >-
+          docstatus == 1 && period_from <= event.date_to && period_to >= event.date_from
+          && (only_outlet == '' || only_outlet == event.outlet)
+        as: closed
+      - find_all: staff_attendance
+        where: docstatus == 1 && employee == event.employee && work_date >= truncate(event.date_from, 4) + '-01-01' && work_date <= truncate(event.date_from, 4) + '-12-31'
+        as: wlogs
+    else:
+      - find: leave_request
+        where: "name == ''"
+        as: summed
+      - find: leave_request
+        where: "name == ''"
+        as: closed
+      - find_all: leave_request
+        where: "name == ''"
+        as: wlogs
+  - if: closed != null || summed != null
+    create: leave_guard
+    set:
+      reason: "'period_closed'"
+      document: event.name
+  - find_all: public_holiday
+    where: holiday_date >= truncate(event.date_from, 4) + '-01-01' && holiday_date <= truncate(event.date_from, 4) + '-12-31'
+    as: yhols
+  - find_all: leave_request
+    where: >-
+      docstatus == 1 && tracked && employee == event.employee && leave_type == event.leave_type && year == event.year
+      && name != event.name
+    as: reqs
+  - if: event.tracked
+    find: leave_balance
+    where: employee == event.employee && leave_type == event.leave_type && year == event.year
+    as: bal
+  - if: event.tracked && bal != null
+    update: bal
+    set:
+      used: "bal.opening_days + reqs.map(r, max(0, r.days - wlogs.filter(l, l.employee == r.employee && l.work_date >= r.date_from && l.work_date <= r.date_to && (r.calendar || (days_between('2000-01-03', l.work_date) % 7 < r.week_days && !yhols.exists(h, h.holiday_date == l.work_date)))).size())).sum()"

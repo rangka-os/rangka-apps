@@ -24,6 +24,7 @@ fields:
       - {value: period_overlap, label: {id: Periode rekap tumpang tindih}}
       - {value: photo_reused, label: {id: Foto absen dipakai ulang}}
       - {value: period_summarised, label: {id: Rekap absen sudah diringkas}}
+      - {value: flow_only, label: {id: Hanya dicatat dari absen}}
   - name: document
     type: data
     label: {id: Dokumen}
@@ -48,3 +49,7 @@ rules:
     on: save
     check: reason != 'period_summarised'
     message: {id: 'Rekap absen ini sudah punya ringkasan; batalkan rekapnya dulu kalau mau mengulang'}
+  - name: flow_only
+    on: save
+    check: reason != 'flow_only'
+    message: {id: 'Hari hadir dicatat otomatis dari absen yang diajukan; tidak bisa dibuat sendiri'}

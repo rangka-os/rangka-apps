@@ -36,6 +36,8 @@ fields:
       - {value: opening_twice, label: {id: Penghasilan sebelumnya kedua}}
       - {value: opening_overlap, label: {id: Penghasilan sebelumnya bertumpuk dengan slip}}
       - {value: opening_counted, label: {id: Penghasilan sebelumnya sudah dihitung}}
+      - {value: leave_week, label: {id: Hari kerja per minggu beda dengan jenis cuti}}
+      - {value: flow_only, label: {id: Hanya dicatat oleh sistem}}
   - name: document
     type: data
     label: {id: Dokumen}
@@ -113,3 +115,11 @@ rules:
     on: save
     check: reason != 'opening_counted'
     message: {id: 'Slip masa pajak terakhir pekerja ini sudah menghitung penghasilan sebelumnya; batalkan slip itu dulu'}
+  - name: leave_week
+    on: save
+    check: reason != 'leave_week'
+    message: {id: 'Hari kerja per minggu periode gaji ini beda dengan di Jenis cuti. Samakan dulu (5 atau 6 hari).'}
+  - name: flow_only
+    on: save
+    check: reason != 'flow_only'
+    message: {id: 'Riwayat dasar gaji dicatat otomatis saat Data gaji pekerja diubah; tidak bisa dibuat sendiri'}

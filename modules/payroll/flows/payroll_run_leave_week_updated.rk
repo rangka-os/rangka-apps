@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: payroll_run_leave_week_updated
+label: {id: Minggu kerja periode gaji sama dengan jenis cuti}
+# One working week for leave and pay (audit 114 r2 finding 3): the fill counts leave days in the run's workdays_per_week,
+# the leave balance in leave_type.week_days. An internal run whose week differs from an active leave type that counts
+# working days is refused with a message, so the two never drift apart silently: a leave type changed afterwards
+# refuses the next save of the run (a fill included) until both say the same. Runs as finance (reads leave_type).
+# Without module leave nothing is read.
+on: payroll_run.updated
+if: "event.run_kind == 'internal' && !event.closed && app_installed('leave')"
+steps:
+  - find: leave_type
+    where: "active && !calendar_days && week_days != (event.workdays_per_week == 5 ? 5 : 6)"
+    as: lt
+  - if: lt != null
+    create: payroll_guard
+    set:
+      reason: "'leave_week'"
+      document: lt.name

@@ -80,6 +80,11 @@ def slip(p, run, ytd=None):
     days = p.get("days", 0)
     month_days = 21 if run.get("workdays", 6) == 5 else 25
     unpaid = rnd(Decimal(p["monthly_salary"]) * Decimal(str(p.get("unpaid_days", 0))) / month_days) if monthly else 0
+    if monthly:   # capped at the salary; past the divisor the days present stay paid (audit 114 r2 L1, r3 finding 2)
+        if p.get("unpaid_days", 0) >= month_days:
+            unpaid = max(0, p["monthly_salary"] - rnd(Decimal(p["monthly_salary"]) * Decimal(str(days)) / month_days))
+        else:
+            unpaid = min(unpaid, p["monthly_salary"])
     base = p["monthly_salary"] - unpaid if monthly else rnd(days * p["day_rate"])
     late = rnd(p.get("late_min", 0) * run.get("late_rate", 0))
     fixed = p.get("fixed_allowance", 0)

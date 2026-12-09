@@ -17,16 +17,17 @@
   <tr><td>Nama</td><td>: {{or .Doc.slip_worker_name .Links.worker.worker_name}}</td><td>No. slip</td><td>: {{.Doc.name}}</td></tr>
   <tr><td>No. pegawai</td><td>: {{or .Doc.slip_employee_no .Links.worker.employee_no}}</td><td>Masa pajak</td><td>: {{.Doc.tax_month}}/{{.Doc.tax_year}}</td></tr>
   <tr><td>Jabatan</td><td>: {{or .Doc.slip_role_title .Links.worker.role_title}}</td><td>Periode</td><td>: {{date .Doc.run_period_from}} s.d. {{date .Doc.run_period_to}}</td></tr>
-  <tr><td>Hari hadir</td><td>: {{.Doc.days}}</td><td>Lembur</td><td>: {{.Doc.overtime_hours}} jam</td></tr>
+  <tr><td>Hari hadir</td><td>: {{.Doc.days}}{{if .Doc.leave_days}} + cuti dibayar {{.Doc.leave_days}}{{end}}</td><td>Lembur</td><td>: {{.Doc.overtime_hours}} jam</td></tr>
 </table>
 <div class="cols">
 <div>
 <table class="items">
   <thead><tr><th>Penghasilan</th><th class="num">Rp</th></tr></thead>
   <tbody>
-  {{if .Doc.unpaid_deduction}}<tr><td>Gaji pokok sebulan</td><td class="num">{{rupiah .Doc.monthly_salary}}</td></tr>
-  <tr><td>Tidak dibayar {{.Doc.unpaid_days}} hari</td><td class="num">-{{rupiah .Doc.unpaid_deduction}}</td></tr>
-  {{else}}<tr><td>Gaji pokok</td><td class="num">{{rupiah .Doc.base_pay}}</td></tr>{{end}}
+  {{if and .Doc.unpaid_deduction (eq .Doc.pay_basis "monthly")}}<tr><td>Gaji pokok sebulan</td><td class="num">{{rupiah .Doc.monthly_salary}}</td></tr>
+  <tr><td>Tidak dibayar {{.Doc.unpaid_days}} hari ({{.Doc.unpaid_basis}})</td><td class="num">-{{rupiah .Doc.unpaid_deduction}}</td></tr>
+  {{else}}<tr><td>Gaji pokok</td><td class="num">{{rupiah .Doc.base_pay}}</td></tr>
+  {{if .Doc.unpaid_deduction}}<tr><td>Tidak dibayar {{.Doc.unpaid_days}} hari ({{.Doc.unpaid_basis}})</td><td class="num">sudah tidak dibayar {{rupiah .Doc.unpaid_deduction}}</td></tr>{{end}}{{end}}
   {{if .Doc.allowance_pay}}<tr><td>Tunjangan</td><td class="num">{{rupiah .Doc.allowance_pay}}</td></tr>{{end}}
   {{if .Doc.overtime_pay}}<tr><td>Lembur</td><td class="num">{{rupiah .Doc.overtime_pay}}</td></tr>{{end}}
   {{if .Doc.holiday_overtime_pay}}<tr><td>Lembur hari libur ({{.Doc.holiday_overtime_days}} hari)</td><td class="num">{{rupiah .Doc.holiday_overtime_pay}}</td></tr>{{end}}

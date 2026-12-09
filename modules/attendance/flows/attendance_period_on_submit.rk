@@ -5,7 +5,9 @@ label: {id: Rekap absen karyawan jadi ringkasan per karyawan}
 # (of the period's outlet, or of every outlet). A period of one outlet summarises the employees who clocked in there
 # (an employee of another outlet who never came is not that outlet's absence). Logs waiting for approval do not count.
 # Refused (the whole submit rolls back) when another submitted period overlaps the days for the same outlet or the whole
-# business. Reads in the order attendance_period, user, staff_attendance (contract 0025 locks), like the log guards.
+# business. Reads in the order attendance_summary, attendance_period, user, staff_attendance, public_holiday,
+# leave_request (contract 0025 locks), like the log guards and the leave approval (audit 114 r2 L4). The leave days of a
+# summary are informational for payroll, which counts leave from the requests in its own week (audit 114 r2).
 on: attendance_period.submitted
 # Only a real submit: a hand run (POST /flows/.../run) carries no submitted period and would summarise twice.
 if: "'docstatus' in event && event.docstatus == 1"
@@ -38,10 +40,39 @@ steps:
       && (event.only_outlet == '' || outlet == event.only_outlet)
     sort: work_date
     as: logs
+  # every submitted log in the period whatever the outlet: a leave day worked at another outlet is not leave either
+  - find_all: staff_attendance
+    where: docstatus == 1 && work_date >= event.period_from && work_date <= event.period_to
+    as: alllogs
+  # Approved leave (module leave, rangka-apps#114) overlapping the period, and the public holidays in it: an employee on
+  # leave is not absent, and the days of unpaid leave reach the payslip through unpaid_leave_days. Each request is cut to
+  # the period; the working days of the request's week (week_days 6: Monday to Saturday, 5: Monday to Friday; every day
+  # for a type counting calendar days) minus public holidays on a working day, minus the days the employee has a
+  # submitted log at any outlet (`alllogs`): a day worked is paid as a day present and never also as leave, and unpaid
+  # leave never cuts a day worked (audit 114 F1). The expressions are long because a flow has no local functions:
+  # lo/hi = the request cut to the period, n = its days, the rest is the closed form of leave_request.workdays.
+  # Without the leave module both lists are empty (a find on a model that is not installed fails).
+  - if: "app_installed('leave')"
+    then:
+      - find_all: public_holiday
+        where: holiday_date >= event.period_from && holiday_date <= event.period_to
+        as: hols
+      - find_all: leave_request
+        where: >-
+          docstatus == 1 && date_from <= event.period_to && date_to >= event.period_from
+          && (event.only_outlet == '' || outlet == event.only_outlet)
+        as: leaves
+    else:
+      - find_all: staff_attendance
+        where: "name == ''"
+        as: hols
+      - find_all: staff_attendance
+        where: "name == ''"
+        as: leaves
   - for_each: emps
     as: u
     do:
-      - if: "event.only_outlet == '' || logs.exists(l, l.employee == u.name)"
+      - if: "event.only_outlet == '' || logs.exists(l, l.employee == u.name) || leaves.exists(r, r.employee == u.name)"
         create: attendance_summary
         set:
           attendance_period: event.name
@@ -58,3 +89,6 @@ steps:
           early_min_total: "logs.map(l, l.employee == u.name ? l.early_min : 0).sum()"
           overtime_hours: "logs.map(l, l.employee == u.name ? l.overtime_hours : 0.0).sum()"
           worked_min_total: "logs.map(l, l.employee == u.name ? l.worked_min : 0).sum()"
+          worked_dates: "logs.filter(l, l.employee == u.name).map(l, l.work_date).join(',')"
+          leave_days: "leaves.filter(r, r.employee == u.name && !r.is_unpaid).map(r, max(0, (r.calendar ? (days_between((r.date_from > event.period_from ? r.date_from : event.period_from), (r.date_to < event.period_to ? r.date_to : event.period_to)) + 1) : int(r.week_days * (((days_between((r.date_from > event.period_from ? r.date_from : event.period_from), (r.date_to < event.period_to ? r.date_to : event.period_to)) + 1) - (days_between((r.date_from > event.period_from ? r.date_from : event.period_from), (r.date_to < event.period_to ? r.date_to : event.period_to)) + 1) % 7) / 7)) + max(0, min((days_between('2000-01-03', (r.date_from > event.period_from ? r.date_from : event.period_from)) % 7) + (days_between((r.date_from > event.period_from ? r.date_from : event.period_from), (r.date_to < event.period_to ? r.date_to : event.period_to)) + 1) % 7, r.week_days) - (days_between('2000-01-03', (r.date_from > event.period_from ? r.date_from : event.period_from)) % 7)) + max(0, min((days_between('2000-01-03', (r.date_from > event.period_from ? r.date_from : event.period_from)) % 7) + (days_between((r.date_from > event.period_from ? r.date_from : event.period_from), (r.date_to < event.period_to ? r.date_to : event.period_to)) + 1) % 7, 7 + r.week_days) - 7) - hols.filter(h, h.holiday_date >= (r.date_from > event.period_from ? r.date_from : event.period_from) && h.holiday_date <= (r.date_to < event.period_to ? r.date_to : event.period_to) && days_between('2000-01-03', h.holiday_date) % 7 < r.week_days).size()) - alllogs.filter(l, l.employee == u.name && l.work_date >= (r.date_from > event.period_from ? r.date_from : event.period_from) && l.work_date <= (r.date_to < event.period_to ? r.date_to : event.period_to) && (r.calendar || (days_between('2000-01-03', l.work_date) % 7 < r.week_days && !hols.exists(h, h.holiday_date == l.work_date)))).size())).sum()"
+          unpaid_leave_days: "leaves.filter(r, r.employee == u.name && r.is_unpaid).map(r, max(0, (r.calendar ? (days_between((r.date_from > event.period_from ? r.date_from : event.period_from), (r.date_to < event.period_to ? r.date_to : event.period_to)) + 1) : int(r.week_days * (((days_between((r.date_from > event.period_from ? r.date_from : event.period_from), (r.date_to < event.period_to ? r.date_to : event.period_to)) + 1) - (days_between((r.date_from > event.period_from ? r.date_from : event.period_from), (r.date_to < event.period_to ? r.date_to : event.period_to)) + 1) % 7) / 7)) + max(0, min((days_between('2000-01-03', (r.date_from > event.period_from ? r.date_from : event.period_from)) % 7) + (days_between((r.date_from > event.period_from ? r.date_from : event.period_from), (r.date_to < event.period_to ? r.date_to : event.period_to)) + 1) % 7, r.week_days) - (days_between('2000-01-03', (r.date_from > event.period_from ? r.date_from : event.period_from)) % 7)) + max(0, min((days_between('2000-01-03', (r.date_from > event.period_from ? r.date_from : event.period_from)) % 7) + (days_between((r.date_from > event.period_from ? r.date_from : event.period_from), (r.date_to < event.period_to ? r.date_to : event.period_to)) + 1) % 7, 7 + r.week_days) - 7) - hols.filter(h, h.holiday_date >= (r.date_from > event.period_from ? r.date_from : event.period_from) && h.holiday_date <= (r.date_to < event.period_to ? r.date_to : event.period_to) && days_between('2000-01-03', h.holiday_date) % 7 < r.week_days).size()) - alllogs.filter(l, l.employee == u.name && l.work_date >= (r.date_from > event.period_from ? r.date_from : event.period_from) && l.work_date <= (r.date_to < event.period_to ? r.date_to : event.period_to) && (r.calendar || (days_between('2000-01-03', l.work_date) % 7 < r.week_days && !hols.exists(h, h.holiday_date == l.work_date)))).size())).sum()"

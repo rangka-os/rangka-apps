@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: payroll
-version: 2.7.0
+version: 2.8.0
 title: {id: Penggajian, en: Payroll}
 summary:
   id: Data gaji pekerja, periode gaji, slip gaji dan tutup periode.
@@ -19,9 +19,12 @@ icon: money-dollar-box-line
 # and BPA1 XML) and the annual summary pph21_annual with the employee's own 1721-A1; sources: docs/ebupot21.md. 2.7
 # (audit 2026-12-08 F1): payroll_opening, earlier income of the tax year kept outside the slips (months this business
 # paid before its payroll was kept here, or a previous employer's 1721-A1), counted by the last-month recomputation and
-# the 1721-A1 (2.6.0 is held by the leave branch).
+# the 1721-A1. 2.8 (rangka-apps#114): unpaid leave from module leave reaches the slip (unpaid_days,
+# unpaid_deduction and its printed basis), and a daily worker's paid leave days are paid at the day rate (leave_days);
+# leave days are counted from the approved requests in the run's week (audit 114 r2); pay_basis_period keeps how each
+# worker was paid over time, for the cuti bersama of module leave (audit 114 r4).
 requires: {rangka: '>=0.5', users: ^1.0, workforce: ^1.0}
-optional: {projects: ^1.0, invoicing: ^1.7, contacts: ^1.0, catalogue: ^1.0, outlets: ^1.0, attendance: ^1.0, reimbursement: ^1.0}
+optional: {projects: ^1.0, invoicing: ^1.7, contacts: ^1.0, catalogue: ^1.0, outlets: ^1.0, attendance: ^1.4, reimbursement: ^1.0, leave: ^1.0}
 # What this module tells people (contract 0066 §1.1), both from flow payroll_reminder. Nothing here runs payroll.
 notices:
   - name: payroll_ready

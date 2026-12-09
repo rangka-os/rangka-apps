@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Writes modules/payroll/flows/payroll_run_fill.rk, payroll_run_fill_on_create.rk and payslip_from_attendance.rk:
-one fill, three triggers.
+"""Writes modules/payroll/flows/payroll_run_fill.rk, payroll_run_fill_on_create.rk and payslip_from_attendance.rk (one
+fill, three triggers) and payslip_attendance_guard.rk (the submit check of what the fill counted).
 
     python3 scripts/gen_payroll_fill_flows.py
 
@@ -29,9 +29,41 @@ import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 out = os.path.join(ROOT, "modules", "payroll", "flows")
 
-# HAS(p): the worker of profile p has attendance that pays: a summary (monthly) or at least one day present (daily)
+# Leave days (module leave, rangka-apps#114, audit 114 r2), counted here from the approved requests' dates and never
+# from the summaries: payroll matches leave to the employee, not to the request's outlet, so an outlet run cuts or pays
+# a leave day exactly once, in the run that makes the employee's slip (one slip per worker per tax month). A leave day
+# is a working day of the RUN's week (workdays_per_week, the one source of the week for money: flows
+# payroll_run_leave_week_* refuse a run whose week differs from the leave types'), inside the run's period, not a
+# public holiday, and not a day worked at any outlet: a live attendance_day row of the employee (written when a log is
+# submitted or its approval goes through, so a log approved late after the fill refuses the slip at submit whatever
+# order the outlet periods come in: audit 114 r2 finding 2, r4 finding 2), or a date in the worked_dates of a live
+# attendance summary that has no such row (logs from before attendance_day). Payroll never reads the logs, so finance
+# sees no position or selfie (audit 114 r3 finding 3). A type counting calendar days
+# (maternity) is paid on working days too (r2 finding 6). `leaves`, `lhols` and `wsums` are read by LEAVE_READS; the
+# employee is an expression.
+W = "(run.workdays_per_week == 5 ? 5 : 6)"
+LO = "(r.date_from > run.period_from ? r.date_from : run.period_from)"
+HI = "(r.date_to < run.period_to ? r.date_to : run.period_to)"
+N = f"(days_between({LO}, {HI}) + 1)"
+SD = f"(days_between('2000-01-03', {LO}) % 7)"
+WDAYS = f"(int({W} * (({N} - {N} % 7) / 7)) + max(0, min({SD} + {N} % 7, {W}) - {SD}) + max(0, min({SD} + {N} % 7, 7 + {W}) - 7))"
+HOLS = f"lhols.filter(h, h.holiday_date >= {LO} && h.holiday_date <= {HI} && days_between('2000-01-03', h.holiday_date) % 7 < {W}).size()"
+
+
+def leave_days(emp, unpaid):
+    day = f"days_between('2000-01-03', d) % 7 < {W} && !lhols.exists(h, h.holiday_date == d)"
+    worked = (f"(adays.filter(a, a.employee == {emp}).map(a, a.work_date).filter(d, d >= {LO} && d <= {HI} && {day}).size()"
+              f" + wsums.filter(s, s.employee == {emp}).map(s, s.worked_dates.split(',').filter(d, d != '' && d >= {LO} && d <= {HI}"
+              f" && {day} && !adays.exists(a, a.employee == {emp} && a.work_date == d)).size()).sum())")
+    kind = "r.is_unpaid" if unpaid else "!r.is_unpaid"
+    return f"leaves.filter(r, r.employee == {emp} && {kind}).map(r, max(0, {WDAYS} - {HOLS} - {worked})).sum()"
+
+
+# HAS(p): the worker of profile p has attendance that pays: a summary in the run (monthly) and, for a daily worker, at
+# least one day present or of paid leave
 HAS = ("w.employee != '' && (p.pay_basis == 'monthly' ? sums.exists(s, s.employee == w.employee)"
-       " : sums.filter(s, s.employee == w.employee).map(s, s.days_present).sum() > 0)")
+       " : sums.exists(s, s.employee == w.employee) && sums.filter(s, s.employee == w.employee).map(s, s.days_present).sum()"
+       f" + {leave_days('w.employee', False)} > 0)")
 FALLBACK = "(run.outlet == '' && p.pay_basis == 'monthly' && !app_installed('projects'))"
 ONE_PROFILE = "profs.filter(q, q.worker == p.worker)[0].name == p.name"
 NEW = (f"workers.exists(w, w.name == p.worker && (({HAS}) || {FALLBACK}))"
@@ -40,11 +72,14 @@ EMP0 = "workers.filter(w, w.name == p.worker)[0].employee"
 MINE0 = f"sums.filter(s, s.employee == {EMP0})"
 SUMD, SUML, SUMO = (f"{MINE0}.map(s, s.days_present).sum()", f"{MINE0}.map(s, s.late_min_total).sum()",
                     f"{MINE0}.map(s, s.overtime_hours).sum()")
+# leave days (module leave, audit 114 F2, r2): part of the snapshot, so a leave or a log changed after the fill refreshes
+SUMU, SUMLV = leave_days(EMP0, True), leave_days(EMP0, False)
 # a draft the fill made whose snapshot (att_*) no longer equals the worker's current summaries, or whose link is not one
 # of them; only while the worker still has attendance that pays (a daily worker left with 0 days keeps the draft, which
 # payslip_attendance_guard then refuses at submit)
 REFRESH = (f"workers.exists(w, w.name == p.worker && ({HAS}))"
            f" && own.exists(d, d.worker == p.worker && (d.att_days != {SUMD} || d.att_late != {SUML} || d.att_ot != {SUMO}"
+           f" || d.att_unpaid != {SUMU} || d.att_leave != {SUMLV}"
            " || !sums.exists(s, s.name == d.attendance_summary)))")
 SKIPPED = (f"workers.exists(w, w.name == p.worker && ({HAS}))"
            " && taken.exists(t, t.worker == p.worker && t.payroll_run != run.name)")
@@ -59,13 +94,58 @@ KASBON = '''cash_advance: "size(bal) > 0 ? bal[0].cash_advance : ''"
 other_deduction: "size(bal) > 0 ? (bal[0].installment < bal[0].remaining ? bal[0].installment : bal[0].remaining) : 0"
 reimbursement: "claims.map(c, c.amount).sum()"
 piece_income: "comm.map(c, c.total).sum() > 0 ? comm.map(c, c.total).sum() : 0"'''
+# Leave (module leave, rangka-apps#114): the days of approved unpaid leave become the slip's unpaid days (a monthly
+# salary is cut by them, a daily worker's are informational); a daily worker is also paid for the days of paid leave
+# (the slip's leave_days, paid at the day rate but not counted for the per-attendance allowance, audit 114 F5), a
+# monthly one is paid in full whatever the leave. Counted by leave_days() above.
+LEAVE_PAID = f"(p.pay_basis == 'daily' ? {SUMLV} : 0)"
 ATTENDANCE = f'''attendance_summary: "size({MINE}) > 0 ? {MINE}[size({MINE}) - 1].name : ''"
 days: "{MINE}.map(s, s.days_present).sum()"
+leave_days: "{LEAVE_PAID}"
+unpaid_days: "{SUMU}"
 late_min_total: "{MINE}.map(s, s.late_min_total).sum()"
 overtime_hours: "{MINE}.map(s, s.overtime_hours).sum()"
 att_days: "{MINE}.map(s, s.days_present).sum()"
 att_late: "{MINE}.map(s, s.late_min_total).sum()"
-att_ot: "{MINE}.map(s, s.overtime_hours).sum()"'''
+att_ot: "{MINE}.map(s, s.overtime_hours).sum()"
+att_unpaid: "{SUMU}"
+att_leave: "{SUMLV}"'''
+
+
+# What leave_days() reads: the live summaries over the period at every outlet (their worked_dates) and the days present
+# (attendance_day), then the public
+# holidays and the approved leave in it (the order of attendance_period_on_submit, contract 0025 lock order).
+LEAVE_READS = '''- if: "app_installed('attendance')"
+  then:
+    - find_all: attendance_summary
+      where: "!cancelled && period_from <= run.period_to && period_to >= run.period_from"
+      as: wsums
+    - find_all: attendance_day
+      where: "!cancelled && work_date >= run.period_from && work_date <= run.period_to"
+      as: adays
+  else:
+    - find_all: payslip
+      where: "name == ''"
+      as: wsums
+    - find_all: payslip
+      where: "name == ''"
+      as: adays
+- if: "app_installed('leave')"
+  then:
+    - find_all: public_holiday
+      where: "holiday_date >= run.period_from && holiday_date <= run.period_to"
+      as: lhols
+    - find_all: leave_request
+      where: "docstatus == 1 && date_from <= run.period_to && date_to >= run.period_from"
+      as: leaves
+  else:
+    - find_all: payslip
+      where: "name == ''"
+      as: lhols
+    - find_all: payslip
+      where: "name == ''"
+      as: leaves
+'''
 
 
 def indent(text, n):
@@ -93,7 +173,7 @@ def reads():
     - find_all: payslip
       where: "name == ''"
       as: straddle
-'''
+''' + LEAVE_READS
 
 
 def fill(auto):
@@ -195,8 +275,8 @@ def fill(auto):
             - find_all: payslip
               where: "name == ''"
               as: comm
-        # Days present, minutes late and overtime hours are the sums of the worker's summaries in the period. Unpaid
-        # days stay 0 (absence is not unpaid leave until leave is recorded, rangka-apps#114) and the days with
+        # Days present, minutes late and overtime hours are the sums of the worker's summaries in the period; leave days
+        # come from leave_days() (absence without leave is not unpaid leave: only approved unpaid leave counts) and the days with
         # overtime stay 0: a summary has no count of them, so without a weighted overtime rate every hour is paid 2x
         # (PP 35/2021, never less than due) until finance enters them on the draft.
         - create: payslip
@@ -286,6 +366,46 @@ steps:
       as: open_periods
 ''' + reads() + fill(True), 6)
 
-for name, text in (("payroll_run_fill", manual), ("payroll_run_fill_on_create", on_create), ("payslip_from_attendance", auto)):
+# The submit guard compares the slip's snapshot with the same counts, so a period, a leave or a log changed since the
+# fill (a log approved late at another outlet included) refuses the submit until the draft is refreshed.
+GEMP = "(w != null ? w.employee : '')"
+guard = HDR + '''name: payslip_attendance_guard
+label: {id: Slip dari absen hanya diajukan bila rekap absennya masih sama}
+# Written by scripts/gen_payroll_fill_flows.py (edit the script, not this file). A slip made by an attendance fill
+# (from_fill) stores what the fill counted (att_days, att_late, att_ot from the summaries; att_unpaid, att_leave from the
+# approved leave less the days present in attendance_day and the summaries, audit 114 F2, r2, r4). At submit the
+# worker's current non-cancelled summaries inside the run's period (of the run's outlet when it names one), leave and
+# days present must still give that snapshot: a period cancelled or submitted again with other days, a leave cancelled
+# or approved, a log approved late on a leave day at any outlet since the fill (its period submitted or not) is
+# refused, and ticking "Isi slip dari absen" again refreshes the draft. The fields finance may edit (days, late
+# minutes, overtime hours) are not compared, so a correction typed on the draft stays. Audit 101b RF2. Runs as the
+# submitter (finance reads the summaries and attendance_day, never the logs).
+on: payslip.submitted
+if: "event.from_fill && app_installed('attendance')"
+steps:
+  - find: payroll_run
+    where: name == event.payroll_run
+    as: run
+  - find: worker
+    where: name == event.worker
+    as: w
+  - find_all: attendance_summary
+    where: >-
+      !cancelled && employee == (w != null ? w.employee : '') && w != null && w.employee != ''
+      && period_from >= run.period_from && period_to <= run.period_to && (run.outlet == '' || outlet == run.outlet)
+    as: sums
+''' + indent(LEAVE_READS, 2) + f'''  - if: >-
+      sums.map(s, s.days_present).sum() != event.att_days || sums.map(s, s.late_min_total).sum() != event.att_late
+      || sums.map(s, s.overtime_hours).sum() != event.att_ot
+      || {leave_days(GEMP, True)} != event.att_unpaid
+      || {leave_days(GEMP, False)} != event.att_leave
+    create: payroll_guard
+    set:
+      reason: "'attendance_changed'"
+      document: event.name
+'''
+
+for name, text in (("payroll_run_fill", manual), ("payroll_run_fill_on_create", on_create), ("payslip_from_attendance", auto),
+                   ("payslip_attendance_guard", guard)):
     with open(os.path.join(out, name + ".rk"), "w") as f:
         f.write(text)

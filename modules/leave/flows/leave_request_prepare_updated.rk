@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: leave_request_prepare_updated
+label: {id: Hari libur dan sisa jatah pengajuan cuti (diubah)}
+# When a draft request is saved: counts the public holidays on a working day (of the type's week) between its dates (a
+# compute cannot read other records) into holiday_days and notes the balance left. A request of a tracked type for more days than the balance has,
+# or for a year without a balance, is refused here already, so the employee hears it at once; the approval reads the
+# balance again under the lock (leave_request_on_submit). Runs as the person saving.
+on: leave_request.updated
+if: "event.docstatus == 0"
+steps:
+  # Reads in the order leave_type, public_holiday, leave_request, leave_profile, leave_balance (contract 0025 lock
+  # order, audit 114 L2), so a save and an approval of the same request never wait on each other in a cycle.
+  - find: leave_type
+    where: name == event.leave_type
+    as: lt
+  - find_all: public_holiday
+    where: holiday_date >= event.date_from && holiday_date <= event.date_to
+    as: hols
+  - find: leave_request
+    where: name == event.name
+    as: me
+  # A request filed for someone else (head office) takes the employee's outlet from their leave profile, never the
+  # filer's (audit 114 r2 finding 1): the outlet routes the approval and the outlet attendance period. A request without
+  # a profile was refused at create; an approver who cannot read profiles (the outlet supervisor) leaves the outlet as is.
+  - find: leave_profile
+    where: employee == event.employee && active
+    as: prof
+  - find: leave_balance
+    where: employee == event.employee && leave_type == event.leave_type && year == event.year
+    as: bal
+  - if: lt != null && lt.tracked && bal == null
+    create: leave_guard
+    set:
+      reason: "'no_balance'"
+      document: event.name
+  - if: >-
+      lt != null && lt.tracked && bal != null
+      && bal.granted - bal.used - bal.joint_used < (event.workdays - hols.filter(h, days_between('2000-01-03', h.holiday_date) % 7 < event.week_days).size())
+    create: leave_guard
+    set:
+      reason: "'over_balance'"
+      document: event.name
+  - update: me
+    set:
+      outlet: "event.employee != user.name && prof != null ? prof.outlet : event.outlet"
+      holiday_days: "lt != null && lt.calendar_days ? 0 : hols.filter(h, days_between('2000-01-03', h.holiday_date) % 7 < event.week_days).size()"
+      balance_left: "bal != null ? bal.granted - bal.used - bal.joint_used : 0"
