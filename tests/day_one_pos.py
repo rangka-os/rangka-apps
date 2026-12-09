@@ -1290,14 +1290,20 @@ def scenario_pos_rounding(api):
         eq("up at Rp 1.000: 120.120 -> rounding +880, total 121.000", tot(a), (120_120, 880, 121_000))
         eq("change from the rounded total: 150.000 - 121.000", a.get("change_amount"), 29_000)
         g = gl(api, "pos_sale", a["name"])
-        eq("the +880 is a credit on 4-9400, the cash 121.000 waits in 1-1150, the voucher sums to 0",
-           (g.get("49400"), g.get("11150"), sum(g.values())), (-880, 121_000, 0))
+        # PKP shop: PPN 12% x 11/12 is inside the whole 121.000 (11.991); the 880 holds round(11.991 x 880 / 121.000) =
+        # 87 of it (audit 2026-12-01 F1), so 4-9400 gets 793 and 4-1100 the price net of PPN of the 120.120 price (120.120 - 11.904)
+        ppn = ppn_of(121_000)
+        eq("the +880 less its PPN share (87) is a credit on 4-9400, the cash 121.000 waits in 1-1150, the voucher sums to 0",
+           (g.get("49400"), g.get("11150"), sum(g.values())), (-793, 121_000, 0))
+        eq("2-1200 is the receipt's PPN (11.991) and 4-1100 the price net of PPN of the unrounded price (120.120 - 11.904)",
+           (g.get("21200"), g.get("41100"), ppn_of(120_120)), (-ppn, -(120_120 - ppn_of(120_120)), 11_904))
+        eq("4-1100 + 4-9400 is the sale's price net of PPN (121.000 - PPN)", -(g.get("41100", 0) + g.get("49400", 0)), 121_000 - ppn)
         shv = shift_of(api, sh["name"])
         eq("the shift counts the rounding", shv.get("rounding_total"), 880)
         st, c = void(hq, a["name"])
         check("the rounded receipt is voided -> 200", st == 200, (st, c))
         eq("the void reverses 4-9400 with the rest of the journal", gl(api, "pos_sale", a["name"], "reverse"), {k: -v for k, v in g.items()})
-        eq("the void reversal of 4-9400 is +880", gl(api, "pos_sale", a["name"], "reverse").get("49400"), 880)
+        eq("the void reversal of 4-9400 is +793", gl(api, "pos_sale", a["name"], "reverse").get("49400"), 793)
         eq("the void takes the rounding back out of the shift", shift_of(api, sh["name"]).get("rounding_total"), 0)
     # every mode and unit on the same Rp 120.120 (drafts: each takes the outlet's current values), and Rp 121.000 exact
     cases = [("1000", "up", 880, 121_000), ("1000", "nearest", -120, 120_000), ("500", "down", -120, 120_000), ("100", "up", 80, 120_200),
@@ -1327,12 +1333,37 @@ def scenario_pos_rounding(api):
         eq("each part pays half of 121.000; change only on the cash part",
            (p.get("grand_total"), p.get("party_first_share"), p.get("party_share"), p.get("qris_amount"), p.get("cash_amount"), p.get("change_amount")),
            (121_000, 60_500, 60_500, 60_500, 60_500, 9_500))
-        eq("the split bill's voucher sums to 0 with +880 on 4-9400", (gl(api, "pos_sale", p["name"]).get("49400"), sum(gl(api, "pos_sale", p["name"]).values())), (-880, 0))
+        eq("the split bill's voucher sums to 0 with 880 - 87 PPN on 4-9400", (gl(api, "pos_sale", p["name"]).get("49400"), sum(gl(api, "pos_sale", p["name"]).values())), (-793, 0))
     st, q = sale(hq, sh["name"], [{"item": MENU, "qty": 1}], "", payments=[{"method": "qris", "amount": 121_000}])
     if check("Rp 120.120 paid by QRIS for the rounded 121.000 -> paid", st == 200, (st, q)):
         eq("QRIS pays the rounded total, no change", (q.get("grand_total"), q.get("qris_amount"), q.get("change_amount")), (121_000, 121_000, 0))
     st, q = sale(hq, sh["name"], [{"item": MENU, "qty": 1}], "", payments=[{"method": "qris", "amount": 120_120}])
     check("QRIS for the raw 120.120 is short of the rounded total -> refused", st != 200, (st, q))
+    # a PKP outlet with a service charge and no PBJT: the PPN inside the total is split over 4-1100, 4-1300 and 4-9400
+    # by their share of it. 120.120 + service 5% 6.006 = 126.126 -> up to 127.000 (rounding 874); PPN of 127.000 =
+    # 12.586; service share round(12.586 x 6.006 / 127.000) = 595, rounding share round(12.586 x 874 / 127.000) = 87,
+    # 4-1100 = 120.120 - (12.586 - 595 - 87) = 108.216
+    st, r = api.patch("outlet", out, {"service_pct": 5, "pbjt_pct": 0})
+    if check("head office adds a 5% service charge to the rounding cafe (no PBJT) -> 200", st == 200, (st, r)):
+        st, sv = sale(hq, sh["name"], [{"item": MENU, "qty": 1}], "", order_type="dine_in", payments=[{"method": "cash", "amount": 130_000}])
+        if check("dine-in Rp 120.120 with 5% service, up Rp 1.000 -> paid", st == 200, (st, sv)):
+            eq("service 6.006, rounding 874, total 127.000, PPN 12.586", (sv.get("service_charge"), sv.get("rounding"), sv.get("grand_total"), sv.get("ppn_in_sales")),
+               (6_006, 874, 127_000, ppn_of(127_000)))
+            g = nz(gl(api, "pos_sale", sv["name"]))
+            eq("journal: 4-1100 108.216, 4-1300 5.411, 4-9400 787, 2-1200 12.586, 1-1150 127.000, sums to 0",
+               ({k: g.get(k) for k in ("11150", "41100", "41300", "49400", "21200")}, sum(g.values())),
+               ({"11150": 127_000, "41100": -108_216, "41300": -5_411, "49400": -787, "21200": -12_586}, 0))
+            eq("the three revenue lines add up to the price net of PPN (total - PPN)", -(g["41100"] + g["41300"] + g["49400"]), 127_000 - ppn_of(127_000))
+        api.patch("outlet", out, {"service_pct": 0})
+    # a negative rounding (down) gives back its PPN share too: 120.120 down to 120.000 (-120): share round(11.892 x -120 /
+    # 120.000) = -12, so 4-9400 is a debit of 108 and 4-1100 the price net of PPN of 120.120 (108.216)
+    api.patch("outlet", out, {"rounding_unit": "1000", "rounding_mode": "down"})
+    st, dn = sale(hq, sh["name"], [{"item": MENU, "qty": 1}], "", payments=[{"method": "cash", "amount": 120_000}])
+    if check("Rp 120.120 rounded down to 120.000 at a PKP outlet -> paid", st == 200, (st, dn)):
+        g = nz(gl(api, "pos_sale", dn["name"]))
+        eq("down: 4-9400 debit 108 (120 less its PPN 12), 4-1100 108.216, 2-1200 11.892, sums to 0",
+           (g.get("49400"), g.get("41100"), g.get("21200"), sum(g.values())), (108, -108_216, -ppn_of(120_000), 0))
+    api.patch("outlet", out, {"rounding_unit": "1000", "rounding_mode": "up"})
 
 
 SCENARIOS = [scenario_pos_opening_stock, scenario_pos_shift, scenario_pos_retail_sale, scenario_pos_variants, scenario_pos_fnb_sale, scenario_pos_guards, scenario_pos_tables,
