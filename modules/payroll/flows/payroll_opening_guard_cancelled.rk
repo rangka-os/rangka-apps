@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: payroll_opening_guard_cancelled
+label: {id: Penghasilan sebelumnya yang sudah dihitung tidak bisa dibatalkan}
+# A submitted last-month slip of the worker in that year counted this record in its year recomputation (and in the
+# 1721-A1 summary): cancel that slip first. Draft slips that read it are refused at their submit (payslip_ytd_guard).
+on: payroll_opening.cancelled
+steps:
+  - find: payslip
+    where: worker == event.worker && tax_year == event.tax_year && tax_month > event.month_to && docstatus == 1 && last_month && !(employment == 'casual' && pay_basis == 'daily')
+    as: counted
+  - if: counted != null
+    create: payroll_guard
+    set:
+      reason: "'opening_counted'"
+      document: counted.name

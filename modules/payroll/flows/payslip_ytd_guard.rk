@@ -28,8 +28,27 @@ steps:
       worker == event.worker && tax_year == event.tax_year && tax_month < event.tax_month && docstatus == 1 && !(employment == 'casual' && pay_basis == 'daily')
       && tax_month > (size(ended) > 0 ? ended[0].tax_month : 0)
     as: prev
-  - if: size(prev) != event.ytd_months || prev.map(p, p.gross_taxable).sum() != event.ytd_gross || prev.map(p, p.pph21).sum() != event.ytd_pph21 || prev.map(p, p.jht_employee + p.jp_employee).sum() != event.ytd_pension
+  # Earlier income kept outside the slips (payroll_opening, audit 2026-12-08 F1), as payslip_ytd_on_create reads it.
+  - find_all: payroll_opening
+    where: worker == event.worker && tax_year == event.tax_year && source == 'this_business' && month_to < event.tax_month && docstatus == 1 && size(ended) == 0
+    as: opn
+  - find_all: payroll_opening
+    where: worker == event.worker && tax_year == event.tax_year && source == 'previous_employer' && month_to < event.tax_month && docstatus == 1 && size(ended) == 0
+    as: pre
+  - if: >-
+      size(prev) != event.ytd_months || prev.map(p, p.gross_taxable).sum() != event.ytd_gross || prev.map(p, p.pph21).sum() != event.ytd_pph21 || prev.map(p, p.jht_employee + p.jp_employee).sum() != event.ytd_pension
+      || opn.map(o, o.gross).sum() != event.opening_gross || opn.map(o, o.pph21).sum() != event.opening_pph21 || opn.map(o, o.pension).sum() != event.opening_pension
+      || opn.map(o, o.months).sum() != event.opening_months || pre.map(o, o.net_income).sum() != event.prior_net || pre.map(o, o.pph21).sum() != event.prior_pph21
     create: payroll_guard
     set:
       reason: "'ytd_stale'"
       document: event.name
+  # A slip for a month that a submitted earlier-income record of this business already covers would count that month twice.
+  - find: payroll_opening
+    where: worker == event.worker && tax_year == event.tax_year && source == 'this_business' && month_to >= event.tax_month && docstatus == 1
+    as: covered
+  - if: covered != null && !(event.employment == 'casual' && event.pay_basis == 'daily')
+    create: payroll_guard
+    set:
+      reason: "'opening_overlap'"
+      document: covered.name

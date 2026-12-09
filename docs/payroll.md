@@ -95,8 +95,27 @@ which pay date is three days away or less, with what is still missing. It runs n
 ## Rules (sources: reports/keputusan-riset/payroll-manpower.md in the project folder)
 - PPh 21 (permanent workers and anyone paid monthly): TER monthly (PP 58/2023, tables in `payslip.ter_bp`) on gross = cash pay + JKK + JKM + BPJS Kesehatan 4%;
   120% without a tax number; truncated to the rupiah. December (or `last_month`): Pasal 17 on the year (biaya jabatan
-  5%, at most 500.000 per month; JHT 2% + JP 1% of the worker; PTKP; PKP rounded down to thousands) minus the earlier
-  slips of the year in closed runs; negative = refund on the slip.
+  5%, at most 500.000 per month; JHT 2% + JP 1% of the worker; PTKP; PKP rounded down to thousands) minus what the
+  earlier submitted slips of the year withheld (submitted is enough: their run need not be closed); negative = refund
+  on the slip (PMK 168/2023 Lampiran: the excess goes back to the worker with the last-month bukti potong). A worker
+  who joined after January is not annualised (PMK 168/2023 Pasal 15 ayat 3 annualises only a tax subject that starts
+  or ends mid-year, such as an expatriate): the year is the months worked here, biaya jabatan 500.000 x those months.
+- Earlier income of the year that is not on a slip here (`payroll_opening`, "Penghasilan sebelumnya", in the PPh 21
+  menu; audit 2026-12-08 F1). One submitted record per worker, tax year and source, months 1 to 11:
+  - `this_business`: a business that moves its payroll here mid-year types the months it paid before (gross in the
+    1721-A1 parts: salary, allowances and overtime, employer JKK/JKM/BPJS Kesehatan, THR and bonus; the employee JHT +
+    JP; the PPh 21 withheld). Same employer, so December adds the gross, the months (biaya jabatan cap), the pension
+    and the tax withheld, and the 1721-A1 starts at its first month (FullYear from January). Its months cannot overlap
+    a submitted slip here (refused on either side).
+  - `previous_employer`: a worker who joined from another employer this year and hands over that 1721-A1 (optional for
+    the worker, PMK 168/2023 Lampiran contoh I.2.2.2): its net income joins the year net (PTKP and the Pasal 17 layers
+    once), its tax is taken off; biaya jabatan stays per employer (PMK 168/2023 Pasal 10 ayat 3), so the other
+    employer's months and gross are not counted here. The Coretax BPA1 says WorkForSecondEmployer Yes with that slip's
+    number in PrevWhTaxSlip; the 1721-A1 page shows its net and tax on their own lines. Without it, each employer
+    recomputes alone and the worker settles the difference in the annual return.
+  - The slips read the submitted records when they are made (`opening_*`, `prior_*` on the slip); a record submitted
+    or cancelled after a draft was made makes that draft stale (refused at submit, make it again), and a record a
+    submitted last-month slip counted cannot be submitted, changed or cancelled until that slip is cancelled.
 - Pegawai tidak tetap paid per day or per week (profile `employment` = casual, daily pay basis; PMK 168/2023, DJP
   leaflet "Simplifikasi penghitungan PPh Pasal 21"): bruto sehari (the slip's gross / days worked, present + rest days
   worked) x TER harian, 0% up to 450.000 and 0,5% up to 2.500.000; above 2.500.000 a day, the Pasal 17 layers on 50% of
@@ -183,5 +202,10 @@ which pay date is three days away or less, with what is still missing. It runs n
   is not submittable and is closed by its own document.
 - The transfer list is a list export, not a print (prints are HTML and XML only, contract 0029). The web app has no
   download button yet (contract 0024 §7, rangka-os); until then the file comes from the export URL above.
+- PTKP status is the slip's (copied from the profile when the slip is made); UU PPh Pasal 7 ayat 2 and PMK 168/2023
+  Pasal 9 ayat 4 fix it at the start of the year, so a status change during the year must stay off the profile until
+  January (audit 2026-12-08 F4). No annualisation for a worker whose tax subject starts or ends mid-year (an expatriate
+  arriving or leaving, Pasal 15 ayat 3): compute that December by hand.
+- Earlier income (`payroll_opening`) is typed per worker; there is no file import for it yet.
 - No extra BPJS family members, no gross-up. Slips are submitted one by one (a bulk submit needs the web app: card in the
   board).

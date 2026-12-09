@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/app.json
 name: karyawan_gaji
-version: 1.3.0
+version: 1.4.0
 title: {id: Karyawan dan gaji, en: Staff and payroll}
 label: {id: Rangka Karyawan dan Gaji, en: Rangka Staff and Payroll}
 summary:
@@ -21,7 +21,7 @@ modules:
   workforce: ^1.1
   outlets: ^1.6
   attendance: ^1.0
-  payroll: ^2.2
+  payroll: ^2.7
   reimbursement: ^1.0
 # shifts (rangka-apps#120) comes with absen_karyawan; the saya dashboard shows the coming shifts where it is installed
 optional:
@@ -41,7 +41,7 @@ menu:
   - group: {id: Gaji}
     items: [payroll_run, payslip, payroll_close, cash_advance, cash_advance_balance]
   - group: {id: Pajak PPh 21}
-    items: [pph21_period, pph21_annual]
+    items: [payroll_opening, pph21_period, pph21_annual]
   - group: {id: Klaim biaya}
     items: [expense_claim, claim_settlement, claim_payment, expense_category]
   - group: {id: Karyawan}
