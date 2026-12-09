@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/app.json
 name: pesan_meja
-version: 1.0.1
+version: 1.0.2
 title: {id: Pesan dari meja, en: Table self order}
 label: {id: Rangka Pesan dari Meja, en: Rangka Table Self Order}
 summary:
@@ -15,8 +15,10 @@ modules:
   users: ^1.2
   catalogue: ^1.7
   outlets: ^1.7
-  pos: ^1.11
-  self_order: ^1.0
+  # self_order 1.2.1 copies the cashier's staff onto bill lines (pos_sale.staff, pos_sale_item.staff, pos 1.15):
+  # the app's floor matches the module's (audit 2026-12-08, R1)
+  pos: ^1.15
+  self_order: ^1.2
 optional:
   kitchen: ^2.0
 roles: [cashier, head_office]

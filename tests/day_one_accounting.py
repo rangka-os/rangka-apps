@@ -7,6 +7,7 @@ Then: every voucher adds up to 0, a cancelled document has one reversal per line
 lines cannot be written by hand (contract 0026), Tutup buku refuses dates it closed, and an opening balance comes in
 through the import opening_balance_sheet.
 """
+import math
 import calendar
 import datetime
 from collections import defaultdict
@@ -55,6 +56,13 @@ def month_of(rows_):
     return f"{ym}-01", f"{ym}-{calendar.monthrange(y, m)[1]:02d}"
 
 
+def _ppn_share(ppn, part, grand_total):
+    """The PPN inside one part of a receipt (rounding), rounded like the GL flow's CEL round(): floor(x + 0.5)."""
+    if not grand_total:
+        return 0
+    return math.floor(ppn * part / grand_total + 0.5)
+
+
 def expected_pl(api, d0, d1):
     """The month's profit and loss from the documents (what an accountant would add up by hand)."""
     inm = lambda d: d0 <= (d or "") <= d1
@@ -66,8 +74,10 @@ def expected_pl(api, d0, d1):
             e["tax_expense"] += s["pph_final"]
     for s in docs(api, "pos_sale"):                     # a cashier receipt (module pos) books like a day of outlet_sales
         if inm(s["date"]):
-            e["revenue"] += s["grand_total"] - s["ppn_in_sales"] - s["pbjt"] - s["rounding"]   # PBJT is owed to the region
-            e["other_income"] += s["rounding"]                                                  # rounding books on 4-9400
+            # PBJT is owed to the region; rounding books on 4-9400 net of its share of the PPN in the price
+            por = _ppn_share(s["ppn_in_sales"], s["rounding"], s["grand_total"])
+            e["revenue"] += s["grand_total"] - s["ppn_in_sales"] - s["pbjt"] - s["rounding"] + por
+            e["other_income"] += s["rounding"] - por
             e["cogs"] += s["cogs_total"]
             e["tax_expense"] += s["pph_final"]
     for sh in docs(api, "pos_shift_close"):             # a shift's counted drawer: selisih kas (6-1300)

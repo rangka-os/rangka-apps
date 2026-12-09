@@ -123,8 +123,9 @@ def profile_input(g, user, slip):
             "overtime_rate": s[12], "employment": s[13], "ptkp": s[14], "jp": s[7] == "monthly",
             "days": slip.get("days", 0), "overtime_hours": slip.get("overtime_hours", 0), "overtime_days": slip.get("overtime_days", 0),
             "late_min": slip.get("late_min_total", 0),
-            # a December slip (tax month 12) is the year's last: PPh 21 is the annual recomputation, not TER
-            "last_month": bool(slip.get("last_month"))}
+            # a December slip (tax month 12) is the year's last: PPh 21 is the annual recomputation, not TER. Taken from
+            # the tax month, not from the slip's own flag, so a wrong flag fails (audit 2026-12-08 F2)
+            "last_month": slip.get("tax_month") == 12}
 
 
 def slip_ytd(slip):
@@ -255,8 +256,13 @@ def scenario_karyawan_month(api):
     # every amount equals the oracle; then submit (warnings confirmed with force, as finance does in the web app)
     o = oracle_run()
     bad = {}
+    # the first run of a fresh site: nobody has an earlier slip this year, so the oracle's year to date is 0, not the
+    # slip's own (audit 2026-12-08 F2)
+    eq("first run: no year to date on any slip, last month ticked only in tax month 12",
+       {u: (s_.get("ytd_months"), s_.get("ytd_gross"), s_.get("ytd_pph21"), s_.get("last_month")) for u, s_ in slips.items()},
+       {u: (0, 0, 0, s_.get("tax_month") == 12) for u, s_ in slips.items()})
     for u, s in slips.items():
-        w = oracle.slip(profile_input(g, u, s), o, slip_ytd(s))
+        w = oracle.slip(profile_input(g, u, s), o, {"gross": 0, "pph21": 0, "pension": 0, "months": 0})
         diff = {f: (s.get(f), w[ORACLE_KEY.get(f, f)]) for f in SLIP_FIELDS if s.get(f) != w[ORACLE_KEY.get(f, f)]}
         if diff:
             bad[u] = diff
