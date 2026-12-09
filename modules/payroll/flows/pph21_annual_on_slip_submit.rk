@@ -27,6 +27,16 @@ steps:
       && tax_month > (size(ended) > 0 ? ended[0].tax_month : 0)
     sort: tax_month
     as: prev
+  # Earlier income kept outside the slips (payroll_opening, audit 2026-12-08 F1), as the slip read it: months this
+  # business paid before its payroll was kept here join the 1721-A1 (period, income parts, pension, tax withheld); a
+  # previous employer's 1721-A1 is carried as that slip's number, net and tax (Coretax WorkForSecondEmployer).
+  - find_all: payroll_opening
+    where: worker == event.worker && tax_year == event.tax_year && source == 'this_business' && month_to < event.tax_month && docstatus == 1 && size(ended) == 0
+    sort: month_from
+    as: opn
+  - find_all: payroll_opening
+    where: worker == event.worker && tax_year == event.tax_year && source == 'previous_employer' && month_to < event.tax_month && docstatus == 1 && size(ended) == 0
+    as: pre
   # a re-submit after a cancel (amend) finds its old row and brings it back instead of making a second one
   - find: pph21_annual
     where: last_slip == event.name
@@ -58,22 +68,28 @@ steps:
       npwp: event.slip_npwp
       ptkp_status: event.ptkp_status
       has_tax_id: event.has_tax_id
-      month_start: "size(prev) > 0 ? prev[0].tax_month : event.tax_month"
+      month_start: "size(opn) > 0 ? opn[0].month_from : (size(prev) > 0 ? prev[0].tax_month : event.tax_month)"
       month_end: event.tax_month
-      months: "size(prev) + 1"
-      withholding_status: "(size(prev) > 0 ? prev[0].tax_month : event.tax_month) == 1 && event.tax_month == 12 ? 'full_year' : 'partial_year'"
-      gross_salary: "prev.map(p, p.base_pay - p.late_deduction).sum() + event.base_pay - event.late_deduction"
-      other_benefit: "prev.map(p, p.allowance_pay + p.overtime_pay + p.holiday_overtime_pay + p.other_income).sum() + event.allowance_pay + event.overtime_pay + event.holiday_overtime_pay + event.other_income"
-      insurance_employer: "prev.map(p, p.jkk + p.jkm + p.kes_employer).sum() + event.jkk + event.jkm + event.kes_employer"
-      bonus_thr: "prev.map(p, p.thr_pay).sum() + event.thr_pay"
+      months: "size(prev) + 1 + opn.map(o, o.months).sum()"
+      withholding_status: "(size(opn) > 0 ? opn[0].month_from : (size(prev) > 0 ? prev[0].tax_month : event.tax_month)) == 1 && event.tax_month == 12 ? 'full_year' : 'partial_year'"
+      gross_salary: "prev.map(p, p.base_pay - p.late_deduction).sum() + event.base_pay - event.late_deduction + opn.map(o, o.gross_salary).sum()"
+      other_benefit: "prev.map(p, p.allowance_pay + p.overtime_pay + p.holiday_overtime_pay + p.other_income).sum() + event.allowance_pay + event.overtime_pay + event.holiday_overtime_pay + event.other_income + opn.map(o, o.other_benefit).sum()"
+      insurance_employer: "prev.map(p, p.jkk + p.jkm + p.kes_employer).sum() + event.jkk + event.jkm + event.kes_employer + opn.map(o, o.insurance_employer).sum()"
+      bonus_thr: "prev.map(p, p.thr_pay).sum() + event.thr_pay + opn.map(o, o.bonus_thr).sum()"
       year_gross: event.year_gross
       job_cost: event.job_cost
-      pension_contribution: "prev.map(p, p.jht_employee + p.jp_employee).sum() + event.jht_employee + event.jp_employee"
-      year_net: event.year_net
+      pension_contribution: "prev.map(p, p.jht_employee + p.jp_employee).sum() + event.jht_employee + event.jp_employee + opn.map(o, o.pension).sum()"
+      # the net earned here; the previous employer's net is its own line (prior_net) and the year's sum is total_net
+      year_net: event.year_net - event.prior_net
+      prior_a1_number: "size(pre) > 0 ? pre[0].a1_number : ''"
+      prior_employer: "size(pre) > 0 ? pre[0].employer_name : ''"
+      prior_net: event.prior_net
+      prior_pph21: event.prior_pph21
+      total_net: event.year_net
       ptkp: event.ptkp
       year_pkp: event.year_pkp
       year_pph21: event.year_pph21
-      withheld_before: "prev.map(p, p.pph21).sum()"
+      withheld_before: "prev.map(p, p.pph21).sum() + opn.map(o, o.pph21).sum()"
       last_withheld: event.pph21
       withholding_date: "event.pay_date != '' ? string(event.pay_date) : string(event.run_period_to)"
       release_date: "event.pay_date != '' ? event.pay_date : event.run_period_to"

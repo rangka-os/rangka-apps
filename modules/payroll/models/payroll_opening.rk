@@ -1,0 +1,161 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+name: payroll_opening
+label: {id: Penghasilan sebelumnya, en: Earlier income}
+icon: history
+is_submittable: true
+naming: PSB-{YYYY}-{#####}
+title_field: worker
+# Income of a worker earlier in the tax year that is not on a payslip here (audit 2026-12-08 F1), so the last tax month
+# (December, or the month the worker leaves) recomputes PPh 21 on the right year. Two sources (PMK 168/2023):
+# - this_business: months this business paid the worker before it started payroll here (a business that moves its
+#   payroll mid-year). Same employer, so the income is part of this employer's year: its gross adds to the year gross,
+#   its months to the biaya jabatan cap (500.000 a month, Pasal 10 ayat 2), the employee JHT + JP to the pension
+#   deduction, its PPh 21 to what was withheld before, and its months to the 1721-A1 period (month_start).
+# - previous_employer: a worker who joined this year from another employer and hands over that employer's 1721-A1
+#   (PMK 168/2023 Lampiran, contoh I.2.2.2). Optional for the worker; without it each employer recomputes alone and the
+#   worker settles in the annual return. With it, the year net is the net here plus the net on that 1721-A1, the PTKP is
+#   taken once, and the tax on that 1721-A1 is taken off with this employer's own withholding. Biaya jabatan stays per
+#   employer (Pasal 10 ayat 3): the other employer's months and gross do not count here. The Coretax 1721-A1 carries the
+#   other slip's number (WorkForSecondEmployer, PrevWhTaxSlip).
+# Read by every slip-making flow (opening_* and prior_* on the slip), checked again at slip submit (payslip_ytd_guard)
+# and summed into pph21_annual. A submitted record is the one counted; one per worker, tax year and source
+# (payroll_opening_guard_submitted). It cannot change while a submitted last-month slip of the worker in that year
+# counted it (cancel that slip first), and this_business months cannot overlap slips made here.
+permissions:
+  - {role: finance_manager, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+  - {role: project_admin, read: true}
+fields:
+  - name: worker
+    type: link
+    to: worker
+    label: {id: Tenaga kerja}
+    required: true
+    in_list: true
+  - {name: tax_year, type: int, grouping: false, label: {id: Tahun pajak}, required: true, in_list: true}
+  - name: source
+    type: select
+    label: {id: Penghasilan dari, en: Income from}
+    required: true
+    default: "'this_business'"
+    in_list: true
+    options:
+      - {value: this_business, label: {id: 'Usaha ini, sebelum gaji dicatat di sini'}}
+      - {value: previous_employer, label: {id: 'Tempat kerja sebelumnya (ada bukti potong 1721-A1)'}}
+  - name: month_from
+    type: int
+    label: {id: Dari bulan ke, en: From month}
+    help: {id: '1 = Januari. Bulan pertama penghasilan ini di tahun pajak itu'}
+    required: true
+    default: '1'
+  - name: month_to
+    type: int
+    label: {id: Sampai bulan ke, en: To month}
+    help: {id: 'Bulan terakhir penghasilan ini, sebelum slip gaji pertama di sini'}
+    required: true
+    in_list: true
+  - name: months
+    type: int
+    label: {id: Jumlah bulan}
+    compute: month_to - month_from + 1
+  # this_business: the 1721-A1 income parts of those months, as the old payroll or the monthly tax slips show them.
+  - name: gross_salary
+    type: currency
+    label: {id: Gaji pokok, en: Base salary}
+    default: '0'
+    depends_on: source == 'this_business'
+  - name: other_benefit
+    type: currency
+    label: {id: 'Tunjangan, lembur dan penghasilan lain', en: Allowances and overtime}
+    default: '0'
+    depends_on: source == 'this_business'
+  - name: insurance_employer
+    type: currency
+    label: {id: 'Iuran BPJS yang dibayar usaha (JKK, JKM, Kesehatan)', en: Employer-paid insurance}
+    help: {id: 'Bagian usaha untuk JKK, JKM dan BPJS Kesehatan. JHT dan JP bagian usaha tidak dihitung'}
+    default: '0'
+    depends_on: source == 'this_business'
+  - name: bonus_thr
+    type: currency
+    label: {id: 'THR dan bonus', en: THR and bonus}
+    default: '0'
+    depends_on: source == 'this_business'
+  - name: gross
+    type: currency
+    label: {id: Penghasilan bruto, en: Gross income}
+    compute: "source == 'this_business' ? gross_salary + other_benefit + insurance_employer + bonus_thr : 0"
+    in_list: true
+  - name: pension
+    type: currency
+    label: {id: 'Iuran JHT dan JP yang dipotong dari gaji', en: Employee JHT and JP}
+    default: '0'
+    depends_on: source == 'this_business'
+  # previous_employer: the lines of the other employer's 1721-A1.
+  - name: a1_number
+    type: data
+    label: {id: Nomor bukti potong 1721-A1, en: 1721-A1 number}
+    depends_on: source == 'previous_employer'
+  - name: employer_name
+    type: data
+    label: {id: Nama tempat kerja sebelumnya, en: Previous employer}
+    depends_on: source == 'previous_employer'
+  - name: net_income
+    type: currency
+    label: {id: Penghasilan neto di bukti potong, en: Net income on the 1721-A1}
+    help: {id: 'Angka penghasilan neto di bukti potong 1721-A1 dari tempat kerja sebelumnya'}
+    default: '0'
+    depends_on: source == 'previous_employer'
+  - name: pph21
+    type: currency
+    label: {id: PPh 21 yang sudah dipotong, en: PPh 21 already withheld}
+    help: {id: 'Usaha ini: jumlah PPh 21 yang dipotong di bulan-bulan itu. Tempat kerja sebelumnya: PPh 21 terutang di bukti potong 1721-A1'}
+    default: '0'
+    in_list: true
+  - name: notes
+    type: text
+    label: {id: Catatan}
+rules:
+  - name: months_valid
+    on: save
+    check: month_from >= 1 && month_from <= month_to && month_to <= 11
+    message: {id: 'Bulan 1 sampai 11, dari bulan tidak sesudah sampai bulan (Desember selalu dihitung di slip gaji)'}
+  - name: amounts_valid
+    on: save
+    check: >-
+      gross_salary >= 0 && other_benefit >= 0 && insurance_employer >= 0 && bonus_thr >= 0 && pension >= 0 && net_income >= 0 && pph21 >= 0
+      && gross_salary == round(gross_salary) && other_benefit == round(other_benefit) && insurance_employer == round(insurance_employer)
+      && bonus_thr == round(bonus_thr) && pension == round(pension) && net_income == round(net_income) && pph21 == round(pph21)
+    message: {id: 'Semua jumlah rupiah bulat, tidak negatif'}
+  - name: source_fields
+    on: save
+    check: >-
+      source == 'this_business' ? net_income == 0 && a1_number == ''
+      : (gross_salary + other_benefit + insurance_employer + bonus_thr + pension == 0)
+    message: {id: 'Isi kolom yang sesuai asal penghasilannya saja'}
+  - name: a1_number_needed
+    on: submit
+    check: "source != 'previous_employer' || a1_number != ''"
+    message: {id: 'Isi nomor bukti potong 1721-A1 dari tempat kerja sebelumnya'}
+  - name: year_valid
+    on: save
+    check: tax_year >= 2024 && tax_year <= 2100
+    message: {id: Tahun pajak tidak valid}
+views:
+  list:
+    columns: [name, worker, tax_year, source, month_to, gross, pph21]
+    sort: -tax_year
+  form:
+    layout:
+      - section: {id: Karyawan dan masa}
+        columns:
+          - [worker, tax_year, source]
+          - [month_from, month_to, months]
+      - section: {id: Penghasilan di usaha ini}
+        columns:
+          - [gross_salary, other_benefit, insurance_employer, bonus_thr]
+          - [gross, pension]
+      - section: {id: Bukti potong tempat kerja sebelumnya}
+        columns:
+          - [a1_number, employer_name, net_income]
+      - section: {id: Pajak}
+        columns:
+          - [pph21, notes]

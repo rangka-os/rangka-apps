@@ -3283,6 +3283,8 @@ MATRIX = {
     # PPh 21 Coretax exports (rangka-apps#128): finance's; the annual summary is made by flows, staff read their own (MEMBER)
     "pph21_period": {"finance_manager": _ALL - {"submit", "cancel", "amend"}},
     "pph21_annual": {"finance_manager": {"read", "create", "write", "export", "print"}},
+    # earlier income of the tax year kept outside the slips (audit 2026-12-08 F1): finance types it
+    "payroll_opening": {"finance_manager": _ALL, "project_admin": _R},
     # kasbon: finance gives it; staff draft their own request (rangka-apps#117, permission if: own rows), never submit
     "cash_advance": {"finance_manager": _ALL, "project_admin": _R, "employee": _OWN_REQ, "cashier": _OWN_REQ, "outlet_staff": _OWN_REQ,
                      "outlet_supervisor": _OWN_REQ},
@@ -6045,6 +6047,7 @@ import day_one_accounting  # noqa: E402
 import day_one_keuangan  # noqa: E402
 import day_one_payroll  # noqa: E402
 import day_one_ebupot21  # noqa: E402
+import day_one_payroll_opening  # noqa: E402
 import day_one_returns  # noqa: E402
 import day_one_rental  # noqa: E402
 import day_one_courses  # noqa: E402
@@ -6084,6 +6087,7 @@ day_one_accounting.bind(sys.modules[__name__])
 day_one_keuangan.bind(sys.modules[__name__])
 day_one_payroll.bind(sys.modules[__name__])
 day_one_ebupot21.bind(sys.modules[__name__])
+day_one_payroll_opening.bind(sys.modules[__name__])
 day_one_returns.bind(sys.modules[__name__])
 day_one_rental.bind(sys.modules[__name__])   # also registers demo-sewa (orgs, members, matrix rows)
 day_one_courses.bind(sys.modules[__name__])
@@ -6128,7 +6132,7 @@ SCENARIOS = {
                    scenario_permissions, scenario_payment_methods] + day_one_returns.SCENARIOS_RITEL + [scenario_bank_takings],
     "demo-grosir": day_one_grosir.SCENARIOS + [scenario_payment_instruction, scenario_permissions, scenario_payment_methods],
     "demo-produksi": day_one_produksi.SCENARIOS + [scenario_permissions, scenario_payment_methods],
-    "demo-manpower": day_one_payroll.SCENARIOS + day_one_ebupot21.SCENARIOS + day_one_attendance.SCENARIOS + [scenario_permissions],
+    "demo-manpower": day_one_payroll.SCENARIOS + day_one_ebupot21.SCENARIOS + day_one_payroll_opening.SCENARIOS + day_one_attendance.SCENARIOS + [scenario_permissions],
     "demo-sewa": day_one_rental.SCENARIOS + [scenario_permissions],
     "demo-kursus": day_one_courses.SCENARIOS + [scenario_permissions, day_one_accounting.scenario_accounting],
     "demo-langganan": day_one_subscriptions.SCENARIOS + day_one_loyalty.SCENARIOS_LANGGANAN + [scenario_permissions, day_one_accounting.scenario_accounting],
