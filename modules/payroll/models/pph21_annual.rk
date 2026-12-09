@@ -46,10 +46,18 @@ fields:
   - {name: job_cost, type: currency, label: {id: Biaya jabatan}, read_only: true}
   - {name: pension_contribution, type: currency, label: {id: Iuran pensiun dan JHT pekerja}, read_only: true}
   - {name: year_net, type: currency, label: {id: Penghasilan neto}, read_only: true}
+  # A previous employer's 1721-A1 the worker handed over (payroll_opening previous_employer, PMK 168/2023 Lampiran contoh
+  # I.2.2.2): its number goes to Coretax (WorkForSecondEmployer Yes, PrevWhTaxSlip), its net joins the year net and its
+  # tax is taken off. Empty and 0 otherwise.
+  - {name: prior_a1_number, type: data, label: {id: Nomor bukti potong sebelumnya}, read_only: true}
+  - {name: prior_employer, type: data, label: {id: Tempat kerja sebelumnya}, read_only: true}
+  - {name: prior_net, type: currency, label: {id: Penghasilan neto dari bukti potong sebelumnya}, default: '0', read_only: true}
+  - {name: total_net, type: currency, label: {id: Jumlah penghasilan neto setahun}, read_only: true}
   - {name: ptkp, type: currency, label: {id: PTKP}, read_only: true}
   - {name: year_pkp, type: currency, label: {id: PKP}, read_only: true}
   - {name: year_pph21, type: currency, label: {id: PPh 21 terutang setahun}, read_only: true}
   - {name: withheld_before, type: currency, label: {id: PPh 21 dipotong masa sebelumnya}, read_only: true}
+  - {name: prior_pph21, type: currency, label: {id: PPh 21 dari bukti potong sebelumnya}, default: '0', read_only: true}
   # Positive: withheld on the last slip. Negative: over-withheld, paid back to the worker on that slip.
   - {name: last_withheld, type: currency, label: {id: PPh 21 dipotong atau dikembalikan di masa terakhir}, read_only: true}
   - {name: withholding_date, type: data, label: {id: Tanggal pemotongan}, read_only: true}
@@ -79,6 +87,10 @@ views:
         columns:
           - [gross_salary, other_benefit, insurance_employer, bonus_thr, year_gross]
           - [job_cost, pension_contribution, year_net, ptkp, year_pkp]
+      - section: {id: Bukti potong tempat kerja sebelumnya}
+        columns:
+          - [prior_a1_number, prior_employer]
+          - [prior_net, total_net]
       - section: {id: PPh 21}
         columns:
-          - [year_pph21, withheld_before, last_withheld, withholding_date, release_date]
+          - [year_pph21, withheld_before, prior_pph21, last_withheld, withholding_date, release_date]

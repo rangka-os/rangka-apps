@@ -34,6 +34,13 @@ steps:
       worker == event.worker && tax_year == event.tax_year && tax_month < event.tax_month && docstatus == 1 && !(employment == 'casual' && pay_basis == 'daily')
       && tax_month > (size(ended) > 0 ? ended[0].tax_month : 0)
     as: prev
+  # Earlier income of the year kept outside these slips (payroll_opening, audit 2026-12-08 F1), not after an ended period of work.
+  - find_all: payroll_opening
+    where: worker == event.worker && tax_year == event.tax_year && source == 'this_business' && month_to < event.tax_month && docstatus == 1 && size(ended) == 0
+    as: opn
+  - find_all: payroll_opening
+    where: worker == event.worker && tax_year == event.tax_year && source == 'previous_employer' && month_to < event.tax_month && docstatus == 1 && size(ended) == 0
+    as: pre
   - find_all: payslip
     where: worker == event.worker && cash_advance != '' && docstatus == 1
     as: repaid
@@ -62,6 +69,12 @@ steps:
       ytd_pph21: "prev.map(p, p.pph21).sum()"
       ytd_pension: "prev.map(p, p.jht_employee + p.jp_employee).sum()"
       ytd_months: "size(prev)"
+      opening_gross: "opn.map(o, o.gross).sum()"
+      opening_pph21: "opn.map(o, o.pph21).sum()"
+      opening_pension: "opn.map(o, o.pension).sum()"
+      opening_months: "opn.map(o, o.months).sum()"
+      prior_net: "pre.map(o, o.net_income).sum()"
+      prior_pph21: "pre.map(o, o.pph21).sum()"
       open_advance: "kas.exists(k, repaid.map(p, p.cash_advance == k.name ? p.other_deduction : 0).sum() < k.amount) ? kas.filter(k, repaid.map(p, p.cash_advance == k.name ? p.other_deduction : 0).sum() < k.amount)[0].name : ''"
       # only where finance typed nothing (a kasbon link, a deduction or a reimbursement typed at create stays)
       cash_advance: "event.cash_advance == '' && event.other_deduction == 0 && size(bal) > 0 ? bal[0].cash_advance : event.cash_advance"

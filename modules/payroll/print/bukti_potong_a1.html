@@ -37,6 +37,10 @@ h2.sec { font-size: 1em; margin: 16px 0 4px; padding: 4px 8px; background: #f5f5
     <tr><td>Biaya jabatan</td><td class="num">-{{rupiah .Doc.job_cost}}</td></tr>
     <tr><td>Iuran pensiun dan JHT pegawai</td><td class="num">-{{rupiah .Doc.pension_contribution}}</td></tr>
     <tr class="total"><td>Penghasilan neto</td><td class="num">{{rupiah .Doc.year_net}}</td></tr>
+    {{- if .Doc.prior_a1_number}}
+    <tr><td>Penghasilan neto dari bukti potong sebelumnya ({{.Doc.prior_a1_number}}{{if .Doc.prior_employer}}, {{.Doc.prior_employer}}{{end}})</td><td class="num">{{rupiah .Doc.prior_net}}</td></tr>
+    <tr class="total"><td>Jumlah penghasilan neto setahun</td><td class="num">{{rupiah .Doc.total_net}}</td></tr>
+    {{- end}}
     <tr><td>PTKP</td><td class="num">-{{rupiah .Doc.ptkp}}</td></tr>
     <tr class="total"><td>Penghasilan kena pajak (PKP)</td><td class="num">{{rupiah .Doc.year_pkp}}</td></tr>
   </tbody>
@@ -47,6 +51,9 @@ h2.sec { font-size: 1em; margin: 16px 0 4px; padding: 4px 8px; background: #f5f5
   <tbody>
     <tr><td>PPh 21 terutang setahun (tarif Pasal 17)</td><td class="num">{{rupiah .Doc.year_pph21}}</td></tr>
     <tr><td>Sudah dipotong di masa sebelumnya</td><td class="num">{{rupiah .Doc.withheld_before}}</td></tr>
+    {{- if .Doc.prior_a1_number}}
+    <tr><td>PPh 21 di bukti potong sebelumnya</td><td class="num">{{rupiah .Doc.prior_pph21}}</td></tr>
+    {{- end}}
     <tr class="total"><td>{{if eq (slice (print .Doc.last_withheld) 0 1) "-"}}Kelebihan potong dikembalikan di masa terakhir{{else}}Dipotong di masa terakhir{{end}}</td><td class="num">{{rupiah .Doc.last_withheld}}</td></tr>
   </tbody>
 </table>
