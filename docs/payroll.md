@@ -186,7 +186,7 @@ which pay date is three days away or less, with what is still missing. It runs n
   start of period.
 - Fee only: the margin row takes the recaps' labour cost back off the project (the client funds the wages).
 - Unpaid days (`unpaid_days`): for a monthly salary each costs salary / 25 (6-day week) or / 21 (5-day week), rounded
-  to the rupiah, never more than leaves the days present paid, taken off the base pay, so PPh 21 is withheld on what is paid. The BPJS base stays the contractual wage
+  to the rupiah, never more than the salary (past 25, or 21, unpaid days the days present stay paid), taken off the base pay, so PPh 21 is withheld on what is paid. The BPJS base stays the contractual wage
   (salary + fixed allowance, never below the UMK: upah pokok + tunjangan tetap of PP 44/2015 and Perpres 82/2018), and
   the overtime hour and THR keep the full month's wage. A daily worker is paid for days present (and paid leave days),
   so their unpaid days are shown with what was not paid and never taken off a second time.

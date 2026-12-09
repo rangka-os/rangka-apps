@@ -141,8 +141,8 @@ Pay and tax data belong to finance. The project admin reads them, and creates dr
 attendance recap is made inside the recap's submit as that person; only finance submits a payslip or closes a run.
 Sales and purchasing have no access. Head office reads `payroll_profile` with every pay, tax identity and bank field
 hidden (`hidden_for`, contract 0027): it sees who is paid by the day, because the cuti bersama it adds is taken off the
-annual balance of monthly staff only (module leave). Finance reads every `staff_attendance` log: a day with a log is
-paid as worked, never cut or paid as leave (rangka-apps#114 audit r2).
+annual balance of monthly staff only (module leave). Finance does not read `staff_attendance` (positions and selfies):
+payroll takes the days worked from the attendance summaries' `worked_dates` (rangka-apps#114 audit r3).
 
 | Model | sales_manager | finance_manager | purchasing_manager | project_admin |
 | --- | --- | --- | --- | --- |
@@ -427,13 +427,13 @@ The outlet supervisor is row scoped by `outlet` (their outlets only); `if own` m
 | Model | cashier, outlet_staff, employee | outlet_supervisor | head_office | finance_manager |
 | --- | --- | --- | --- | --- |
 | leave_request | r c w d (if own), no submit, no cancel | r w s x; c d (if own); cannot approve their own request | r c w d s x e p | r e |
-| leave_balance (numbers written by flows only, all fields read only) | r w (member, own: a log on a leave day gives the day back as them) | r w (the approval flows write it as them) | r c w e | r |
+| leave_balance (numbers written by flows only, all fields read only) | r (member, own) | r w (the approval flows write it as them) | r c w e | r |
 | leave_type | r | r | r c w d e | r |
 | leave_profile | r (member, own) | | r c w d e | r |
 | public_holiday | r | r | r c w e | r |
 | leave_guard (never stored; flows' refusals) | c | c | c | |
 
-An approval or a cancel moves the balance as the person acting (flows `leave_request_on_submit`, `leave_request_on_cancel`),
+An approval or a cancel recomputes the balance as the person acting (flows `leave_request_on_submit`, `leave_request_on_cancel`),
 so the outlet supervisor needs write on `leave_balance`; the numbers cannot be typed in a form (read only), and a request
 needs `submit` that only the supervisor of its outlet and head office hold. A supervisor never approves their own request
 (rule `no_self_approve`); head office does. A request of an outlet without a supervisor is decided by head office.
