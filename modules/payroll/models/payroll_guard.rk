@@ -33,6 +33,7 @@ fields:
       - {value: casual_after_permanent, label: {id: Slip tetap terakhir belum dihitung ulang}}
       - {value: attendance_changed, label: {id: Rekap absen berubah sejak slip diisi}}
       - {value: advance_open, label: {id: Kasbon sebelumnya belum lunas}}
+      - {value: leave_week, label: {id: Hari kerja per minggu beda dengan jenis cuti}}
   - name: document
     type: data
     label: {id: Dokumen}
@@ -97,3 +98,7 @@ rules:
     on: save
     check: reason != 'advance_open'
     message: {id: 'Pekerja ini masih punya kasbon yang belum lunas; satu kasbon per pekerja sampai lunas'}
+  - name: leave_week
+    on: save
+    check: reason != 'leave_week'
+    message: {id: 'Hari kerja per minggu periode gaji ini beda dengan di Jenis cuti. Samakan dulu (5 atau 6 hari).'}
