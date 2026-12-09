@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: public_holiday_in_leave_guard
+label: {id: Hari libur baru tidak boleh di dalam cuti tahunan yang sudah disetujui}
+# A public holiday added on a working day inside approved leave of a type with a balance is refused: the approval already
+# spent that day from the balance, while the attendance summary would no longer count it as leave, so the employee would
+# lose a day of balance for a holiday. Head office cancels the leave (its days come back), adds the holiday and the leave
+# is requested and approved again without that day. Leave without a balance (sick, unpaid) needs nothing: its days are
+# counted again from the holidays when the attendance period is summarised. Reads leave_type first like every flow that
+# touches leave balances (contract 0025 lock order).
+on: public_holiday.created
+steps:
+  - find_all: leave_type
+    where: tracked
+    as: tracked_types
+  - find: leave_request
+    where: >-
+      docstatus == 1 && tracked && !calendar && date_from <= event.holiday_date && date_to >= event.holiday_date
+      && days_between('2000-01-03', event.holiday_date) % 7 < week_days
+    as: hit
+  - if: hit != null
+    create: leave_guard
+    set:
+      reason: "'holiday_in_leave'"
+      document: hit.name

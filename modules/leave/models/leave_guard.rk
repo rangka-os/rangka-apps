@@ -23,6 +23,8 @@ fields:
       - {value: days_stale, label: {id: Hitungan hari berubah}}
       - {value: overlap, label: {id: Tanggal bertabrakan}}
       - {value: period_closed, label: {id: Absen periode itu sudah direkap}}
+      - {value: joint_locked, label: {id: Cuti bersama tidak bisa diubah}}
+      - {value: holiday_in_leave, label: {id: Hari libur di dalam cuti yang sudah disetujui}}
   - {name: document, type: data, label: {id: Dokumen}}
 rules:
   - name: over_balance
@@ -45,3 +47,11 @@ rules:
     on: save
     check: reason != 'period_closed'
     message: {id: 'Absen di tanggal itu sudah direkap dan gajinya dihitung dari rekap itu. Batalkan rekap absennya dulu.'}
+  - name: joint_locked
+    on: save
+    check: reason != 'joint_locked'
+    message: {id: 'Tanda cuti bersama tidak bisa diubah setelah hari libur dibuat, karena jatah cuti karyawan sudah dihitung dengan tanda itu.'}
+  - name: holiday_in_leave
+    on: save
+    check: reason != 'holiday_in_leave'
+    message: {id: 'Tanggal ini ada di dalam cuti yang sudah disetujui dan jatahnya sudah terpotong. Batalkan cuti itu dulu, lalu tambah hari liburnya.'}
