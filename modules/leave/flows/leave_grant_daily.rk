@@ -4,7 +4,8 @@
 # on the later of 1 January and the first work anniversary (UU Ketenagakerjaan: the right starts after 12 months of
 # continuous work), as soon as that day has come. The balance of the profile's opening_year starts with its opening_used
 # days already taken. The balance also starts with the cuti bersama days it covers, unless the annual type has joint_deducts
-# off. Monthly accrual is out of scope. Idempotent: an employee with a balance for the year gets no second one.
+# off or the employee is paid by the day (a daily worker is not paid the joint day). Monthly accrual is out of scope.
+# Idempotent: an employee with a balance for the year gets no second one.
 name: leave_grant_daily
 label: {id: Jatah cuti tahunan diberikan, en: Annual leave granted}
 description: {id: 'Tiap pagi, karyawan yang sudah berhak cuti tahunan (1 Januari, atau setelah 12 bulan bekerja) diberi jatah 12 hari untuk tahun itu, sekali setahun.'}
@@ -56,12 +57,30 @@ steps:
   - find_all: leave_profile
     where: active
     as: profs
-  - find_all: leave_balance
-    where: "lt != null && leave_type == lt.name"
-    as: bals
   - find_all: public_holiday
     where: "joint && holiday_date >= (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01') && holiday_date <= (truncate(('as_of' in event ? event.as_of : today()), 4) + '-12-31')"
     as: joints
+  # Cuti bersama is taken off the annual balance only of employees paid on their days off (monthly): a daily worker is
+  # not paid the joint day, so it costs no balance either (audit 114 r2 finding 4). Daily = an active payroll profile
+  # with pay_basis daily of the employee's worker; without module payroll every balance pays it.
+  - if: "app_installed('payroll')"
+    then:
+      - find_all: payroll_profile
+        where: active && pay_basis == 'daily'
+        as: dprofs
+      - find_all: worker
+        where: employee != ''
+        as: dworkers
+    else:
+      - find_all: leave_type
+        where: "name == ''"
+        as: dprofs
+      - find_all: leave_type
+        where: "name == ''"
+        as: dworkers
+  - find_all: leave_balance
+    where: "lt != null && leave_type == lt.name"
+    as: bals
   - for_each: profs
     as: p
     do:
@@ -80,4 +99,4 @@ steps:
           # the opening days belong to their own year only (audit 114 L3); a profile from before opening_year (0) keeps the old
           # rule: the employee's first balance
           used: "p.opening_year > 0 ? (p.opening_year == int(truncate(('as_of' in event ? event.as_of : today()), 4)) ? p.opening_used : 0) : (bals.exists(b, b.employee == p.employee) ? 0 : p.opening_used)"
-          joint_used: "lt.joint_deducts ? joints.filter(h, h.holiday_date >= (add_months(p.join_date, 12) > (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01') ? add_months(p.join_date, 12) : (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01')) && days_between('2000-01-03', h.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6)).size() : 0"
+          joint_used: "lt.joint_deducts && !dworkers.exists(w, w.employee == p.employee && dprofs.exists(q, q.worker == w.name)) ? joints.filter(h, h.holiday_date >= (add_months(p.join_date, 12) > (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01') ? add_months(p.join_date, 12) : (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01')) && days_between('2000-01-03', h.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6)).size() : 0"

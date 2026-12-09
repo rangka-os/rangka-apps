@@ -3,7 +3,7 @@ name: public_holiday_joint_apply
 label: {id: Cuti bersama memotong cuti tahunan}
 # Once, when a cuti bersama day is added on a working day of the annual type's week (week_days: Monday to Saturday, or
 # Monday to Friday): every annual balance of that year that already exists and began on or before the day loses one day
-# (joint_used), unless the annual type has joint_deducts off. A balance granted later counts the joint days it covers
+# (joint_used), unless the annual type has joint_deducts off or the employee is paid by the day. A balance granted later counts the joint days it covers
 # when it is made (flow leave_grant_daily), so each pair is counted once. A joint day outside the working week costs
 # nothing. The mark cannot be changed afterwards (flow public_holiday_joint_lock).
 on: public_holiday.created
@@ -12,6 +12,22 @@ steps:
   - find: leave_type
     where: code == 'annual' && active
     as: lt
+  # monthly-paid employees only: a daily worker is not paid the joint day, so it costs no balance (audit 114 r2 finding 4)
+  - if: "app_installed('payroll')"
+    then:
+      - find_all: payroll_profile
+        where: active && pay_basis == 'daily'
+        as: dprofs
+      - find_all: worker
+        where: employee != ''
+        as: dworkers
+    else:
+      - find_all: leave_type
+        where: "name == ''"
+        as: dprofs
+      - find_all: leave_type
+        where: "name == ''"
+        as: dworkers
   - if: "lt != null && lt.joint_deducts && days_between('2000-01-03', event.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6)"
     then:
       - find_all: leave_balance
@@ -20,6 +36,7 @@ steps:
       - for_each: bals
         as: b
         do:
-          - update: b
+          - if: "!dworkers.exists(w, w.employee == b.employee && dprofs.exists(q, q.worker == w.name))"
+            update: b
             set:
               joint_used: b.joint_used + 1

@@ -10,6 +10,11 @@ title_field: worker
 permissions:
   - {role: finance_manager, read: true, create: true, write: true, export: true, import: true, print: true}
   - {role: project_admin, read: true}
+  # Head office reads who is paid by the day and who by the month (pay_basis, employment, active) and nothing more: the
+  # cuti bersama it adds is taken off the annual balance of monthly staff only (module leave, rangka-apps#114 audit r2
+  # finding 4), and its flows read this as head office. Pay, tax identity and bank fields are hidden_for head_office
+  # (contract 0027), as pay per person is on the worker card.
+  - {role: head_office, read: true}
 fields:
   - name: worker
     type: link
@@ -21,17 +26,21 @@ fields:
   # Synthetic in the demo; a real NIK never goes into a repository.
   - name: nik
     type: data
+    hidden_for: [head_office]
     label: {id: NIK}
   - name: npwp
     type: data
+    hidden_for: [head_office]
     label: {id: NPWP (kosongkan bila NIK dipakai sebagai NPWP)}
   # PMK 168/2023: without a valid tax number (NIK or NPWP) PPh 21 is 20% higher.
   - name: has_tax_id
     type: check
+    hidden_for: [head_office]
     label: {id: Punya NIK/NPWP valid}
     default: 'true'
   - name: ptkp_status
     type: select
+    hidden_for: [head_office]
     label: {id: Status PTKP}
     required: true
     default: "'tk0'"
@@ -47,6 +56,7 @@ fields:
       - {value: k3, label: {id: K/3}}
   - name: ter_category
     type: data
+    hidden_for: [head_office]
     label: {id: Kategori TER}
     compute: "ptkp_status == 'k3' ? 'C' : (ptkp_status in ['tk2', 'tk3', 'k1', 'k2'] ? 'B' : 'A')"
     in_list: true
@@ -72,17 +82,20 @@ fields:
       - {value: casual, label: {id: 'Tidak tetap, dibayar harian atau mingguan (TER harian)'}}
   - name: monthly_salary
     type: currency
+    hidden_for: [head_office]
     label: {id: Gaji pokok per bulan}
     default: '0'
     depends_on: pay_basis == 'monthly'
   # Paid every month whatever the days present; part of the BPJS wage and of the hourly overtime wage.
   - name: fixed_allowance
     type: currency
+    hidden_for: [head_office]
     label: {id: Tunjangan tetap per bulan}
     default: '0'
   # Per day present (meal, transport): not part of the BPJS wage.
   - name: daily_allowance
     type: currency
+    hidden_for: [head_office]
     label: {id: Tunjangan per hari hadir}
     default: '0'
   - name: bpjs_tk
@@ -100,15 +113,19 @@ fields:
     default: 'true'
   - name: bpjs_tk_no
     type: data
+    hidden_for: [head_office]
     label: {id: No. BPJS Ketenagakerjaan}
   - name: bpjs_kes_no
     type: data
+    hidden_for: [head_office]
     label: {id: No. BPJS Kesehatan}
   - name: bank_name
     type: data
+    hidden_for: [head_office]
     label: {id: Bank}
   - name: bank_account
     type: data
+    hidden_for: [head_office]
     label: {id: No. rekening}
   - name: active
     type: check
