@@ -16,15 +16,21 @@ fields:
   - {name: employee_name, type: data, label: {id: Nama}, read_only: true, in_list: true, compute: "employee != '' ? employee.full_name : ''"}
   - {name: outlet, type: link, to: outlet, label: {id: Outlet}, required: true, in_list: true}
   - {name: join_date, type: date, label: {id: Tanggal mulai kerja}, required: true, in_list: true}
-  # Days already taken in the year this profile is first granted (a business moving from paper): the first grant starts
-  # with them used.
+  # Days already taken (a business moving from paper) in opening_year: the balance of that year starts with them used.
+  # Tied to the year (audit 114 L3): a profile filled before the employee reaches 12 months has its first balance in a
+  # later year, which must not start with days taken in another one.
   - {name: opening_used, type: float, label: {id: Cuti yang sudah diambil tahun ini}, default: '0'}
+  - {name: opening_year, type: int, grouping: false, label: {id: Tahun cuti yang sudah diambil}, default: "int(truncate(today(), 4))"}
   - {name: active, type: check, label: {id: Aktif}, default: 'true'}
 rules:
   - name: opening_used_range
     on: save
     check: "opening_used >= 0 && opening_used <= 365"
     message: {id: 'Cuti yang sudah diambil tidak boleh negatif'}
+  - name: opening_year_set
+    on: save
+    check: "opening_used == 0 || (opening_year >= 2000 && opening_year <= 2100)"
+    message: {id: 'Isi tahun cuti yang sudah diambil'}
 views:
   list:
     columns: [employee_name, outlet, join_date, opening_used, active]

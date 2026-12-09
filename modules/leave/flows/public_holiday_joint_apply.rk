@@ -1,17 +1,18 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
 name: public_holiday_joint_apply
 label: {id: Cuti bersama memotong cuti tahunan}
-# Once, when a cuti bersama day is added on a weekday: every annual balance of that year that already exists and began on
-# or before the day loses one day (joint_used), unless the annual type has joint_deducts off. A balance granted later
-# counts the joint days it covers when it is made (flow leave_grant_daily), so each pair is counted once. A joint day
-# on a weekend costs nothing. Wrongly added: head office fixes the balances by hand (docs/leave.md).
+# Once, when a cuti bersama day is added on a working day of the annual type's week (week_days: Monday to Saturday, or
+# Monday to Friday): every annual balance of that year that already exists and began on or before the day loses one day
+# (joint_used), unless the annual type has joint_deducts off. A balance granted later counts the joint days it covers
+# when it is made (flow leave_grant_daily), so each pair is counted once. A joint day outside the working week costs
+# nothing. The mark cannot be changed afterwards (flow public_holiday_joint_lock).
 on: public_holiday.created
-if: "event.joint && days_between('2000-01-03', event.holiday_date) % 7 < 5"
+if: event.joint
 steps:
   - find: leave_type
     where: code == 'annual' && active
     as: lt
-  - if: lt != null && lt.joint_deducts
+  - if: "lt != null && lt.joint_deducts && days_between('2000-01-03', event.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6)"
     then:
       - find_all: leave_balance
         where: leave_type == lt.name && year == int(truncate(event.holiday_date, 4)) && valid_from <= event.holiday_date

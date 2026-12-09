@@ -2,8 +2,8 @@
 # Every morning at 06:00 and by head office from the flow list (event.as_of, YYYY-MM-DD, sets the day): makes the five
 # standard leave types when the site has none, then gives every active leave_profile its annual balance of the year once:
 # on the later of 1 January and the first work anniversary (UU Ketenagakerjaan: the right starts after 12 months of
-# continuous work), as soon as that day has come. The first balance of an employee starts with their opening_used days
-# already taken. The balance also starts with the cuti bersama days it covers, unless the annual type has joint_deducts
+# continuous work), as soon as that day has come. The balance of the profile's opening_year starts with its opening_used
+# days already taken. The balance also starts with the cuti bersama days it covers, unless the annual type has joint_deducts
 # off. Monthly accrual is out of scope. Idempotent: an employee with a balance for the year gets no second one.
 name: leave_grant_daily
 label: {id: Jatah cuti tahunan diberikan, en: Annual leave granted}
@@ -77,5 +77,7 @@ steps:
           valid_from: "(add_months(p.join_date, 12) > (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01') ? add_months(p.join_date, 12) : (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01'))"
           valid_to: "truncate(('as_of' in event ? event.as_of : today()), 4) + '-12-31'"
           granted: lt.annual_days
-          used: "bals.exists(b, b.employee == p.employee) ? 0 : p.opening_used"
-          joint_used: "lt.joint_deducts ? joints.filter(h, h.holiday_date >= (add_months(p.join_date, 12) > (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01') ? add_months(p.join_date, 12) : (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01')) && days_between('2000-01-03', h.holiday_date) % 7 < 5).size() : 0"
+          # the opening days belong to their own year only (audit 114 L3); a profile from before opening_year (0) keeps the old
+          # rule: the employee's first balance
+          used: "p.opening_year > 0 ? (p.opening_year == int(truncate(('as_of' in event ? event.as_of : today()), 4)) ? p.opening_used : 0) : (bals.exists(b, b.employee == p.employee) ? 0 : p.opening_used)"
+          joint_used: "lt.joint_deducts ? joints.filter(h, h.holiday_date >= (add_months(p.join_date, 12) > (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01') ? add_months(p.join_date, 12) : (truncate(('as_of' in event ? event.as_of : today()), 4) + '-01-01')) && days_between('2000-01-03', h.holiday_date) % 7 < (lt.week_days == 5 ? 5 : 6)).size() : 0"
