@@ -14,4 +14,4 @@ icon: calendar-event-line
 requires: {rangka: '>=0.5', users: ^1.5, outlets: ^1.6}
 # attendance: approved leave fills leave_days and unpaid_leave_days of the attendance summary and a day on leave is not
 # reported missing; payroll reads unpaid_leave_days through the summary (slip fields unpaid_days, unpaid_deduction).
-optional: {attendance: ^1.2, payroll: ^2.3}
+optional: {attendance: ^1.4, payroll: ^2.6, workforce: ^1.0}
