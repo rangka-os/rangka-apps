@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/app.json
+name: pesan_online
+version: 1.0.0
+title: {id: Pesanan online, en: Online orders}
+label: {id: Rangka Pesanan Online, en: Rangka Online Orders}
+summary:
+  id: Pembeli pesan dari tautan katalog online tanpa akun; pesanannya masuk ke staf outlet.
+category: sales
+icon: shopping-bag-line
+rangka: '>=0.5'
+# A piece on top of kasir (module online_order): the orders in the menu for the cashier and head office. Prices always
+# come from the item records.
+modules:
+  users: ^1.2
+  catalogue: ^1.8
+  outlets: ^1.10
+  online_order: ^1.0
+roles: [cashier, head_office]
+home: {model: web_order}
+menu:
+  - group: {id: Pesanan online}
+    items: [web_order]

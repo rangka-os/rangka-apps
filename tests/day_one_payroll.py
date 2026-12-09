@@ -23,7 +23,7 @@ ORACLE_KEY = {"base_pay": "base", "overtime_pay": "overtime", "holiday_overtime_
 
 
 def bind(m):
-    for k in ("ok", "fail", "gap", "check", "eq", "CTX", "Api", "denied", "secrets", "import_commit", "submit_all", "messages", "check_print"):
+    for k in ("ok", "fail", "gap", "check", "eq", "CTX", "Api", "denied", "secrets", "import_commit", "submit_all", "messages", "check_print", "check_session_org"):
         H[k] = getattr(m, k)
     globals().update(H)
 
@@ -614,6 +614,7 @@ def scenario_ppn_fee_only(api):
     fee = Api.login(k.base, k.owner_email, k.owner_pw, org="tenaga_fee") if k else None
     if not check("owner signs in to the fee-only PT", fee is not None, "login refused"):
         return
+    check_session_org("the owner's sign-in to the fee-only PT", fee, "tenaga_fee")
     g = gen()
     npwp_buyer = "9" + "0" * 13 + "77"
     lines = [{"item": g.WAGES, "qty": 1, "rate": 100_000_000, "pph23_exclude": True, "ppn_exclude": True},

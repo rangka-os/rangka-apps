@@ -29,6 +29,8 @@ fields:
         label: {id: Kunjungan}
       - value: email
         label: {id: Email}
+      - value: web_form
+        label: {id: Formulir web}
   - name: subject
     type: data
     label: {id: Perihal}

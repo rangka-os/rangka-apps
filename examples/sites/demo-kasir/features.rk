@@ -8,7 +8,7 @@ plans:
   - name: tumbuh
     label: {id: Tumbuh, en: Growth}
     extends: mulai
-    apps: [kasir, penjualan_harian, stok_outlet, dapur, pembukuan]
-    modules: [promotions, loyalty]
+    apps: [kasir, penjualan_harian, stok_outlet, dapur, pembukuan, pesan_meja, pesan_online]
+    modules: [promotions, loyalty, commission]
     capabilities: [realtime, queue, scheduler, files, search, notify_email, notify_whatsapp, api, mcp, ai, sso]
     limits: {users: 15, outlets: 5, storage_mb: 10240, ai_credits_month: 2000}

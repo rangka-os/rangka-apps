@@ -34,6 +34,8 @@ MATRIX = {
     "dining_area": {"head_office": {"read", "create", "write", "delete"}, "cashier": _R, "outlet_staff": _R},
     "dining_table": {"head_office": {"read", "create", "write", "delete"}, "cashier": _R, "outlet_staff": _R},
     "pos_guard": {"head_office": {"create"}, "cashier": {"create"}, "outlet_staff": {"create"}},   # never stored (a flow's refusal)
+    # a late device receipt's tracker (t_d7335f28): written by the flows of the cashier who sends or voids the receipt
+    "pos_late_sale": {"head_office": {"read", "create", "write", "export"}, "cashier": {"read", "create", "write"}},
 }
 # what the cashier reads besides its own models (role scope: its outlets only)
 CASHIER_READS = ("item", "item_category", "uom", "uom_conversion", "outlet", "stock_balance", "gl_entry", "period_close", "outlet_sales", "outlet_takings")
@@ -169,8 +171,8 @@ def scenario_pos_kasir_only_site(api):
         for name in ("config.rk", "features.rk"):
             path = os.path.join(site_dir, name)
             text = open(path).read()
-            assert "apps: [kasir, penjualan_harian, stok_outlet, dapur, pembukuan]" in text, name
-            open(path, "w").write(text.replace("apps: [kasir, penjualan_harian, stok_outlet, dapur, pembukuan]", "apps: [kasir]"))
+            assert "apps: [kasir, penjualan_harian, stok_outlet, dapur, pembukuan, pesan_meja, pesan_online]" in text, name
+            open(path, "w").write(text.replace("apps: [kasir, penjualan_harian, stok_outlet, dapur, pembukuan, pesan_meja, pesan_online]", "apps: [kasir]"))
         fixtures = os.path.join(state, "fixtures")
         os.makedirs(fixtures)
         open(os.path.join(fixtures, "demo.rk"), "w").write(KASIR_ONLY_FIXTURES)
@@ -247,8 +249,8 @@ def scenario_pos_day_source_kept_after_removal(api):
         for name in ("config.rk", "features.rk"):
             path = os.path.join(site_dir, name)
             text = open(path).read()
-            assert "apps: [kasir, penjualan_harian, stok_outlet, dapur, pembukuan]" in text, name
-            open(path, "w").write(text.replace("apps: [kasir, penjualan_harian, stok_outlet, dapur, pembukuan]", "apps: [kasir, stok_outlet, dapur, pembukuan]"))
+            assert "apps: [kasir, penjualan_harian, stok_outlet, dapur, pembukuan, pesan_meja, pesan_online]" in text, name
+            open(path, "w").write(text.replace("apps: [kasir, penjualan_harian, stok_outlet, dapur, pembukuan, pesan_meja, pesan_online]", "apps: [kasir, stok_outlet, dapur, pembukuan, pesan_meja]"))
         r = subprocess.run([k.binary, "migrate"] + k.args(), capture_output=True, text=True)
         check("day source: migrate without penjualan_harian", r.returncode == 0, r.stderr[-400:])
         k.serve()
@@ -878,8 +880,14 @@ def scenario_pos_dashboard(api):
     for r in api.find("gl_entry", "voucher_type == 'pos_sale' && account == '11150'"):
         led[r["outlet"]] = led.get(r["outlet"], 0) + r["amount"]
     eq("daily recap per outlet: Kas outlet belum disetor from receipts (posts minus voids) = the receipts", {k: v for k, v in led.items() if v}, per)
-    eq("dashboard: Selisih kas = submitted closes = closed shifts", num(ws["cash_difference"]),
-       sum(c["cash_difference"] for c in api.list("pos_shift_close", filter="docstatus == 1", limit=500)))
+    # the closed shifts' Selisih kas is their close's count less the cash of the late device receipts it held
+    # (t_d7335f28), which is what 6-1300 books
+    closed = [sh for sh in shifts if sh["state"] == "closed"]
+    eq("dashboard: Selisih kas = closed shifts", num(ws["cash_difference"]), round(sum(sh["cash_difference"] for sh in closed)))
+    closes = {c["name"]: c for c in api.list("pos_shift_close", filter="docstatus == 1", limit=500)}
+    eq("closed shifts: Selisih kas = their close's less the late cash it counted",
+       {sh["name"]: sh["cash_difference"] for sh in closed},
+       {sh["name"]: (closes.get(sh.get("closed_by")) or {}).get("cash_difference", 0) - (sh.get("late_cash_total") or 0) for sh in closed})
     eq("dashboard: Sesi kasir terbuka", num(ws["open_shifts"]), sum(1 for sh in shifts if sh["state"] == "open"))
     # the Jalur A dashboard next door stays on outlet_sales: Cimahi's form only
     wp = dashboard(api, "penjualan_ringkas")
@@ -1236,7 +1244,98 @@ def scenario_pos_table_charges(api):
     check("Braga's tables are free", not api.find("pos_sale", f"table != '' && docstatus == 0 && outlet == '{BRG}'"), None)
 
 
+def scenario_pos_rounding(api):
+    """Rounding of the bill total (owner decision, 1 Dec 2026): a new outlet rounds up to Rp 1.000 unless head office
+    changes it; the unit is free (0 or a multiple of Rp 100 up to Rp 10.000) and the mode is up, down or nearest. A
+    raw Rp 120.120 per mode and unit, an exact total in every mode, a custom unit typed with a thousands dot, invalid
+    units refused, a split bill and a QRIS payment of the rounded total, the journal on 4-9400 and its reversal on a
+    void, and an outlet set before the change (Rp 500 nearest) that keeps its values."""
+    hq = CTX.get("hq")
+    if not hq:
+        return
+    st, o = api.create("outlet", {"outlet_name": "Kafe Contoh Pembulatan", "code": "BLT", "location_type": "store", "supply_from": HQ_OUT,
+                                  "city": "Bandung", "sales_source": "kasir"})
+    if not check("an outlet created without rounding fields -> 201", st == 201, (st, o)):
+        return
+    out = rec(o)["name"]
+    o = api.get("outlet", out) or {}
+    eq("a new outlet rounds up to Rp 1.000 by default", (o.get("rounding_unit"), o.get("rounding_mode")), ("1000", "up"))
+    st, old = api.create("outlet", {"outlet_name": "Kafe Contoh Lama", "code": "BLM", "location_type": "store", "supply_from": HQ_OUT,
+                                    "city": "Bandung", "sales_source": "kasir", "rounding_unit": "500", "rounding_mode": "nearest"})
+    if check("an outlet with Rp 500 nearest -> 201", st == 201, (st, old)):
+        st2, r = api.patch("outlet", rec(old)["name"], {"city": "Cimahi"})
+        o2 = api.get("outlet", rec(old)["name"]) or {}
+        eq("an outlet's own rounding is kept when it is edited", (st2, o2.get("rounding_unit"), o2.get("rounding_mode")), (200, "500", "nearest"))
+    for bad in ("150", "-100", "20.000", "20000", "1.5", "seribu", "", "0.500", "01000", " 1000", "1,000"):
+        st, r = api.patch("outlet", out, {"rounding_unit": bad})
+        check(f"rounding unit {bad!r} refused -> 422 rounding_unit_valid with an Indonesian message",
+              st == 422 and "rounding_unit_valid" in rules(r) and "kelipatan 100" in str(r), (st, r))
+    st, r = api.patch("outlet", out, {"rounding_mode": ""})
+    check("an empty rounding mode on a selling outlet -> 422 rounding_unit_valid", st == 422 and "rounding_unit_valid" in rules(r), (st, r))
+    eq("the refused units and mode left the outlet as it was", ((api.get("outlet", out) or {}).get("rounding_unit"), (api.get("outlet", out) or {}).get("rounding_mode")), ("1000", "up"))
+    st, it = api.create("item", {"item_name": "Paket keluarga uji pembulatan", "kind": "service", "stock_uom": "UOM-005", "rate": 120_120})
+    st2, ex = api.create("item", {"item_name": "Paket pas uji pembulatan", "kind": "service", "stock_uom": "UOM-005", "rate": 121_000})
+    if not check("two service items at Rp 120.120 and Rp 121.000 -> 201", st == 201 and st2 == 201, (st, it, st2, ex)):
+        return
+    MENU, PAS = rec(it)["name"], rec(ex)["name"]
+    sh = open_shift(hq, out, 0, "Rina at the rounding cafe")
+    if not sh:
+        return
+    nz = lambda d: {k: v for k, v in d.items() if v}
+    tot = lambda r: (r.get("raw_total"), r.get("rounding"), r.get("grand_total"))
+
+    # the default: up to Rp 1.000, paid in cash with change
+    st, a = sale(hq, sh["name"], [{"item": MENU, "qty": 1}], "", payments=[{"method": "cash", "amount": 150_000}])
+    if check("Rp 120.120 at the default (up, Rp 1.000) -> paid", st == 200, (st, a)):
+        eq("up at Rp 1.000: 120.120 -> rounding +880, total 121.000", tot(a), (120_120, 880, 121_000))
+        eq("change from the rounded total: 150.000 - 121.000", a.get("change_amount"), 29_000)
+        g = gl(api, "pos_sale", a["name"])
+        eq("the +880 is a credit on 4-9400, the cash 121.000 waits in 1-1150, the voucher sums to 0",
+           (g.get("49400"), g.get("11150"), sum(g.values())), (-880, 121_000, 0))
+        shv = shift_of(api, sh["name"])
+        eq("the shift counts the rounding", shv.get("rounding_total"), 880)
+        st, c = void(hq, a["name"])
+        check("the rounded receipt is voided -> 200", st == 200, (st, c))
+        eq("the void reverses 4-9400 with the rest of the journal", gl(api, "pos_sale", a["name"], "reverse"), {k: -v for k, v in g.items()})
+        eq("the void reversal of 4-9400 is +880", gl(api, "pos_sale", a["name"], "reverse").get("49400"), 880)
+        eq("the void takes the rounding back out of the shift", shift_of(api, sh["name"]).get("rounding_total"), 0)
+    # every mode and unit on the same Rp 120.120 (drafts: each takes the outlet's current values), and Rp 121.000 exact
+    cases = [("1000", "up", 880, 121_000), ("1000", "nearest", -120, 120_000), ("500", "down", -120, 120_000), ("100", "up", 80, 120_200),
+             ("2.500", "up", 2_380, 122_500), ("2500", "down", -120, 120_000), ("10.000", "up", 9_880, 130_000), ("0", "up", 0, 120_120)]
+    for unit, mode, rnd_, total in cases:
+        st, r = api.patch("outlet", out, {"rounding_unit": unit, "rounding_mode": mode})
+        if not check(f"head office sets {mode} at {unit} -> 200", st == 200, (st, r)):
+            continue
+        st, d = sale(hq, sh["name"], [{"item": MENU, "qty": 1}], "", submit=False)
+        if check(f"a draft of Rp 120.120 at {mode} {unit} -> 201", st == 201, (st, d)):
+            eq(f"{mode} at {unit}: 120.120 -> rounding {rnd_}, total {total}", tot(d), (120_120, rnd_, total))
+            drop(hq, d["name"])
+        if unit in ("1000", "500", "100"):
+            for m in ("up", "down", "nearest"):
+                api.patch("outlet", out, {"rounding_mode": m})
+                st, d = sale(hq, sh["name"], [{"item": PAS, "qty": 1}], "", submit=False)
+                if st == 201:
+                    eq(f"an exact Rp 121.000 at {m} {unit} is not rounded", tot(d), (121_000, 0, 121_000))
+                    drop(hq, d["name"])
+                else:
+                    check(f"a draft of Rp 121.000 at {m} {unit} -> 201", False, (st, d))
+    # a split bill in two and a QRIS payment pay the rounded total
+    api.patch("outlet", out, {"rounding_unit": "1000", "rounding_mode": "up"})
+    st, p = sale(hq, sh["name"], [{"item": MENU, "qty": 1}], "", parties=2, split_mode="equal",
+                 payments=[{"method": "qris", "amount": 60_500, "party": 1}, {"method": "cash", "amount": 70_000, "party": 2}])
+    if check("a split bill of Rp 120.120 in two, QRIS and cash, at up Rp 1.000 -> paid", st == 200, (st, p)):
+        eq("each part pays half of 121.000; change only on the cash part",
+           (p.get("grand_total"), p.get("party_first_share"), p.get("party_share"), p.get("qris_amount"), p.get("cash_amount"), p.get("change_amount")),
+           (121_000, 60_500, 60_500, 60_500, 60_500, 9_500))
+        eq("the split bill's voucher sums to 0 with +880 on 4-9400", (gl(api, "pos_sale", p["name"]).get("49400"), sum(gl(api, "pos_sale", p["name"]).values())), (-880, 0))
+    st, q = sale(hq, sh["name"], [{"item": MENU, "qty": 1}], "", payments=[{"method": "qris", "amount": 121_000}])
+    if check("Rp 120.120 paid by QRIS for the rounded 121.000 -> paid", st == 200, (st, q)):
+        eq("QRIS pays the rounded total, no change", (q.get("grand_total"), q.get("qris_amount"), q.get("change_amount")), (121_000, 121_000, 0))
+    st, q = sale(hq, sh["name"], [{"item": MENU, "qty": 1}], "", payments=[{"method": "qris", "amount": 120_120}])
+    check("QRIS for the raw 120.120 is short of the rounded total -> refused", st != 200, (st, q))
+
+
 SCENARIOS = [scenario_pos_opening_stock, scenario_pos_shift, scenario_pos_retail_sale, scenario_pos_variants, scenario_pos_fnb_sale, scenario_pos_guards, scenario_pos_tables,
              scenario_pos_daily_form_next_door, scenario_pos_void_and_return, scenario_pos_race, scenario_pos_close, scenario_pos_close_race, scenario_pos_print,
              scenario_pos_dashboard, scenario_pos_head_office, scenario_pos_catalogue_hides_inactive, scenario_pos_kasir_only_site, scenario_pos_day_source_kept_after_removal, scenario_pos_day_source_backfill, scenario_pos_charges,
-             scenario_pos_table_charges]
+             scenario_pos_table_charges, scenario_pos_rounding]

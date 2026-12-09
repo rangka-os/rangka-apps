@@ -8,7 +8,10 @@ label: {id: Jurnal transaksi kasir dibatalkan}
 on: pos_sale.cancelled
 steps:
   - find_all: gl_entry
-    where: voucher_type == event.model && voucher == event.name && entry == 'post'
+    where: voucher_type == event.model && voucher == event.name && entry == 'reverse'
+    as: done
+  - find_all: gl_entry
+    where: voucher_type == event.model && voucher == event.name && entry == 'post' && !(name in done.map(d, d.reverses))
     sort: line
     as: posts
   - find_all: period_close
@@ -191,4 +194,52 @@ steps:
       project: posts[10].project
       party: posts[10].party
       against: posts[10].against
+      lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - create: gl_entry
+    if: posts.size() > 11
+    set:
+      posting_date: posts[11].posting_date
+      account: posts[11].account
+      amount: 0 - posts[11].amount
+      voucher_type: posts[11].voucher_type
+      voucher: posts[11].voucher
+      entry: "'reverse'"
+      line: posts[11].line
+      reverses: posts[11].name
+      outlet: posts[11].outlet
+      project: posts[11].project
+      party: posts[11].party
+      against: posts[11].against
+      lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - create: gl_entry
+    if: posts.size() > 12
+    set:
+      posting_date: posts[12].posting_date
+      account: posts[12].account
+      amount: 0 - posts[12].amount
+      voucher_type: posts[12].voucher_type
+      voucher: posts[12].voucher
+      entry: "'reverse'"
+      line: posts[12].line
+      reverses: posts[12].name
+      outlet: posts[12].outlet
+      project: posts[12].project
+      party: posts[12].party
+      against: posts[12].against
+      lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - create: gl_entry
+    if: posts.size() > 13
+    set:
+      posting_date: posts[13].posting_date
+      account: posts[13].account
+      amount: 0 - posts[13].amount
+      voucher_type: posts[13].voucher_type
+      voucher: posts[13].voucher
+      entry: "'reverse'"
+      line: posts[13].line
+      reverses: posts[13].name
+      outlet: posts[13].outlet
+      project: posts[13].project
+      party: posts[13].party
+      against: posts[13].against
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"

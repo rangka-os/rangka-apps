@@ -1,0 +1,70 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# What a buyer sends from the online catalogue page (kernel contract 0109). Only the kernel's open-link route creates
+# one, as the link's actor portal:open:<link id>; no role has create. Name, phone, fulfilment, address, note and lines
+# come from the page; prices, the delivery fee and the outlet's flat fee come from the item and outlet records.
+# Line rates and delivery_fee are defaults, frozen at create, so staff moving the status never reprice the order.
+name: web_order
+label: {id: Pesanan online, en: Online order}
+icon: shopping-bag-line
+naming: WEB-{YY}{MM}-{#####}
+title_field: heading
+permissions:
+  - {role: head_office, read: true, write: true, export: true}
+  - {role: cashier, read: true, write: true}
+  - {role: outlet_staff, read: true, write: true}
+fields:
+  - name: status
+    type: select
+    label: {id: Status}
+    required: true
+    default: "'new'"
+    in_list: true
+    in_filter: true
+    chip: true
+    options:
+      - {value: new, label: {id: Baru}}
+      - {value: accepted, label: {id: Diproses}}
+      - {value: ready, label: {id: Siap diambil/diantar}}
+      - {value: done, label: {id: Selesai}}
+      - {value: rejected, label: {id: Ditolak}}
+      - {value: cancelled, label: {id: Dibatalkan pembeli}}
+  - {name: outlet, type: link, to: outlet, label: {id: Outlet}, required: true, in_list: true, in_filter: true}
+  - {name: customer_name, type: data, label: {id: Nama pembeli}, required: true}
+  - {name: customer_phone, type: phone, label: {id: Nomor WhatsApp}, required: true}
+  - name: fulfilment
+    type: select
+    label: {id: Cara terima}
+    required: true
+    default: "'pickup'"
+    in_list: true
+    in_filter: true
+    options:
+      - {value: pickup, label: {id: Ambil sendiri}}
+      - {value: delivery, label: {id: Diantar}}
+  - {name: delivery_address, type: text, label: {id: Alamat pengiriman}}
+  - {name: note, type: data, label: {id: Catatan pembeli}}
+  - {name: heading, type: data, label: {id: Pesanan}, compute: "customer_name + ' · ' + (fulfilment == 'delivery' ? 'Diantar' : 'Ambil sendiri')"}
+  - {name: items, type: table, of: web_order_item, label: {id: Barang}}
+  - {name: item_count, type: int, label: {id: Jumlah barang}, compute: "int(items.map(l, l.qty).sum())"}
+  - {name: subtotal, type: currency, label: {id: Subtotal}, compute: "items.map(l, l.amount).sum()"}
+  # one flat fee per outlet; 0 means the seller tells the fee on WhatsApp (fee_note)
+  - {name: delivery_fee, type: currency, label: {id: Ongkir}, default: "fulfilment == 'delivery' ? outlet.online_delivery_fee : 0", read_only: true}
+  - {name: total, type: currency, label: {id: Total}, compute: subtotal + delivery_fee, in_list: true}
+  - {name: fee_note, type: data, label: {id: Catatan ongkir}, compute: "fulfilment == 'delivery' && delivery_fee == 0 ? 'Ongkir dikabari penjual lewat WhatsApp' : ''"}
+  - {name: ordered_at, type: datetime, label: {id: Waktu kirim}, default: now(), read_only: true, in_list: true}
+  - {name: reject_reason, type: data, label: {id: Alasan ditolak}}
+  - {name: handled_by, type: data, label: {id: Ditangani oleh}, read_only: true}
+  - {name: handled_at, type: datetime, label: {id: Waktu ditangani}, read_only: true}
+rules:
+  - name: order_has_lines
+    on: save
+    check: "items.size() > 0"
+    message: {id: 'Pilih minimal satu barang'}
+  - name: qty_in_range
+    on: save
+    check: "items.all(l, l.qty >= 1 && l.qty <= 50)"
+    message: {id: 'Jumlah per barang 1 sampai 50'}
+  - name: address_for_delivery
+    on: save
+    check: "fulfilment != 'delivery' || delivery_address.trim() != ''"
+    message: {id: 'Isi alamat pengiriman'}

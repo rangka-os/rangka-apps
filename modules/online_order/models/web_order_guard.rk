@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Never stored: flow web_order_on_update creates one when the write it runs in must be refused (the pattern of
+# self_order_guard); the matching rule fails with the reason's message and rolls the whole write back. Create is granted
+# to every role that handles online orders.
+name: web_order_guard
+label: {id: Penjaga pesanan online, en: Online order guard}
+icon: check
+naming: WOG-{######}
+title_field: reason
+permissions:
+  - {role: head_office, create: true}
+  - {role: cashier, create: true}
+  - {role: outlet_staff, create: true}
+fields:
+  - name: reason
+    type: select
+    label: {id: Alasan}
+    required: true
+    options:
+      - {value: locked, label: {id: Isi pesanan tidak boleh diubah}}
+      - {value: bad_step, label: {id: Langkah status tidak boleh}}
+  - {name: document, type: data, label: {id: Dokumen}}
+rules:
+  - name: locked
+    on: save
+    check: reason != 'locked'
+    message: {id: 'Isi pesanan online tidak bisa diubah. Tolak pesanannya dan minta pembeli pesan ulang'}
+  - name: bad_step
+    on: save
+    check: reason != 'bad_step'
+    message: {id: 'Status pesanan online maju satu langkah: Baru, Diproses, Siap, Selesai (atau Ditolak dari Baru)'}

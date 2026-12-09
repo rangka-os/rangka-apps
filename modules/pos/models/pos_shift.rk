@@ -79,16 +79,32 @@ fields:
   - {name: topup_qris_total, type: currency, label: {id: Isi deposit QRIS}, read_only: true, hidden_for: [cashier], depends_on: app_installed('loyalty')}
   - {name: void_total, type: currency, label: {id: Nilai dibatalkan}, read_only: true, hidden_for: [cashier]}
   - {name: cogs_total, type: currency, label: {id: Harga pokok}, read_only: true, hidden_for: [cashier]}
+  # Late receipts (rangka-os contract 0058 §10, t_d7335f28): receipts a paired device paid before head office counted
+  # the drawer and sent after the close (flow pos_sale_on_submit, one pos_late_sale each). The counted drawer held
+  # their cash, so it belongs to what should be there; the sales totals above stay as the close counted them.
+  - {name: late_count, type: int, label: {id: Struk terlambat}, help: {id: 'Struk dari perangkat yang dibayar sebelum laci dihitung tapi baru masuk setelah sesi ditutup'}, read_only: true, hidden_for: [cashier]}
+  - {name: late_cash_total, type: currency, label: {id: Tunai struk terlambat}, read_only: true, hidden_for: [cashier]}
+  - {name: late_qris_total, type: currency, label: {id: QRIS struk terlambat}, read_only: true, hidden_for: [cashier]}
   - name: expected_cash
     type: currency
     label: {id: Tunai seharusnya}
-    help: {id: 'Modal kas ditambah tunai masuk dan isi deposit tunai'}
-    compute: opening_cash + cash_total + topup_cash_total
+    help: {id: 'Modal kas ditambah tunai masuk, isi deposit tunai dan tunai struk terlambat'}
+    compute: opening_cash + cash_total + topup_cash_total + late_cash_total
     hidden_for: [cashier]
-  # copied from the Tutup sesi that closed the shift
+  # copied from the Tutup sesi that closed the shift; closed_at is when it was submitted (a device's close: when the
+  # cashier pressed it), against which a late receipt's sold_at tells whether its cash was in the count
   - {name: closed_by, type: link, to: pos_shift_close, label: {id: Ditutup dengan}, read_only: true}
+  - {name: close_date, type: date, label: {id: Tanggal tutup}, read_only: true}
+  - {name: closed_at, type: datetime, label: {id: Waktu tutup}, read_only: true}
   - {name: counted_cash, type: currency, label: {id: Hitung fisik}, read_only: true}
-  - {name: cash_difference, type: currency, label: {id: Selisih kas}, read_only: true, in_list: true, hidden_for: [cashier]}
+  # the close's difference less the cash of the late receipts it counted (the one Selisih kas of the books, 6-1300)
+  - name: cash_difference
+    type: currency
+    label: {id: Selisih kas}
+    help: {id: 'Hitung fisik dikurangi tunai seharusnya, sudah termasuk struk terlambat. Minus berarti kas kurang'}
+    read_only: true
+    in_list: true
+    hidden_for: [cashier]
 # The outlet's float is checked when the shift opens (flow pos_shift_on_create), not as a save rule: a save rule runs
 # on every update the sales' flows make, so head office changing the outlet would stop an open shift. An outlet
 # without a code cannot open one (its number, SESI-<code>-..., is refused: 409 numbering).
@@ -113,7 +129,7 @@ views:
       - section: {id: Sesi}
         columns:
           - [outlet, opening_date, cashier]
-          - [opening_cash, state, closed_by]
+          - [opening_cash, state, closed_by, close_date, closed_at]
       - section: {id: Jadwal}
         columns:
           - [employee, work_shift]
@@ -132,3 +148,4 @@ views:
       - section: {id: Laci}
         columns:
           - [expected_cash, counted_cash, cash_difference]
+          - [late_count, late_cash_total, late_qris_total]
