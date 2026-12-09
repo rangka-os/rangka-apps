@@ -17,6 +17,10 @@ permissions:
   - {role: outlet_supervisor, read: true, write: true}
   # Every employee reads their own balance (member grant, contract 0074); their request flows read it as them.
   - {role: member, read: true, if: "employee == user.name"}
+  # A log submitted on a day of approved leave gives the day back (flows staff_attendance_leave_*, module attendance),
+  # run as the person submitting it, who may be the employee: every field is read only, so the grant writes nothing a
+  # client sends (audit 114 r2 finding 5).
+  - {role: member, write: true, if: "employee == user.name"}
 fields:
   - {name: employee, type: link, to: user, label: {id: Karyawan}, read_only: true, in_list: true}
   - {name: employee_name, type: data, label: {id: Nama}, read_only: true, in_list: true, compute: "employee != '' ? employee.full_name : ''"}

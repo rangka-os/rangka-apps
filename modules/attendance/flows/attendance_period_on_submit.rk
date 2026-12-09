@@ -5,7 +5,9 @@ label: {id: Rekap absen karyawan jadi ringkasan per karyawan}
 # (of the period's outlet, or of every outlet). A period of one outlet summarises the employees who clocked in there
 # (an employee of another outlet who never came is not that outlet's absence). Logs waiting for approval do not count.
 # Refused (the whole submit rolls back) when another submitted period overlaps the days for the same outlet or the whole
-# business. Reads in the order attendance_period, user, staff_attendance (contract 0025 locks), like the log guards.
+# business. Reads in the order attendance_summary, attendance_period, user, staff_attendance, public_holiday,
+# leave_request (contract 0025 locks), like the log guards and the leave approval (audit 114 r2 L4). The leave days of a
+# summary are informational for payroll, which counts leave from the requests in its own week (audit 114 r2).
 on: attendance_period.submitted
 # Only a real submit: a hand run (POST /flows/.../run) carries no submitted period and would summarise twice.
 if: "'docstatus' in event && event.docstatus == 1"
@@ -28,6 +30,20 @@ steps:
     set:
       reason: "'period_overlap'"
       document: other.name
+  - find_all: user
+    where: access == 'active' && !attendance_exempt
+    sort: full_name
+    as: emps
+  - find_all: staff_attendance
+    where: >-
+      docstatus == 1 && work_date >= event.period_from && work_date <= event.period_to
+      && (event.only_outlet == '' || outlet == event.only_outlet)
+    sort: work_date
+    as: logs
+  # every submitted log in the period whatever the outlet: a leave day worked at another outlet is not leave either
+  - find_all: staff_attendance
+    where: docstatus == 1 && work_date >= event.period_from && work_date <= event.period_to
+    as: alllogs
   # Approved leave (module leave, rangka-apps#114) overlapping the period, and the public holidays in it: an employee on
   # leave is not absent, and the days of unpaid leave reach the payslip through unpaid_leave_days. Each request is cut to
   # the period; the working days of the request's week (week_days 6: Monday to Saturday, 5: Monday to Friday; every day
@@ -53,20 +69,6 @@ steps:
       - find_all: staff_attendance
         where: "name == ''"
         as: leaves
-  - find_all: user
-    where: access == 'active' && !attendance_exempt
-    sort: full_name
-    as: emps
-  - find_all: staff_attendance
-    where: >-
-      docstatus == 1 && work_date >= event.period_from && work_date <= event.period_to
-      && (event.only_outlet == '' || outlet == event.only_outlet)
-    sort: work_date
-    as: logs
-  # every submitted log in the period whatever the outlet: a leave day worked at another outlet is not leave either
-  - find_all: staff_attendance
-    where: docstatus == 1 && work_date >= event.period_from && work_date <= event.period_to
-    as: alllogs
   - for_each: emps
     as: u
     do:

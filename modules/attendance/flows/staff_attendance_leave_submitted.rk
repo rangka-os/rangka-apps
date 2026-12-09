@@ -1,0 +1,28 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: staff_attendance_leave_submitted
+label: {id: 'Absen di hari cuti mengubah sisa jatah cuti'}
+# A log submitted (or approved late) on a day of approved leave with a balance gives that day back: the day is
+# worked, so it is paid as a day present and never spent as leave (audit 114 r2 finding 5). A cancelled log spends it
+# again (flow staff_attendance_leave_cancelled), and the leave's own cancel returns only the days not worked, so the
+# balance always holds the leave days not worked.
+# Only a working day of the leave (of the type's week, not a public holiday; any day for a type counting calendar days).
+# Reads staff_attendance (the guards before it), public_holiday, leave_request, leave_balance: the order of the leave
+# approval (contract 0025). Runs as the person submitting or cancelling the log. Without module leave nothing is read.
+on: staff_attendance.submitted
+if: "app_installed('leave')"
+steps:
+  - find_all: public_holiday
+    where: holiday_date == event.work_date
+    as: hols
+  - find: leave_request
+    where: >-
+      docstatus == 1 && tracked && employee == event.employee && date_from <= event.work_date && date_to >= event.work_date
+    as: r
+  - if: "r != null && (r.calendar || (days_between('2000-01-03', event.work_date) % 7 < r.week_days && size(hols) == 0))"
+    find: leave_balance
+    where: employee == r.employee && leave_type == r.leave_type && year == r.year
+    as: bal
+  - if: "r != null && bal != null && (r.calendar || (days_between('2000-01-03', event.work_date) % 7 < r.week_days && size(hols) == 0))"
+    update: bal
+    set:
+      used: "bal.used - 1 > 0 ? bal.used - 1 : 0"
