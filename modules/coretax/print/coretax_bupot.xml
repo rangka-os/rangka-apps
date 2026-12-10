@@ -24,5 +24,24 @@
 			<WithholdingDate>{{isodate .bill_date}}</WithholdingDate>
 		</Bpu>
 {{- end}}
+{{- range .Related.bills42}}
+		<Bpu>
+			<TaxPeriodMonth>{{dec $d.month 0}}</TaxPeriodMonth>
+			<TaxPeriodYear>{{$d.year}}</TaxPeriodYear>
+			<CounterpartTin>{{.recipient_tin}}</CounterpartTin>
+			<IDPlaceOfBusinessActivityOfIncomeRecipient>{{.recipient_idtku}}</IDPlaceOfBusinessActivityOfIncomeRecipient>
+			<TaxCertificate>N/A</TaxCertificate>
+			<TaxObjectCode>{{.pph42_object_code}}</TaxObjectCode>
+			<TaxBase>{{dec .pph42_base 2}}</TaxBase>
+			<Rate>{{dec .pph42_rate 2}}</Rate>
+			<Document>CommercialInvoice</Document>
+			<DocumentNumber>{{.bill_no}}</DocumentNumber>
+			<DocumentDate>{{isodate .bill_date}}</DocumentDate>
+			<IDPlaceOfBusinessActivity>{{$d.seller_nitku}}</IDPlaceOfBusinessActivity>
+			<GovTreasurerOpt>N/A</GovTreasurerOpt>
+			<SP2DNumber xsi:nil="true"/>
+			<WithholdingDate>{{isodate .bill_date}}</WithholdingDate>
+		</Bpu>
+{{- end}}
 	</ListOfBpu>
 </BpuBulk>

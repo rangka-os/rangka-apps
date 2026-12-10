@@ -43,3 +43,18 @@ setting is for a CV, PT or firm, which have none).
 
 Upgrade: before accounting 1.13 every cashier receipt and day of outlet sales booked PPh final, and no invoice did. A
 business under PP 55 turns it on in Pengaturan pajak once after the upgrade; from then on its invoices book it too.
+
+## PPh 4(2) withheld on vendor bills (rent)
+
+Rent of land or a building is taxed at the source: the business that pays the rent withholds PPh 4(2) final, 10% of
+the gross rent (PP 34/2017), pays the landlord the rest, deposits the tax by the 15th of the next month and gives the
+landlord a withholding slip (bukti potong). The same path as PPh 23 on services (procurement 1.9):
+
+| Step | Where |
+| --- | --- |
+| The bill withholds it | `vendor_bill.pph42_amount` (with `pph42_object_code`, default `28-403-01` rent of land or a building; `pph42_dpp`, empty = the bill's DPP; `pph42_rate`, default 10). It must be base x rate (rule `pph42_is_base_times_rate`), and a bill withholds PPh 23 or PPh 4(2), never both (`one_withholding`). `amount_due` = total less what was withheld. |
+| The journal | `gl_vendor_bill_post` line 5: 2-1340 Utang PPh 4(2) credited by the tax; Utang usaha takes the net, the expense the whole rent (6-1400 Beban sewa when the bill's expense account says so). |
+| The landlord is paid | a payment of the bill's `amount_due` (direction pay). |
+| The monthly figure | query report `pph_dipotong` (procurement): every bill of the period that withheld PPh 23 or PPh 4(2), with object, base, rate and tax; its totals per kind are the deposits. |
+| The deposit | Kas dan bank lain-lain, purpose **Setor PPh 4(2) yang dipotong** (`pay_pph42`): 2-1340 against Bank, with the tax period and the NTPN. A bank statement line books against it like any entry. |
+| The slip | the Coretax BPPU file of the tax period (`coretax_bupot`, coretax 1.4): one `<Bpu>` per bill, PPh 23 bills with their 24-1xx-xx object, PPh 4(2) bills with their 28-4xx-xx object, base and rate. |

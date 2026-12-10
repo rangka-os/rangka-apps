@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/report.json
+# PPh yang dipotong (month one, docs/taxes.md): every submitted vendor bill dated in the period that withheld PPh 23 or
+# PPh 4(2) final (rent of land or a building), one row per bill with the tax object, base, rate and the tax withheld.
+# The totals per kind are what the business deposits by the 15th of the next month (Kas dan bank lain-lain, Setor PPh 23
+# or Setor PPh 4(2)) and reports in its SPT Masa (the slips: print coretax_bupot of the tax period, module coretax).
+name: pph_dipotong
+label: {id: PPh yang dipotong dari pemasok, en: Tax withheld from vendors}
+description: {id: 'PPh 23 dan PPh 4(2) yang dipotong dari tagihan pemasok, per tagihan: dasar, tarif dan PPh yang harus disetor.'}
+type: query
+models: [vendor_bill, vendor]
+roles: [finance_manager, head_office, purchasing_manager]
+params:
+  - {name: dari, label: {id: Dari tanggal}, type: date, required: true, default: month_start}
+  - {name: sampai, label: {id: Sampai tanggal}, type: date, required: true, default: today}
+  - {name: jenis, label: {id: Jenis PPh}, type: select, options: [{value: pph23, label: {id: PPh 23}}, {value: pph42, label: {id: 'PPh 4(2)'}}]}
+query: |
+  select * from (
+    select b.name as tagihan, b.bill_date as tanggal, b.bill_no as no_tagihan, coalesce(v.vendor_name, b.vendor) as pemasok,
+           'pph23' as jenis, b.pph23_object_code as kode_objek,
+           case when coalesce(b.pph23_dpp, 0) > 0 then b.pph23_dpp else b.dpp end as dasar, b.pph23_rate as tarif, b.pph23_amount as pph
+    from vendor_bill b left join vendor v on v.name = b.vendor
+    where b.docstatus = 1 and coalesce(b.pph23_amount, 0) > 0 and b.bill_date >= :dari and b.bill_date <= :sampai
+    union all
+    select b.name, b.bill_date, b.bill_no, coalesce(v.vendor_name, b.vendor),
+           'pph42', b.pph42_object_code,
+           case when coalesce(b.pph42_dpp, 0) > 0 then b.pph42_dpp else b.dpp end, b.pph42_rate, b.pph42_amount
+    from vendor_bill b left join vendor v on v.name = b.vendor
+    where b.docstatus = 1 and coalesce(b.pph42_amount, 0) > 0 and b.bill_date >= :dari and b.bill_date <= :sampai
+  ) r
+  where :jenis = '' or :jenis is null or r.jenis = :jenis
+  order by r.jenis, r.tanggal, r.tagihan
+columns:
+  - {name: tagihan, label: {id: Tagihan}}
+  - {name: tanggal, label: {id: Tanggal}, format: date}
+  - {name: no_tagihan, label: {id: No. tagihan pemasok}}
+  - {name: pemasok, label: {id: Pemasok}}
+  - {name: jenis, label: {id: Jenis PPh}}
+  - {name: kode_objek, label: {id: Kode objek pajak}}
+  - {name: dasar, label: {id: Dasar pemotongan}, format: currency, total: true}
+  - {name: tarif, label: {id: Tarif (%)}}
+  - {name: pph, label: {id: PPh dipotong}, format: currency, total: true}

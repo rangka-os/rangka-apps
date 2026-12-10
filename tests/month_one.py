@@ -16,7 +16,8 @@ paid on its day, staff clock in on the day, the depreciation and the period clos
 Opening (31 October): opening stock from "Saldo awal", an old invoice and an old bill still open, the delivery van with
 its depreciation, cash, bank, capital and October's taxes and BPJS owed; October is closed. November: two purchase
 orders received and billed (one paid), three customer orders delivered and invoiced (two collected), five cashier days
-at the shop, a transfer to the shop, a stock count and a damage write-off, utilities, a chest freezer bought on a bill,
+at the shop, a transfer to the shop, a stock count and a damage write-off, the shophouses' rent with PPh 4(2) withheld and
+deposited, a chest freezer bought on a bill,
 an expense claim, October's taxes and BPJS deposited, cash taken to the bank, staff attendance every working day, the
 payroll (BPJS, PPh 21) from the attendance, depreciation, the bank statement reconciled, the PPN recap and Coretax file,
 then the month closed. Every figure is asserted exactly, worked out here from the documents (the stock moving average,
@@ -55,7 +56,7 @@ SITE, ORG = "demo-sembako", "sembako_contoh"
 D.SITE_ORGS[SITE] = [(ORG, SITE)]
 GUDANG, TOKO = "OUT-01", "OUT-02"
 POINT = {GUDANG: (-6.9175, 107.6191), TOKO: (-6.9178, 107.6195)}
-SALDO, PRINSIPAL, MINYAK, UTILITAS, PENDINGIN = "VND-0000", "VND-0001", "VND-0002", "VND-0003", "VND-0004"
+SALDO, PRINSIPAL, MINYAK, UTILITAS, PENDINGIN, PEMILIK = "VND-0000", "VND-0001", "VND-0002", "VND-0003", "VND-0004", "VND-0005"
 BARAS, GULA, MINYAK_G, MI = "BRG-0001", "BRG-0002", "BRG-0003", "BRG-0004"
 SEWA, LISTRIK, SALDO_ITEM, FREEZER = "BRG-0901", "BRG-0902", "BRG-0903", "BRG-0904"
 BAROKAH, REZEKI = "CUST-0001", "CUST-0002"
@@ -338,7 +339,7 @@ def opening(api):
 def day_events():
     """Events of the month by date (Mon-Sat; 1 Nov 2026 is a Sunday). Attendance runs every working day apart."""
     return {
-        "2026-11-02": [po_one, pos_day(1, [[(MI, 5), (MINYAK_G, 2)], [(MI, 3)]], 0)],
+        "2026-11-02": [rent, po_one, pos_day(1, [[(MI, 5), (MINYAK_G, 2)], [(MI, 3)]], 0)],
         "2026-11-03": [order_one, bpjs_october],
         "2026-11-04": [receive_one, deliver_one],
         "2026-11-05": [bill_one, transfer_to_shop],
@@ -348,7 +349,6 @@ def day_events():
         "2026-11-10": [receive_two, taxes_october, cash_to_bank(3_000_000)],
         "2026-11-11": [bill_two],
         "2026-11-12": [collect_opening],
-        "2026-11-13": [utilities],
         "2026-11-16": [order_three, pos_day(3, [[(MINYAK_G, 10), (MI, 20)]], 0)],
         "2026-11-17": [deliver_three, cash_to_bank(4_000_000)],
         "2026-11-18": [collect_one],
@@ -359,7 +359,7 @@ def day_events():
         "2026-11-26": [expense_claim],
         "2026-11-27": [collect_three],
         "2026-11-28": [pos_day(5, [[(MI, 10), (MINYAK_G, 5)]], 0)],
-        "2026-11-30": [ppn_october, cash_to_bank(5_000_000), bank_charges],
+        "2026-11-30": [ppn_october, pph42_november, cash_to_bank(5_000_000), bank_charges],
     }
 
 
@@ -617,12 +617,33 @@ def bank_charges(api, day):
     CTX.setdefault("entries", []).append((day, e["name"], 37_500))
 
 
-def utilities(api, day):
-    b = make(CTX["hendra"], "vendor_bill", {"vendor": UTILITAS, "bill_no": "REK-2026-11", "bill_date": day, "posting": "expense", "expense_account": "61500",
-                                            "items": [{"item": LISTRIK, "description": "Listrik dan air Oktober", "qty": 1, "rate": 2_400_000}]}, "utilities bill", sub=False)
-    b = submit(CTX["lina"], "vendor_bill", b["name"], "utilities bill: finance submits")
-    books("utilities bill", api, b["name"], {"61500": 2_400_000, "21100": -2_400_000}, day)
-    pay(api, day, UTILITAS, b["name"], 2_400_000, "utilities paid")
+RENT, RENT_PPH42 = 7_500_000, 750_000
+
+
+def rent(api, day):
+    """November's rent of the two shophouses (warehouse and shop) to their owner, a private person: the business
+    withholds PPh 4(2) final 10% (rent of a building, object 28-403-01) and pays the owner the net."""
+    b = make(api, "vendor_bill", {"vendor": PEMILIK, "bill_no": "SEWA-2026-11", "bill_date": day, "posting": "expense", "expense_account": "61400",
+                                  "pph42_amount": RENT_PPH42, "items": [{"item": SEWA, "description": "Sewa ruko gudang dan toko November 2026", "qty": 1, "rate": RENT}]},
+             "rent bill", sub=False)
+    eq("rent bill: PPh 4(2) 10% of 7.500.000 withheld on 28-403-01, the owner is owed 6.750.000",
+       (b["pph42_object_code"], b["pph42_rate"], b["pph42_base"], b["pph42_amount"], b["amount_due"]), ("28-403-01", 10, RENT, RENT_PPH42, RENT - RENT_PPH42))
+    b = submit(CTX["lina"], "vendor_bill", b["name"], "rent bill: finance submits")
+    CTX["rent_bill"] = b["name"]
+    books("rent bill", api, b["name"], {"61400": RENT, "21100": -(RENT - RENT_PPH42), "21340": -RENT_PPH42}, day)
+    pay(api, day, PEMILIK, b["name"], RENT - RENT_PPH42, "rent paid net of PPh 4(2)")
+
+
+def pph42_november(api, day):
+    """The PPh 4(2) withheld from November's rent, deposited with Kas dan bank lain-lain (before the 15th of December)."""
+    st, rows, tot = report_rows(CTX["lina"], "pph_dipotong", dari="2026-11-01", sampai="2026-11-30")
+    eq("PPh yang dipotong in November: the rent bill's PPh 4(2) only",
+       (st, [(r["tagihan"], r["jenis"], r["kode_objek"], r["dasar"], r["pph"]) for r in rows], tot.get("pph")),
+       (200, [(CTX["rent_bill"], "pph42", "28-403-01", RENT, RENT_PPH42)], RENT_PPH42))
+    e = cash(api, day, "pay_pph42", RENT_PPH42, "November PPh 4(2) deposited", "21340", tax_period="2026-11")
+    eq("Setor PPh 4(2) books Utang PPh 4(2) (2-1340)", e["account"], "21340")
+    books("November PPh 4(2) deposited", api, e["name"], {"21340": RENT_PPH42, "11200": -RENT_PPH42}, day)
+    CTX.setdefault("entries", []).append((day, e["name"], -RENT_PPH42))
 
 
 def freezer(api, day):
@@ -782,6 +803,12 @@ def tax_period(api, day):
     st, xml, ct = lina.html(f"/api/v1/r/tax_period/{Api.q(tp['name'])}/print?format=coretax_faktur")
     check("Coretax XML: three faktur keluaran, the buyers' and the seller's tax ids", st == 200 and xml.count("<TaxInvoice>") == 3
           and "0000000000000012" in xml, (st, ct, xml[:400]))
+    # the withholding slip (BPPU) of the rent's PPh 4(2), to the owner's NIK
+    st, xml, ct = lina.html(f"/api/v1/r/tax_period/{Api.q(tp['name'])}/print?format=coretax_bupot")
+    check("Coretax BPPU: one slip, the rent's PPh 4(2) (28-403-01, base 7.500.000 at 10%) to the owner's NIK",
+          st == 200 and xml.count("<Bpu>") == 1 and "<TaxObjectCode>28-403-01</TaxObjectCode>" in xml and "<TaxBase>7500000</TaxBase>" in xml
+          and "<Rate>10</Rate>" in xml and "<CounterpartTin>9999320000000301</CounterpartTin>" in xml
+          and "<DocumentNumber>SEWA-2026-11</DocumentNumber>" in xml, (st, ct, xml[:1500]))
 
 
 def pph_final_month(api, day):
@@ -825,8 +852,8 @@ def close_month(api, day):
     eq("by hand: revenue 53.253.243 (invoices 42.010.000 + cashier 12.480.000 less PPN 1.236.757), HPP 48.120.000 (deliveries 37.600.000 "
        "+ cashier 10.520.000), stock loss 880.000, PPh final 266.266 (receipts 56.216 + invoices 210.050), interest 37.500",
        tuple(rep.get(f) for f in ("revenue", "cogs", "stock_loss", "tax_expense", "other_income")), (53_253_243, 48_120_000, 880_000, 266_266, 37_500))
-    eq("by hand: operating expenses = salaries (employer cost) + utilities 2.400.000 + depreciation 1.875.000 + fuel 250.000 + bank fee 25.000 "
-       "+ cash short 5.000", rep.get("operating_expenses"), CTX["payroll"]["employer_cost"] + 4_555_000)
+    eq("by hand: operating expenses = salaries (employer cost) + rent 7.500.000 + depreciation 1.875.000 + fuel 250.000 + bank fee 25.000 "
+       "+ cash short 5.000", rep.get("operating_expenses"), CTX["payroll"]["employer_cost"] + 9_655_000)
     print(f"month one November: revenue {rep.get('net_revenue'):,} gross profit {rep.get('gross_profit'):,} net profit {rep.get('net_profit'):,} "
           f"assets {rep.get('total_assets'):,} liabilities {rep.get('total_liabilities'):,} equity {rep.get('total_equity'):,}")
     acc = want.at_nov()

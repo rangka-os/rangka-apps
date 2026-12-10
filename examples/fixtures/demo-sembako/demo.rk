@@ -36,13 +36,15 @@ vendor:
   - {name: VND-0002, vendor_name: PT Contoh Minyak Nusantara, city: Bekasi, npwp: '0000000000000102', pkp: true, payment_days: 14}
   - {name: VND-0003, vendor_name: Perumda Contoh Air dan Listrik, city: Bandung, pkp: false, payment_days: 0}
   - {name: VND-0004, vendor_name: CV Contoh Pendingin, city: Bandung, npwp: '0000000000000104', pkp: true, payment_days: 0}
+  # the owner of the shophouses (warehouse and shop), a private person: the business withholds PPh 4(2) 10% of the rent
+  - {name: VND-0005, vendor_name: Contoh Pemilik Ruko, city: Bandung, nik: '9999320000000301', pkp: false, payment_days: 0}
 item:
   - {name: BRG-0001, item_name: Beras premium 25 kg, sku: CSM-0001, category: KTG-001, kind: good, stock_uom: UOM-002, standard_cost: 300000, rate: 350000, rate_wholesale: 340000, rate_agent: 335000, default_vendor: VND-0001}
   - {name: BRG-0002, item_name: Gula pasir 50 kg, sku: CSM-0002, category: KTG-001, kind: good, stock_uom: UOM-002, standard_cost: 700000, rate: 780000, rate_wholesale: 760000, rate_agent: 750000, default_vendor: VND-0001}
   - {name: BRG-0003, item_name: Minyak goreng 2 liter isi 6, sku: CSM-0003, category: KTG-002, kind: good, stock_uom: UOM-003, standard_cost: 180000, rate: 210000, rate_wholesale: 200000, rate_agent: 195000, default_vendor: VND-0002}
   - {name: BRG-0004, item_name: Mi instan goreng isi 40, sku: CSM-0004, category: KTG-003, kind: good, stock_uom: UOM-001, standard_cost: 100000, rate: 120000, rate_wholesale: 115000, rate_agent: 110000, default_vendor: VND-0001}
   # services and the asset on bills (rent, power), the balances of old invoices and bills, and the chest freezer
-  - {name: BRG-0901, item_name: Sewa ruko toko, kind: service, stock_uom: UOM-004, rate: 0}
+  - {name: BRG-0901, item_name: Sewa ruko gudang dan toko, kind: service, stock_uom: UOM-004, rate: 0}
   - {name: BRG-0902, item_name: Listrik dan air, kind: service, stock_uom: UOM-004, rate: 0}
   - {name: BRG-0903, item_name: Saldo tagihan lama, kind: service, stock_uom: UOM-005, rate: 0}
   - {name: BRG-0904, item_name: Freezer box 300 liter, kind: service, stock_uom: UOM-005, rate: 0}

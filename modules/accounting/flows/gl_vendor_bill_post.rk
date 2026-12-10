@@ -65,6 +65,20 @@ steps:
       party: "event.vendor"
       cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : ('')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - create: gl_entry
+    if: "(0 - event.pph42_amount) != 0"
+    set:
+      posting_date: "event.bill_date"
+      account: "'21340'"
+      amount: "0 - event.pph42_amount"
+      voucher_type: event.model
+      voucher: event.name
+      entry: "'post'"
+      line: "'5'"
+      project: "event.project"
+      party: "event.vendor"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : ('')"
+      lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - for_each: "event.items"
     as: l
     do:

@@ -37,7 +37,9 @@ ACCOUNTS = [
     ("1-1500", "PPN masukan"), ("1-1510", "PPh 23 dibayar dimuka"),
     ("1-2100", "Aset tetap"), ("1-2900", "Akumulasi penyusutan"),
     ("2-1100", "Utang usaha"), ("2-1150", "Utang belum ditagih"), ("2-1200", "PPN keluaran"),
-    ("2-1300", "Utang PPh 23"), ("2-1310", "Utang PPh final"), ("2-1320", "Utang PPh 21"), ("2-1330", "Utang pajak restoran (PBJT)"), ("2-1400", "Uang muka pelanggan"),
+    ("2-1300", "Utang PPh 23"), ("2-1310", "Utang PPh final"), ("2-1320", "Utang PPh 21"), ("2-1330", "Utang pajak restoran (PBJT)"),
+    # PPh 4(2) final the business withheld from a vendor (rent of land or a building) and deposits by the 15th
+    ("2-1340", "Utang PPh 4(2)"), ("2-1400", "Uang muka pelanggan"),
     # clearing account: money DOKU took for the business (a capture booked from the ledger) not yet matched to a sales
     # document; the capture's payment (gateway doku_hosted) debits it, a refund credits it back
     ("2-1450", "Dana DOKU belum dicocokkan"),
@@ -229,7 +231,9 @@ POSTINGS = {
         lines=[(BILL_DEBIT, "event.dpp"),
                (BILL_PPN, "event.ppn"),
                ("'21100'", "0 - event.amount_due"),
-               ("'21300'", "0 - event.pph23_amount")],
+               ("'21300'", "0 - event.pph23_amount"),
+               # PPh 4(2) withheld from the vendor (rent), owed to the state (line 5, procurement 1.9)
+               ("'21340'", "0 - event.pph42_amount")],
         # rangka-apps#166: a line with its own cost center takes its share of an expense or project cost (line 1);
         # goods and fixed assets are balance-sheet lines and stay whole. Line 1 itself keeps the bill's whole cost, as a
         # project expense on the bill reads it.

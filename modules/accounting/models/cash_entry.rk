@@ -6,7 +6,7 @@ is_submittable: true
 naming: KBL-{YYYY}-{#####}
 title_field: purpose
 # Month one (rangka-os#330): money that leaves or reaches cash or the bank with no customer invoice or supplier bill
-# behind it. Every month a business deposits PPN, PPh 21, PPh final and BPJS, transfers the salaries of a payroll run,
+# behind it. Every month a business deposits PPN, PPh 21, PPh 23, PPh 4(2) withheld, PPh final and BPJS, transfers the salaries of a payroll run,
 # pays the bank's admin fee, receives interest or capital, and moves cash between the drawer and the bank. Each purpose
 # books one fixed account (no free choice of account: the books stay a product of documents, contract 0026), so the
 # journal is always one of a short list:
@@ -37,6 +37,7 @@ fields:
       - {value: pay_pph21, label: {id: Setor PPh 21}}
       - {value: pay_pph23, label: {id: Setor PPh 23}}
       - {value: pay_pph_final, label: {id: Setor PPh final}}
+      - {value: pay_pph42, label: {id: 'Setor PPh 4(2) yang dipotong'}}
       - {value: pay_bpjs, label: {id: Bayar iuran BPJS}}
       - {value: pay_wages, label: {id: Transfer gaji}}
       - {value: bank_fee, label: {id: Biaya admin bank}}
@@ -61,10 +62,10 @@ fields:
     label: {id: Akun lawan}
     compute: >-
       purpose == 'pay_ppn' ? '21200' : (purpose == 'pay_pph21' ? '21320' : (purpose == 'pay_pph23' ? '21300'
-      : (purpose == 'pay_pph_final' ? '21310' : (purpose == 'pay_bpjs' ? '21600' : (purpose == 'pay_wages' ? '21500'
-      : (purpose == 'bank_fee' ? '61200' : (purpose == 'loan_repayment' || purpose == 'loan_in' ? '22100'
+      : (purpose == 'pay_pph_final' ? '21310' : (purpose == 'pay_pph42' ? '21340' : (purpose == 'pay_bpjs' ? '21600'
+      : (purpose == 'pay_wages' ? '21500' : (purpose == 'bank_fee' ? '61200' : (purpose == 'loan_repayment' || purpose == 'loan_in' ? '22100'
       : (purpose == 'capital_in' ? '31100' : (purpose == 'interest_in' || purpose == 'other_income' ? '49100'
-      : (purpose == 'to_bank' ? '11200' : (purpose == 'to_cash' ? '11100' : '')))))))))))
+      : (purpose == 'to_bank' ? '11200' : (purpose == 'to_cash' ? '11100' : ''))))))))))))
   - name: cash_account
     type: select
     label: {id: Dari atau ke}
@@ -89,7 +90,7 @@ fields:
     type: data
     label: {id: Masa pajak}
     help: {id: 'Bulan pajak yang disetor, misalnya 2026-10.'}
-    depends_on: purpose in ['pay_ppn', 'pay_pph21', 'pay_pph23', 'pay_pph_final', 'pay_bpjs']
+    depends_on: purpose in ['pay_ppn', 'pay_pph21', 'pay_pph23', 'pay_pph_final', 'pay_pph42', 'pay_bpjs']
   - name: payroll_run
     type: link
     to: payroll_run

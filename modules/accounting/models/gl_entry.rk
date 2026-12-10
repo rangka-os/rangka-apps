@@ -71,6 +71,7 @@ fields:
       - {value: '21310', label: {id: '2-1310 Utang PPh final'}}
       - {value: '21320', label: {id: '2-1320 Utang PPh 21'}}
       - {value: '21330', label: {id: '2-1330 Utang pajak restoran (PBJT)'}}
+      - {value: '21340', label: {id: '2-1340 Utang PPh 4(2)'}}
       - {value: '21400', label: {id: '2-1400 Uang muka pelanggan'}}
       - {value: '21450', label: {id: '2-1450 Dana DOKU belum dicocokkan'}}
       - {value: '21500', label: {id: '2-1500 Utang upah'}}

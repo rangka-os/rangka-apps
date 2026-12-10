@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: accounting
-version: 1.15.0
+version: 1.16.0
 title: {id: Akuntansi, en: Accounting}
 summary:
   id: Jurnal, saldo awal, tutup buku dan laporan keuangan dari transaksi yang sudah dicatat.
@@ -44,5 +44,7 @@ icon: book-2-line
 # 1.13: Pengaturan pajak (tax_setting, docs/taxes.md): a business under PP 55 books PPh final 0,5% on every sale that
 # books revenue, cashier receipts, days of outlet sales and regular invoices alike (gl_sales_invoice_post lines 7 and 8),
 # and none otherwise; query report pph_final_pp55 (the month's turnover and PPh final against the Rp 4,8 miliar limit).
+# 1.14: PPh 4(2) withheld on vendor bills (procurement 1.9): gl_vendor_bill_post line 5 on 2-1340 Utang PPh 4(2), and
+# Kas dan bank lain-lain purpose Setor PPh 4(2) (pay_pph42) deposits it.
 requires: {rangka: '>=0.5', users: ^1.2}
 optional: {contacts: ^1.0, outlets: ^1.0, invoicing: ^1.0, payments: ^1.0, procurement: ^1.7, stock: ^1.7, outlet_sales: ^1.0, projects: ^1.0, delivery: ^1.0, production: ^1.0, consignment: ^1.0, rental: ^1.0, pos: ^1.0, fixed_assets: ^1.0, loyalty: ^1.0, reimbursement: ^1.0, payouts: ^1.0, payments_hosted: ^1.2, payroll: ^2.0}

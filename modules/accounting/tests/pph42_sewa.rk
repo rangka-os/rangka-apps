@@ -1,0 +1,59 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/test.json
+# PPh 4(2) withheld on rent (procurement 1.9, accounting 1.14, docs/taxes.md): the shop's rent bill withholds 10% of the
+# rent; the bill books the rent as Beban sewa, the landlord's net on Utang usaha and the PPh 4(2) on 2-1340; the landlord
+# is paid the net; Setor PPh 4(2) (Kas dan bank lain-lain) clears 2-1340 from the bank. The withholding must be base x
+# rate, a bill withholds PPh 23 or PPh 4(2), never both, and the report pph_dipotong lists it.
+name: pph42_sewa
+label: {id: 'PPh 4(2) atas sewa ruko'}
+needs: [accounting, procurement, payments]
+today: '2026-11-13'
+records:
+  uom:
+    - {name: UOM-S42, uom_name: Bulan uji sewa}
+  vendor:
+    - {name: VND-S42, vendor_name: Pemilik Ruko Uji, nik: '9999320000000301', pkp: false, payment_days: 0}
+  item:
+    - {name: BRG-S42, item_name: Sewa ruko uji, kind: service, stock_uom: UOM-S42, sales_uom: UOM-S42, rate: 0}
+cases:
+  - name: PPh 4(2) harus dasar kali tarif, dan tidak bersama PPh 23
+    steps:
+      - create: vendor_bill
+        error: pph42_is_base_times_rate
+        set: {vendor: VND-S42, bill_no: SEWA-X, bill_date: $today, posting: expense, expense_account: '61400', pph42_amount: 400000,
+              items: [{item: BRG-S42, qty: 1, rate: 5000000}]}
+      - create: vendor_bill
+        error: one_withholding
+        set: {vendor: VND-S42, bill_no: SEWA-Y, bill_date: $today, posting: expense, expense_account: '61400', pph42_amount: 500000, pph23_amount: 100000,
+              items: [{item: BRG-S42, qty: 1, rate: 5000000}]}
+  - name: tagihan sewa memotong PPh 4(2) 10%, pemilik ruko dibayar bersihnya
+    steps:
+      - create: vendor_bill
+        as: sewa
+        submit: true
+        force: true
+        set: {vendor: VND-S42, bill_no: SEWA-11, bill_date: $today, posting: expense, expense_account: '61400', pph42_amount: 500000,
+              items: [{item: BRG-S42, qty: 1, rate: 5000000}]}
+      - check: sewa
+        fields: {pph42_object_code: 28-403-01, pph42_rate: 10, pph42_base: 5000000, amount_due: 4500000, outstanding: 4500000}
+      - ledger: gl_entry
+        match: {voucher: $sewa, entry: post}
+        by: account
+        sum: amount
+        equals: {'61400': 5000000, '21100': -4500000, '21340': -500000}
+      - create: payment
+        as: bayar
+        submit: true
+        set: {direction: pay, vendor: VND-S42, method: transfer, amount: 4500000, allocations: [{vendor_bill: $sewa, amount: 4500000}]}
+      - check: sewa
+        fields: {outstanding: 0}
+      - create: cash_entry
+        as: setor
+        submit: true
+        set: {entry_date: $today, purpose: pay_pph42, amount: 500000, tax_period: '2026-11', reference: NTPN-UJI-42}
+      - check: setor
+        fields: {account: '21340', direction: out, cash_account: '11200'}
+      - ledger: gl_entry
+        match: {voucher: $setor, entry: post}
+        by: account
+        sum: amount
+        equals: {'21340': 500000, '11200': -500000}
