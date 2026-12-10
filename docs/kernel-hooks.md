@@ -173,7 +173,8 @@ Flow: `purchase_request` -> `purchase_order` -> `goods_receipt` -> `vendor_bill`
   go through their computed `stock_qty`; sales, recipe and count lines are already in stock units.
 - **Per move:** `posting_date` (the document's date), `outlet`, `item`, signed `qty`, `unit_cost`, signed `value`, `balance_qty`, `balance_value`, `avg_cost`,
   `negative` (`balance_qty < 0` after the move), `voucher_type`, `voucher` (the document's final name), `reason`.
-- **Moving average and rounding:** `stock_balance.value` is the exact sum of the move values and `avg_cost = round(value / qty)` while `qty > 0` (kept otherwise).
+- **Moving average and rounding:** `stock_balance.value` is the exact sum of the move values and `avg_cost = round(value / qty)` while `qty > 0` (kept otherwise). FIFO, where a business or an item chooses it, is kept beside the average by the stock module's flow
+  `stock_fifo_move` (layers and per-move FIFO values, the journals follow them), not by this hook: [stock-valuation.md](stock-valuation.md).
   A receipt move's value is the line `amount` (so a package of 3 kg at Rp 100.000 is worth Rp 100.000, not 99.999). An outgoing move is `round(qty x avg)`, or
   `round(qty x item.standard_cost)` when there is no average yet. Example: 100 kg at 12.000, then 50 kg at 15.000 gives 150 kg, Rp 1.950.000, avg 13.000.
 - **Per document:**
