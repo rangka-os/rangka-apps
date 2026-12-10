@@ -22,6 +22,7 @@ import os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FLOWS = os.path.join(ROOT, "modules", "accounting", "flows")
 MODEL = os.path.join(ROOT, "modules", "accounting", "models", "gl_entry.rk")
+TRIAL = os.path.join(ROOT, "modules", "accounting", "reports", "neraca_saldo.rk")
 
 # Bagan akun (SAK EMKM, codes in the style of Jurnal.id and Kledo). The stored value is the code without its dash
 # (option values are [a-z0-9_]), 1-1100 -> '11100'. Reports sum by prefix: 1 aset (111/112 kas dan bank), 2
@@ -807,6 +808,12 @@ def main():
     start, end = "    # accounts:begin\n", "    # accounts:end\n"
     a, b = src.index(start) + len(start), src.index(end)
     open(MODEL, "w").write(src[:a] + account_options() + "\n" + src[b:])
+    # the account names of the trial balance (report neraca_saldo): the first line of its query
+    rep = open(TRIAL).read().split("\n")
+    i = next(n for n, line in enumerate(rep) if line.startswith("  with a(akun, nama) as (values "))
+    names = ", ".join(f"('{c.replace('-', '')}', '{c} {n}')" for c, n in ACCOUNTS)
+    rep[i] = f"  with a(akun, nama) as (values {names}),"
+    open(TRIAL, "w").write("\n".join(rep))
     print(f"{sum(2 if p.get('reverse', True) else 1 for p in POSTINGS.values())} flows, {len(ACCOUNTS)} accounts")
 
 

@@ -1,0 +1,53 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/report.json
+# Umur piutang per tanggal (receivables aging at a date; month one, rangka-os#330): every submitted sales invoice dated
+# on or before the date, less what the payments dated on or before it allocated to it (the money and the PPh 23 the
+# customer withheld, a sales return credited included), one row per invoice still open at that date with its days past
+# due and the bucket it falls in. Read after the date it still answers the month-end balance: payments made later are
+# not taken off. Its total equals the receivable account 1-1300 at that date when every receipt is allocated.
+name: umur_piutang
+label: {id: Umur piutang per tanggal, en: Receivables aging at a date}
+description: {id: 'Sisa tagihan tiap faktur pada tanggal itu, dikelompokkan menurut lewat jatuh temponya.'}
+type: query
+models: [sales_invoice, payment, payment_allocation]
+roles: [finance_manager, sales_manager]
+params:
+  - {name: per_tanggal, label: {id: Per tanggal}, type: date, required: true, default: today}
+  - {name: pelanggan, label: {id: Pelanggan}, type: link, to: customer}
+query: |
+  with paid as (
+    select a.sales_invoice, sum(a.amount + coalesce(a.withheld, 0)) as amount
+    from payment_allocation a
+    join payment p on p.name = a.parent
+    where p.docstatus = 1 and p.direction = 'receive' and p.payment_date <= :per_tanggal and a.sales_invoice is not null and a.sales_invoice <> ''
+    group by a.sales_invoice
+  ),
+  open_ as (
+    select i.customer, i.name as faktur, i.posting_date, i.due_date,
+           i.amount_due - coalesce(paid.amount, 0) as sisa,
+           greatest(:per_tanggal - i.due_date, 0) as lewat_hari
+    from sales_invoice i
+    left join paid on paid.sales_invoice = i.name
+    where i.docstatus = 1 and i.posting_date <= :per_tanggal
+      and (:pelanggan = '' or :pelanggan is null or i.customer = :pelanggan)
+  )
+  select customer, faktur, posting_date, due_date, lewat_hari, sisa,
+         case when lewat_hari = 0 then sisa else 0 end as belum_jatuh_tempo,
+         case when lewat_hari between 1 and 30 then sisa else 0 end as lewat_1_30,
+         case when lewat_hari between 31 and 60 then sisa else 0 end as lewat_31_60,
+         case when lewat_hari between 61 and 90 then sisa else 0 end as lewat_61_90,
+         case when lewat_hari > 90 then sisa else 0 end as lewat_90
+  from open_
+  where sisa <> 0
+  order by customer, due_date, faktur
+columns:
+  - {name: customer, label: {id: Pelanggan}, format: link, to: customer}
+  - {name: faktur, label: {id: Faktur}, format: link, to: sales_invoice}
+  - {name: posting_date, label: {id: Tanggal faktur}, format: date}
+  - {name: due_date, label: {id: Jatuh tempo}, format: date}
+  - {name: lewat_hari, label: {id: Lewat (hari)}, format: int}
+  - {name: sisa, label: {id: Sisa tagihan}, format: currency, total: true}
+  - {name: belum_jatuh_tempo, label: {id: Belum jatuh tempo}, format: currency, total: true}
+  - {name: lewat_1_30, label: {id: Lewat 1-30 hari}, format: currency, total: true}
+  - {name: lewat_31_60, label: {id: Lewat 31-60 hari}, format: currency, total: true}
+  - {name: lewat_61_90, label: {id: Lewat 61-90 hari}, format: currency, total: true}
+  - {name: lewat_90, label: {id: Lewat lebih dari 90 hari}, format: currency, total: true}

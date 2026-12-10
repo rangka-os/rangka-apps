@@ -1,0 +1,61 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/report.json
+# Umur utang per tanggal (payables aging at a date; month one, rangka-os#330): every submitted supplier bill dated on or
+# before the date, less what the payments dated on or before it allocated to it (the money and the PPh 23 withheld) and
+# what the purchase returns dated on or before it took off it (their nota retur), one row per bill still open at that
+# date. Its total equals the payable account 2-1100 at that date when every payment is allocated.
+name: umur_utang
+label: {id: Umur utang per tanggal, en: Payables aging at a date}
+description: {id: 'Sisa utang tiap tagihan pemasok pada tanggal itu, dikelompokkan menurut lewat jatuh temponya.'}
+type: query
+models: [vendor_bill, payment, payment_allocation, purchase_return, purchase_return_allocation]
+roles: [finance_manager]
+params:
+  - {name: per_tanggal, label: {id: Per tanggal}, type: date, required: true, default: today}
+  - {name: pemasok, label: {id: Pemasok}, type: link, to: vendor}
+query: |
+  with paid as (
+    select a.vendor_bill, sum(a.amount + coalesce(a.withheld, 0)) as amount
+    from payment_allocation a
+    join payment p on p.name = a.parent
+    where p.docstatus = 1 and p.direction = 'pay' and p.payment_date <= :per_tanggal and a.vendor_bill is not null and a.vendor_bill <> ''
+    group by a.vendor_bill
+  ),
+  returned as (
+    select a.vendor_bill, sum(a.amount) as amount
+    from purchase_return_allocation a
+    join purchase_return r on r.name = a.parent
+    where r.docstatus = 1 and r.return_date <= :per_tanggal and a.vendor_bill is not null and a.vendor_bill <> ''
+    group by a.vendor_bill
+  ),
+  open_ as (
+    select b.vendor, b.name as tagihan, b.bill_no, b.bill_date, b.due_date,
+           b.amount_due - coalesce(paid.amount, 0) - coalesce(returned.amount, 0) as sisa,
+           greatest(:per_tanggal - coalesce(b.due_date, b.bill_date), 0) as lewat_hari
+    from vendor_bill b
+    left join paid on paid.vendor_bill = b.name
+    left join returned on returned.vendor_bill = b.name
+    where b.docstatus = 1 and b.bill_date <= :per_tanggal
+      and (:pemasok = '' or :pemasok is null or b.vendor = :pemasok)
+  )
+  select vendor, tagihan, bill_no, bill_date, due_date, lewat_hari, sisa,
+         case when lewat_hari = 0 then sisa else 0 end as belum_jatuh_tempo,
+         case when lewat_hari between 1 and 30 then sisa else 0 end as lewat_1_30,
+         case when lewat_hari between 31 and 60 then sisa else 0 end as lewat_31_60,
+         case when lewat_hari between 61 and 90 then sisa else 0 end as lewat_61_90,
+         case when lewat_hari > 90 then sisa else 0 end as lewat_90
+  from open_
+  where sisa <> 0
+  order by vendor, due_date, tagihan
+columns:
+  - {name: vendor, label: {id: Pemasok}, format: link, to: vendor}
+  - {name: tagihan, label: {id: Tagihan}, format: link, to: vendor_bill}
+  - {name: bill_no, label: {id: No. tagihan pemasok}}
+  - {name: bill_date, label: {id: Tanggal tagihan}, format: date}
+  - {name: due_date, label: {id: Jatuh tempo}, format: date}
+  - {name: lewat_hari, label: {id: Lewat (hari)}, format: int}
+  - {name: sisa, label: {id: Sisa utang}, format: currency, total: true}
+  - {name: belum_jatuh_tempo, label: {id: Belum jatuh tempo}, format: currency, total: true}
+  - {name: lewat_1_30, label: {id: Lewat 1-30 hari}, format: currency, total: true}
+  - {name: lewat_31_60, label: {id: Lewat 31-60 hari}, format: currency, total: true}
+  - {name: lewat_61_90, label: {id: Lewat 61-90 hari}, format: currency, total: true}
+  - {name: lewat_90, label: {id: Lewat lebih dari 90 hari}, format: currency, total: true}

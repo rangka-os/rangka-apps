@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: payments
-version: 1.8.0
+version: 1.9.0
 title: {id: Pembayaran, en: Payments}
 summary:
   id: Catat pembayaran masuk dan keluar, termasuk bukti potong PPh 23.
@@ -14,3 +14,5 @@ hooks: [payments.allocate, payments.unallocate]
 # 1.8: the gateway ledger (gateway_entry, append-only; filled by module payments_hosted for DOKU through Rangka Cloud,
 # rangka-os contract 0063 §5) and pay_link, a payment page for a submitted invoice (flow pay_link_doku with the
 # business's own DOKU keys).
+# 1.9 (rangka-os#330, month one): query reports umur_piutang and umur_utang, the receivables and payables still open
+# at a date (payments and purchase returns dated after it not taken off), so a month closed later still ages as it was.
