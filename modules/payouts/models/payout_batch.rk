@@ -3,7 +3,7 @@
 # owner approves. Workflow:
 #   draft (finance fills the rows; a payroll batch fills them from the run's submitted payslips, flow
 #   payout_batch_fill) -> submitted ("Ajukan": submit gives the batch its number, flow payout_batch_send makes one
-#   payout_line per row and asks the owner) -> approved (the owner approved; auto) -> sent (every line handed to
+#   payout_line per row, checks each account with Flip and asks the owner) -> approved (the owner approved; auto) -> sent (every line handed to
 #   flip.create_disbursement; auto) -> reconciled (Flip answered for every line; auto, flow payout_line_done).
 #   rejected: "Tolak" while the owner has not approved yet; its lines are cancelled and nothing is sent.
 # The rows are frozen at submit (docstatus 1); what happened to each transfer is on its payout_line, never here.
@@ -114,6 +114,12 @@ rules:
     on: submit
     check: line_count > 0
     message: {id: 'Batch belum punya baris transfer'}
+  # every line is checked with Flip one call after the other on submit, and the kernel keeps at most 200 items in a
+  # loop whose calls wait for an answer (rangka-os contract 0139)
+  - name: rows_at_most_200
+    on: submit
+    check: line_count <= 200
+    message: {id: 'Satu batch paling banyak 200 transfer; bagi jadi beberapa batch'}
   # Flip moves whole rupiah only (connector flip: amount is an int)
   - name: amounts_whole
     on: save

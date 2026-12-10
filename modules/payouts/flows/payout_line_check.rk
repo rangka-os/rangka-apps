@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# "Cek rekening" on a payout line that waits for the owner's approval (flow action cek_rekening, rangka-os contract
+# 0139): finance waits for Flip's bank account inquiry (flip.bank_account_inquiry with answer:, inquiry_key INQ-<line>,
+# the key the batch's own check used, so a PENDING answer is asked again under the same key) and the holder's name,
+# Flip's status and whether it differs from the expected name land on the line (shared steps
+# payout_line_inquiry_apply). A failed call writes why instead. The batch checks every line by itself on submit
+# (payout_batch_send); this is for asking again (Flip answered FAILED or PENDING, or the call failed).
+name: payout_line_check
+label: {id: Cek rekening transfer keluar di Flip, en: Check a payout line's account with Flip}
+steps:
+  - {find: payout_line, where: name == event.name, as: l}
+  - call: flip.bank_account_inquiry
+    with: {account_number: l.account_number, bank_code: l.bank_code, inquiry_key: "'INQ-' + l.name"}
+    answer: inq
+    timeout: 10s
+    on_fail:
+      - run_flow: payout_line_inquiry_apply
+        with: {line: l.name, holder: 'null', status: 'null', payable: 'null', error: inq.error.message}
+      - return: "'Cek rekening gagal: ' + inq.error.message"
+  - run_flow: payout_line_inquiry_apply
+    with: {line: l.name, holder: inq.account_holder, status: inq.status, payable: inq.payable, error: 'null'}
+  - {find: payout_line, where: name == event.name, as: done}
+  - return: >-
+      done.inquiry_status == '' ? 'Flip tidak memberi hasil cek rekening'
+      : 'Nama di bank: ' + done.bank_holder + ' (' + done.inquiry_status + ')'
+      + (done.holder_mismatch ? '; berbeda dengan ' + done.account_holder : '')

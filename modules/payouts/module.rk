@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: payouts
-version: 1.0.0
+version: 1.1.0
 title: {id: Transfer keluar, en: Payouts}
 summary:
   id: Kirim gaji dan bayar pemasok lewat Flip setelah pemilik menyetujui, dengan status tiap transfer.
@@ -11,7 +11,14 @@ icon: bank-card-line
 # sent -> reconciled) holds the transfers of one payroll run (rows filled from the submitted payslips, the same rows
 # the dashboard transfer_gaji lists) or of supplier bills. Submitting it makes one payout_line per row, named
 # <batch>-<nn> (Flip's idempotency key, so a transfer is never made twice), and asks the owner to approve (flow
-# payout_batch_send); once approved each line goes out as one flip.create_disbursement. Flip's callback
+# payout_batch_send); once approved each line goes out as one flip.create_disbursement.
+# 1.1 (rangka-os contract 0139, action calls): after the submit every line's account is checked with Flip
+# (flip.bank_account_inquiry with answer:, one call after the other; a failed call does not stop the batch) and the
+# holder's name as the bank knows it, Flip's status and a mismatch flag against the expected holder land on the line;
+# the owner is told when something needs a look (payout_accounts_checked) before approving. A line Flip refused
+# (INVALID_ACCOUNT_NUMBER, BLACK_LISTED, CLOSED) is held at send (status held, payout_held) instead of sent. Cek
+# rekening on a waiting line asks again (payout_line_check). At most 200 rows per batch. Needs a kernel with action
+# calls. Flip's callback
 # (flip.disbursement_done) closes its line (paid or failed, flow payout_line_done) and the batch is reconciled when no
 # line is still open. The books (module accounting, gl_payout_line_post): a paid payroll line clears 2-1500 Utang upah
 # against 1-1200 Bank, and every paid line books Flip's fee on 6-1200; a paid supplier line drafts the payment of the
@@ -22,6 +29,18 @@ notices:
   - name: payout_failed
     label: {id: Transfer payout gagal, en: Payout transfer failed}
     description: {id: 'Flip membatalkan satu transfer (rekening salah, ditutup, atau ditolak bank). Uang dan biayanya kembali ke deposit Flip; bayar lagi lewat batch baru setelah rekeningnya dibetulkan.'}
+    severity: warn
+    to: [owner, finance_manager]
+    can: {model: payout_line, action: read}
+  - name: payout_accounts_checked
+    label: {id: Cek rekening batch perlu dilihat, en: Payout accounts need a look}
+    description: {id: 'Sebelum batch transfer disetujui: ada rekening yang namanya berbeda dengan yang diharapkan, ditolak Flip, atau gagal dicek.'}
+    severity: warn
+    to: [owner, finance_manager]
+    can: {model: payout_batch, action: read}
+  - name: payout_held
+    label: {id: Transfer payout ditahan, en: Payout transfer held}
+    description: {id: 'Flip menolak rekening saat dicek, jadi transfernya tidak dikirim walau batch disetujui. Bayar lewat batch baru setelah rekeningnya dibetulkan.'}
     severity: warn
     to: [owner, finance_manager]
     can: {model: payout_line, action: read}

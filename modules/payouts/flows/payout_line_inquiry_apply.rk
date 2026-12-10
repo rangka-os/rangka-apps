@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Shared steps (no on:, run by payout_batch_send and payout_line_check through run_flow): Flip's bank account inquiry
+# for one payout line, written onto it. event: line (the line's name), holder, status, payable (the answer's fields,
+# null when Flip left one out) and error (the failed call's message, else null).
+# - bank_holder: the holder's name as the bank knows it; inquiry_status: Flip's word (SUCCESS, SUSPECTED_ACCOUNT,
+#   INVALID_ACCOUNT_NUMBER, BLACK_LISTED, CLOSED, FAILED, PENDING); inquiry_payable: Flip says money can go there.
+# - holder_mismatch: the bank's name differs from the expected account_holder (from the payslip or the batch row),
+#   compared without case, spaces, dots and commas; never set when no name was expected or the bank gave none.
+# - A failed call (keys missing, Flip refused the request, its last retry) clears the answer and writes why into
+#   inquiry_error; that line is still sent after the owner's approval (Flip's own transfer refunds a bad account), only
+#   Flip's definite refusals hold a line (payout_batch_send).
+name: payout_line_inquiry_apply
+label: {id: Hasil cek rekening Flip ke transfer keluar, en: Flip account inquiry onto a payout line}
+steps:
+  - {find: payout_line, where: name == event.line, as: l}
+  - return:
+    if: l == null
+  - set:
+      holder: "event.holder != null ? string(event.holder) : ''"
+      expected: "l.account_holder != null ? l.account_holder : ''"
+  - update: l
+    set:
+      bank_holder: holder
+      inquiry_status: "event.error == null && event.status != null ? string(event.status) : ''"
+      inquiry_payable: "event.error == null && event.payable == true"
+      holder_mismatch: >-
+        holder != '' && expected != ''
+        && holder.lowerAscii().replace(' ', '').replace('.', '').replace(',', '')
+        != expected.lowerAscii().replace(' ', '').replace('.', '').replace(',', '')
+      inquiry_error: "event.error != null ? 'Cek rekening gagal: ' + string(event.error) : ''"
+      inquired_at: now()

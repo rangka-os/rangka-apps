@@ -4,6 +4,11 @@
 # Flip's callback brings it back with the batch it belongs to (batch_ref, the name up to its last hyphen).
 # Status: pending (waits for the owner's approval) -> sent (handed to flip.create_disbursement) -> paid (Flip DONE) or
 # failed (Flip CANCELLED: amount and fee are back in the deposit; reason says why). cancelled: the batch was rejected.
+# held: Flip refused the account at the check (INVALID_ACCOUNT_NUMBER, BLACK_LISTED, CLOSED), so it was not sent when
+# the owner approved; paying it is a new batch once the account is right.
+# Cek rekening (payouts 1.1, rangka-os contract 0139): Flip's bank account inquiry, asked for every line on submit
+# (payout_batch_send) and again by finance with the Cek rekening button (payout_line_check), writes bank_holder,
+# inquiry_status, inquiry_payable, holder_mismatch (against account_holder), inquiry_error and inquired_at.
 # Only flows write it: every field is read only, so a line cannot be made or changed by hand (the flows run as the
 # person submitting the batch, hence create and write for finance).
 name: payout_line
@@ -33,7 +38,7 @@ fields:
   - name: account_holder
     type: data
     label: {id: Nama pemilik rekening}
-    help: {id: 'Nama yang diharapkan (dari slip gaji atau baris batch). Hasil cek rekening Flip ada di log integrasi Flip'}
+    help: {id: 'Nama yang diharapkan (dari slip gaji atau baris batch). Nama menurut bank ada di Nama di bank'}
     read_only: true
   - {name: amount, type: currency, label: {id: Nilai transfer}, required: true, read_only: true, in_list: true}
   - {name: remark, type: data, label: {id: Berita transfer}, read_only: true}
@@ -53,6 +58,14 @@ fields:
       - {value: paid, label: {id: Diterima, en: Paid}}
       - {value: failed, label: {id: Gagal, en: Failed}}
       - {value: cancelled, label: {id: Dibatalkan}}
+      - {value: held, label: {id: Ditahan, en: Held}}
+  # Cek rekening: Flip's bank account inquiry (payout_line_inquiry_apply)
+  - {name: bank_holder, type: data, label: {id: Nama di bank, en: Holder at the bank}, help: {id: 'Nama pemilik rekening menurut bank, dari cek rekening Flip'}, read_only: true, in_list: true}
+  - {name: inquiry_status, type: data, label: {id: Hasil cek rekening}, help: {id: 'SUCCESS, SUSPECTED_ACCOUNT, INVALID_ACCOUNT_NUMBER, BLACK_LISTED, CLOSED, FAILED atau PENDING'}, read_only: true}
+  - {name: inquiry_payable, type: check, label: {id: Rekening bisa menerima}, read_only: true}
+  - {name: holder_mismatch, type: check, label: {id: Nama berbeda}, help: {id: 'Nama di bank berbeda dengan nama pemilik rekening yang diharapkan'}, read_only: true, in_list: true, in_filter: true}
+  - {name: inquiry_error, type: data, label: {id: Cek rekening gagal}, read_only: true}
+  - {name: inquired_at, type: datetime, label: {id: Rekening dicek pada}, read_only: true}
   - {name: gateway_ref, type: data, label: {id: ID transaksi Flip}, read_only: true}
   - {name: fee, type: currency, label: {id: Biaya Flip}, default: '0', read_only: true}
   - {name: failure_reason, type: data, label: {id: Alasan gagal}, read_only: true}
@@ -60,10 +73,12 @@ fields:
   - {name: receipt, type: data, label: {id: Bukti transfer Flip}, read_only: true}
   # a paid supplier line drafts the payment of its bill (flow payout_line_done); finance submits it
   - {name: payment, type: link, to: payment, label: {id: Pembayaran pemasok}, read_only: true, depends_on: app_installed('payments')}
+actions:
+  - {name: cek_rekening, label: {id: Cek rekening, en: Check account}, icon: search-line, flow: payout_line_check, if: "status == 'pending'"}
 views:
   list:
-    columns: [name, batch, payee, account_number, amount, status]
-    filters: [batch, status, kind]
+    columns: [name, batch, payee, account_number, bank_holder, holder_mismatch, amount, status]
+    filters: [batch, status, kind, holder_mismatch]
     sort: -name
   form:
     layout:
@@ -71,6 +86,10 @@ views:
         columns:
           - [batch, kind, payee, worker, payslip, vendor, vendor_bill]
           - [bank_code, account_number, account_holder, amount, remark, cost_center]
+      - section: {id: Cek rekening Flip}
+        columns:
+          - [bank_holder, inquiry_status, inquiry_payable, holder_mismatch]
+          - [inquiry_error, inquired_at]
       - section: {id: Hasil dari Flip}
         columns:
           - [status, gateway_ref, fee, failure_reason]

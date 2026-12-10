@@ -1,7 +1,8 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/test.json
 # Payout batches up to the owner's approval (module payouts, docs/payouts.md): a payroll batch fills itself from the
-# run's submitted payslips, submitting makes one line per row named <batch>-<nn> and asks the owner, rejecting cancels
-# the lines; a supplier batch is refused above what the bill owes and for a bill already in a live batch. The approval
+# run's submitted payslips, submitting makes one line per row named <batch>-<nn>, checks each account with Flip (the
+# test organisation is a sandbox: the simulated answer has no field, so the check writes empty results) and then asks
+# the owner; Cek rekening asks again for a waiting line only; rejecting cancels the lines; a supplier batch is refused above what the bill owes and for a bill already in a live batch. The approval
 # itself and Flip's callbacks (connector events) are in tests/day_one_payouts.py.
 name: batch_transfer
 label: {id: Batch transfer keluar}
@@ -55,8 +56,21 @@ cases:
       - count: payout_line
         match: {batch: $b, status: pending, payslip: $s1, kind: payroll}
         equals: 1
+      # the accounts are checked with Flip after the submit commits, one queued call after the other, then the owner
+      # is asked
+      - run_jobs: true
+      - count: payout_line
+        match: {batch: $b, status: pending, account_holder: Ani Uji, bank_holder: '', inquiry_status: '', inquiry_payable: false, holder_mismatch: false, inquiry_error: ''}
+        equals: 1
       - notice: kernel.approval.requested
         to: owner
+  - name: cek rekening satu transfer yang menunggu persetujuan
+    steps:
+      - action: cek_rekening
+        on: payout_line/TRF-2026-00001-01
+        user: keuangan@uji.test
+      - check: payout_line/TRF-2026-00001-01
+        fields: {status: pending, bank_holder: '', inquiry_status: '', holder_mismatch: false, inquiry_error: ''}
   - name: slip yang sedang dikirim tidak bisa masuk batch lain
     steps:
       - create: payout_batch
@@ -81,6 +95,9 @@ cases:
       - count: payout_line
         match: {batch: $b, status: pending}
         equals: 0
+      - action: cek_rekening
+        on: payout_line/TRF-2026-00001-01
+        error: true
   - name: batch pemasok tidak melebihi sisa tagihan dan satu tagihan satu batch
     steps:
       - create: vendor_bill

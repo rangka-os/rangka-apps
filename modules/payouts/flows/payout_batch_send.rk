@@ -4,15 +4,21 @@
 #    in a line still waiting or sent, or a bill paid through Flip whose payment is still a draft refuses the submit
 #    (payout_guard; the rows' own checks are rules of payout_batch).
 # 2. One payout_line per row, in row order, named <batch>-<nn> (TRF-2026-00012-01): Flip's idempotency-key.
-# 3. Flip is asked for each account's holder (flip.bank_account_inquiry, inquiry_key INQ-<line>). The answer is in the
-#    Flip connector's log: a flow's call does not write its answer back yet (rangka-os contract 0110, proposed), so the
-#    line keeps the expected holder from the payslip or the row.
-# 4. The owner is asked to approve (Persetujuan). Until then nothing is sent; "Tolak" on the batch cancels its lines.
-# After the approval, as long as the batch is still waiting (not rejected meanwhile): the batch is Disetujui, each
-# waiting line goes out as one flip.create_disbursement (payout_ref = the line's name, the whole rupiah amount, the
-# note) and is Dikirim ke Flip, and the batch is Dikirim ke Flip. A send that failed or timed out is never retried by
-# the kernel (connector flip); the owner sends it again from the job log, and Flip answers the same key with the
-# first transfer. Flip's callbacks close the lines (payout_line_done).
+# After the submit commits (rangka-os contract 0139: the run goes on in the queue's jobs, one call after the other):
+# 3. Flip is asked for each line's account (flip.bank_account_inquiry with answer:, inquiry_key INQ-<line>): the
+#    holder's name as the bank knows it, Flip's status, whether money can go there and whether the name differs from
+#    the expected one land on the line (payout_line_inquiry_apply). A line whose call fails gets the reason and the
+#    loop goes on with the next line. Finance asks again for one line with Cek rekening (payout_line_check).
+# 4. When a line's name differs, Flip refused an account or a check failed, the owner is told (payout_accounts_checked),
+#    then asked to approve (Persetujuan). Until then nothing is sent; "Tolak" on the batch cancels its lines.
+# After the approval, as long as the batch is still waiting (not rejected meanwhile): the batch is Disetujui; a line
+# Flip refused at the check (INVALID_ACCOUNT_NUMBER, BLACK_LISTED, CLOSED) is held (Ditahan, failure_reason says why,
+# finance is told: payout_held) and never sent; every other waiting line goes out as one flip.create_disbursement
+# (payout_ref = the line's name, the whole rupiah amount, the note) and is Dikirim ke Flip, and the batch is Dikirim ke
+# Flip (Selesai at once when every line was held). A differing name or a failed check does not hold a line: the owner
+# saw it before approving, and Flip's own transfer refunds an account that cannot take money. A send that failed or
+# timed out is never retried by the kernel (connector flip); the owner sends it again from the job log, and Flip
+# answers the same key with the first transfer. Flip's callbacks close the lines (payout_line_done).
 name: payout_batch_send
 label: {id: 'Batch transfer keluar: setujui lalu kirim lewat Flip', en: 'Payout batch: approve, then send through Flip'}
 description: {id: 'Saat batch transfer keluar diajukan, tiap barisnya jadi satu transfer dan pemilik diminta menyetujui. Setelah pemilik setuju, tiap transfer dikirim lewat Flip satu per satu. Slip gaji atau tagihan yang sudah dibayar lewat batch lain menolak pengajuan.'}
@@ -70,6 +76,35 @@ steps:
     do:
       - call: flip.bank_account_inquiry
         with: {account_number: l.account_number, bank_code: l.bank_code, inquiry_key: "'INQ-' + l.name"}
+        answer: inq
+        on_fail:
+          - run_flow: payout_line_inquiry_apply
+            with: {line: l.name, holder: 'null', status: 'null', payable: 'null', error: inq.error.message}
+      - run_flow: payout_line_inquiry_apply
+        with: {line: l.name, holder: inq.account_holder, status: inq.status, payable: inq.payable, error: 'null'}
+  - find: payout_batch
+    where: name == event.name
+    as: b0
+  # rejected (Tolak) while Flip was being asked: no approval request
+  - return:
+    if: "b0 == null || b0.state != 'submitted'"
+  - find_all: payout_line
+    where: batch == event.name
+    sort: name
+    as: checked
+  - set:
+      odd: "size(checked.filter(x, x.holder_mismatch || x.inquiry_error != '' || x.inquiry_status in ['INVALID_ACCOUNT_NUMBER', 'BLACK_LISTED', 'CLOSED']))"
+      all: size(checked)
+  - notify: owner
+    if: odd > 0
+    notice: payout_accounts_checked
+    channel: in_app
+    record: b0
+    id: "'payout_checked:' + event.name"
+    title: 'Cek rekening batch {event.name}: {odd} perlu dilihat'
+    template: >-
+      Sebelum menyetujui batch {event.name}, lihat transfernya: {odd} dari {all} rekening namanya berbeda,
+      ditolak Flip, atau gagal dicek. Rekening yang ditolak Flip tidak akan dikirim.
   - approve:
       approvers: [owner]
       label: {id: Kirim transfer batch payout lewat Flip, en: Send the payout batch through Flip}
@@ -88,8 +123,31 @@ steps:
   - for_each: todo
     as: l
     do:
+      - set:
+          refused: "l.inquiry_status in ['INVALID_ACCOUNT_NUMBER', 'BLACK_LISTED', 'CLOSED']"
+      - update: l
+        if: refused
+        set: {status: "'held'", failure_reason: "'Rekening ditolak Flip saat dicek: ' + l.inquiry_status"}
+      - notify: finance_manager
+        if: refused
+        notice: payout_held
+        channel: in_app
+        record: l
+        id: "'payout_held:' + l.name"
+        title: 'Transfer {l.name} ke {l.payee} ditahan'
+        template: >-
+          Flip menolak rekening {l.bank_code} {l.account_number} saat dicek ({l.inquiry_status}), jadi transfer Rp {l.amount}
+          ke {l.payee} tidak dikirim. Betulkan rekeningnya lalu bayar lewat batch baru.
       - call: flip.create_disbursement
+        if: "!refused"
         with: {payout_ref: l.name, account_number: l.account_number, bank_code: l.bank_code, amount: int(l.amount), remark: l.remark}
       - update: l
+        if: "!refused"
         set: {status: "'sent'"}
   - transition: {model: payout_batch, name: event.name, to: sent}
+  - find_all: payout_line
+    where: "batch == event.name && status in ['pending', 'sent']"
+    as: open
+  # every line was held: no callback will ever close the batch
+  - transition: {model: payout_batch, name: event.name, to: reconciled}
+    if: size(open) == 0
