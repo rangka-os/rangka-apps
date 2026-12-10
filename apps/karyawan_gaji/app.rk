@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/app.json
 name: karyawan_gaji
-version: 1.5.0
+version: 1.6.0
 title: {id: Karyawan dan gaji, en: Staff and payroll}
 label: {id: Rangka Karyawan dan Gaji, en: Rangka Staff and Payroll}
 summary:
@@ -24,6 +24,8 @@ modules:
   payroll: ^2.8
   reimbursement: ^1.0
   leave: ^1.0
+  # rangka-connectors#23: the salary transfers of a payroll run through Flip, after the owner approves (docs/payouts.md)
+  payouts: ^1.0
 # shifts (rangka-apps#120) comes with absen_karyawan; the saya dashboard shows the coming shifts where it is installed
 optional:
   shifts: ^1.0
@@ -42,7 +44,7 @@ work:
   - {screen: ajukan_cuti, roles: [employee, cashier, outlet_staff, outlet_supervisor]}
 menu:
   - group: {id: Gaji}
-    items: [payroll_run, payslip, payroll_close, cash_advance, cash_advance_balance]
+    items: [payroll_run, payslip, payroll_close, payout_batch, payout_line, cash_advance, cash_advance_balance]
   - group: {id: Cuti dan izin}
     items: [leave_request, leave_balance, leave_profile, leave_type, public_holiday]
   - group: {id: Pajak PPh 21}

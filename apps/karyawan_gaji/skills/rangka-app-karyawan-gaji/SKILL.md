@@ -1,6 +1,6 @@
 ---
 name: rangka-app-karyawan-gaji
-description: "Rangka Karyawan dan Gaji (app karyawan_gaji): a business paying its own staff (no client contract): pay data per employee, staff attendance into draft payslips with BPJS and PPh 21 TER, kasbon repaid by monthly installments, expense claims paid back untaxed, salary transfer file. Use when an owner wants payroll for their own employees (warung, toko, klinik, kantor) and for the first day after it is built (first-day.json). Outsourcing firms billing a client use jasa_proyek."
+description: "Rangka Karyawan dan Gaji (app karyawan_gaji): a business paying its own staff (no client contract): pay data per employee, staff attendance into draft payslips with BPJS and PPh 21 TER, kasbon repaid by monthly installments, expense claims paid back untaxed, salary transfer file or Flip payouts. Use when an owner wants payroll for their own employees (warung, toko, klinik, kantor) and for the first day after it is built (first-day.json). Outsourcing firms billing a client use jasa_proyek."
 metadata: {rangka: {version: 0.1.0, app: karyawan_gaji, requires: [rangka-compose, rangka-changesets]}}
 ---
 
@@ -19,7 +19,10 @@ runs) and `reimbursement`. Install `absen_karyawan` next to it for the clock scr
    the summaries (`payroll_run_fill`). Every morning `payslip_from_attendance` does the same for runs whose period is
    over. Unpaid days are never guessed from absence: finance types them.
 4. Finance checks and submits the slips, closes the run (`payroll_close`), then downloads the transfer list
-   (dashboard `transfer_gaji`, or the payslip list export with the transfer columns). No bank API.
+   (dashboard `transfer_gaji`, or the payslip list export with the transfer columns), or pays through Flip: a
+   `payout_batch` of the run fills itself from the same slips, finance submits it, the owner approves in Persetujuan,
+   each slip goes out as one Flip transfer and the batch reconciles from Flip's callbacks (module `payouts`,
+   docs/payouts.md; needs the business's own Flip for Business keys).
 5. Kasbon (rangka-apps#117): staff ask from their phone (screen `ajukan_kasbon`, a draft `cash_advance`); finance picks
    the worker and submits it, which pays it out. Interest-free, one open kasbon per worker; the slips deduct its
    monthly installment by themselves until `cash_advance_balance` shows it repaid.

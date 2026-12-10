@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/app.json
 name: jasa_proyek
-version: 1.2.0
+version: 1.3.0
 title: {id: Jasa proyek, en: Project services}
 label: {id: Rangka Jasa Proyek, en: Rangka Project Services}
 summary:
@@ -26,6 +26,8 @@ modules:
   bank_statement: ^1.0
   procurement: ^1.0
   payroll: ^2.7
+  # rangka-connectors#23: salary and supplier transfers through Flip after the owner approves (docs/payouts.md)
+  payouts: ^1.0
   fixed_assets: ^1.0
 dashboards: [jasa_overview, ar_aging, project_margin, absen_saya, rekap_absen]
 # field_worker and site_supervisor (field attendance, A2) have their role files in the projects module.
@@ -47,7 +49,7 @@ menu:
   - group: {id: Penggajian}
     items: [payroll_run, payslip, payroll_close, payroll_profile, cash_advance, payroll_opening, pph21_period, pph21_annual]
   - group: {id: Keuangan}
-    items: [payment, bank_transaction, invoice_reminder, withholding, vendor_bill, bank_account]
+    items: [payment, bank_transaction, payout_batch, payout_line, invoice_reminder, withholding, vendor_bill, bank_account]
   - group: {id: Pembelian}
     items: [purchase_request, supplier_rfq, supplier_quotation, purchase_order]
   - group: {id: Pembukuan}
