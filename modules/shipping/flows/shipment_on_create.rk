@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Staff book again: a shipment made by hand (after a failed, returned or cancelled one) is booked with Biteship under its
+# own name, a new reference. Refused for a note that is not submitted or not sent by courier, and while another
+# shipment of the note is still live (shipment_guard). Shipments the submit flow makes start no flow of their own.
+name: shipment_on_create
+label: {id: Pengiriman kurir baru memesan Biteship, en: A new shipment books Biteship}
+on: shipment.created
+steps:
+  - {find: delivery_note, where: name == event.delivery_note, as: dn}
+  - find: shipment
+    where: "delivery_note == event.delivery_note && name != event.name && !(state in ['failed', 'cancelled', 'returned'])"
+    as: live
+  - if: "dn == null || dn.docstatus != 1 || dn.ship_by != 'courier'"
+    create: shipment_guard
+    set: {reason: "'not_by_courier'", document: event.delivery_note}
+  - if: live != null
+    create: shipment_guard
+    set: {reason: "'shipment_exists'", document: live.name}
+  - run_flow: shipment_book_biteship
+    with: {shipment: event.name}

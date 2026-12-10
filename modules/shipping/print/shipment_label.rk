@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/print.json
+# Label paket for the parcel a courier picks up (module shipping): courier and service, the waybill as a Code 128
+# barcode and as text, sender and recipient, weight and the delivery note. A5, half an A4 sheet. Biteship has no label
+# API: the courier scans the waybill, which arrives with Biteship's confirmation (order.status or order.waybill_id).
+# Until it does, the label says so instead of printing a barcode the courier cannot scan.
+name: shipment_label
+model: shipment
+label: {id: Label paket, en: Parcel label}
+paper: A5
+template: shipment_label.html
+default: true

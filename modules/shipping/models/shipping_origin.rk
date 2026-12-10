@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Where a courier picks parcels up: one per warehouse, canvas van or store that ships by courier (module shipping).
+# Biteship needs a contact name, a phone, the address and the postal code (or its own area id) of the sender; the
+# booking copies them onto each shipment, so a later change never rewrites a parcel already booked. A delivery note
+# sent by courier from a location without one is refused at submit (shipment_guard no_origin).
+name: shipping_origin
+label: {id: Alamat pengirim kurir, en: Courier pickup address}
+icon: map-pin-line
+naming: ASL-{####}
+title_field: outlet
+permissions:
+  - {role: head_office, read: true, create: true, write: true, delete: true}
+  - {role: sales_manager, read: true, create: true, write: true}
+  - {role: warehouse_staff, read: true}
+fields:
+  - {name: outlet, type: link, to: outlet, label: {id: Dikirim dari}, help: {id: 'Gudang, mobil kanvas, atau toko'}, required: true, unique: true, in_list: true}
+  - {name: contact_name, type: data, label: {id: Nama pengirim}, help: {id: 'Nama yang dihubungi kurir saat menjemput'}, required: true, in_list: true}
+  - {name: contact_phone, type: phone, label: {id: No. HP pengirim}, required: true, in_list: true}
+  - {name: address, type: text, label: {id: Alamat jemput}, default: outlet.address, required: true}
+  - {name: postal_code, type: data, label: {id: Kode pos}, required: true, in_list: true}
+  - {name: area_id, type: data, label: {id: ID area Biteship}, help: {id: 'Opsional, dari aksi Cari area di penghubung Biteship. Kalau kosong, kode pos yang dipakai'}}
+  - {name: collection_method, type: select, label: {id: Paket diserahkan}, default: "'pickup'", required: true, options: [{value: pickup, label: {id: Dijemput kurir}}, {value: drop_off, label: {id: Diantar ke agen kurir}}]}
+rules:
+  - name: postal_code_digits
+    on: save
+    check: "postal_code.matches('^[1-9][0-9]{4}$')"
+    message: {id: Kode pos 5 angka}
+views:
+  list:
+    columns: [outlet, contact_name, contact_phone, postal_code]
+  form:
+    layout:
+      - section: {id: Alamat pengirim}
+        columns:
+          - [outlet, contact_name, contact_phone]
+          - [address, postal_code, area_id, collection_method]

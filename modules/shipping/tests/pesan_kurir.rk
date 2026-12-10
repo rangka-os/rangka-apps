@@ -1,0 +1,85 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/test.json
+# Module shipping without Biteship's answers (the test organisation is a sandbox: the queued calls are simulated):
+# a note by courier is refused at submit while its warehouse has no sender address, then submit makes one shipment
+# waiting for Biteship with the sender copied; a second live shipment for the note and a shipment for a draft note are
+# refused; Minta batal before Biteship confirmed cancels at once; the note cancels once its shipment is cancelled.
+# Biteship's webhooks are fed to the flows by tests/day_one_shipping.py (rangka test has no connector events).
+name: pesan_kurir
+label: {id: Surat jalan lewat kurir memesan Biteship}
+needs: [shipping]
+today: '2026-11-10'
+records:
+  uom:
+    - {name: UOM-K1, uom_name: Dus uji kurir}
+  customer:
+    - {name: CUST-K1, customer_name: Toko Uji Kurir, phone: '081300000000', address: 'Jl. Tujuan No. 2, Bandung', credit_limit: 0}
+  item:
+    - {name: BRG-K1, item_name: Mi uji kurir, kind: good, stock_uom: UOM-K1, sales_uom: UOM-K1, rate: 100000, standard_cost: 80000}
+  outlet:
+    - {name: OUT-K1, outlet_name: Gudang Uji Kurir, location_type: warehouse, address: 'Jl. Gudang No. 1, Bandung'}
+cases:
+  - name: tanpa alamat pengirim, surat jalan lewat kurir ditolak saat diajukan
+    steps:
+      - create: customer_order
+        as: so
+        submit: true
+        set: {customer: CUST-K1, po_number: PO-K1, po_date: '2026-11-10', items: [{item: BRG-K1, qty: 5}]}
+      - create: delivery_note
+        as: dn
+        set:
+          customer_order: $so
+          outlet: OUT-K1
+          items: [{item: BRG-K1, qty: 2}]
+          ship_by: courier
+          courier_company: jne
+          courier_service: reg
+          parcel_weight: 3000
+          destination_postal_code: '40617'
+      - submit: dn
+        force: true
+        error: no_origin
+      - count: shipment
+        equals: 0
+  - name: dengan alamat pengirim, pengajuan membuat satu pengiriman yang menunggu Biteship
+    steps:
+      - create: shipping_origin
+        set: {outlet: OUT-K1, contact_name: Gudang Uji, contact_phone: '081100000000', postal_code: '40132'}
+      - submit: dn
+        force: true
+      - count: shipment
+        match: {delivery_note: $dn, state: requested, courier_company: jne, courier_service: reg, parcel_weight: 3000, origin_name: Gudang Uji, origin_postal_code: '40132', recipient_name: Toko Uji Kurir}
+        equals: 1
+  - name: pengiriman kedua selagi yang pertama berjalan ditolak
+    steps:
+      - create: shipment
+        set: {delivery_note: $dn}
+        error: shipment_exists
+  - name: surat jalan yang paketnya menunggu Biteship tidak bisa dibatalkan
+    steps:
+      - cancel: dn
+        error: shipment_live
+  - name: minta batal sebelum Biteship mengonfirmasi langsung membatalkan, lalu surat jalan bisa dibatalkan
+    steps:
+      - update: shipment/KRM-2026-00001
+        set: {cancel_requested: true, cancel_reason: Pelanggan menunda}
+      - check: shipment/KRM-2026-00001
+        fields: {state: cancelled, cancel_requested: true}
+      - cancel: dn
+      - check: dn
+        fields: {docstatus: 2}
+  - name: pengiriman untuk surat jalan yang belum diajukan ditolak
+    steps:
+      - create: delivery_note
+        as: draft
+        set:
+          customer_order: $so
+          outlet: OUT-K1
+          items: [{item: BRG-K1, qty: 1}]
+          ship_by: courier
+          courier_company: jne
+          courier_service: reg
+          parcel_weight: 1000
+          destination_postal_code: '40617'
+      - create: shipment
+        set: {delivery_note: $draft}
+        error: not_by_courier

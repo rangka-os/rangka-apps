@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Inside a delivery note's submit: a note sent by courier (ship_by courier) gets its shipment, booked with Biteship
+# (shared steps shipment_book_biteship). The booking is part of the submit: no sender address for the location refuses
+# the submit, and the courier call is queued only when the submit commits.
+name: shipment_on_delivery_submitted
+label: {id: Surat jalan lewat kurir memesan Biteship, en: A courier delivery note books Biteship}
+on: delivery_note.submitted
+if: "app_installed('shipping') && event.ship_by == 'courier'"
+steps:
+  - create: shipment
+    set:
+      delivery_note: event.name
+      courier_company: event.courier_company.trim().lowerAscii()
+      courier_service: event.courier_service.trim().lowerAscii()
+      parcel_weight: event.parcel_weight
+      recipient_phone: event.recipient_phone
+      destination_address: event.ship_to
+      destination_postal_code: event.destination_postal_code
+    as: s
+  - run_flow: shipment_book_biteship
+    with: {shipment: s.name}

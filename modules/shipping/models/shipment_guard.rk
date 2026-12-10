@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Never stored: a flow of module shipping that must refuse the save or verb it runs in creates one of these with a
+# reason, and the matching rule fails with that reason's message, which rolls the whole write back (the flow runs
+# inside it), like delivery_guard. Create is granted to the roles whose writes run such a flow.
+name: shipment_guard
+label: {id: Penjaga pengiriman kurir, en: Shipment guard}
+icon: check
+naming: SGR-{######}
+title_field: reason
+permissions:
+  - {role: head_office, create: true}
+  - {role: sales_manager, create: true}
+fields:
+  - name: reason
+    type: select
+    label: {id: Alasan}
+    required: true
+    options:
+      - {value: no_origin, label: {id: Alamat pengirim belum ada}}
+      - {value: shipment_live, label: {id: Pengiriman kurir masih berjalan}}
+      - {value: shipment_delivered, label: {id: Paket sudah terkirim}}
+      - {value: shipment_exists, label: {id: Surat jalan sudah punya pengiriman kurir}}
+      - {value: not_by_courier, label: {id: Surat jalan tidak dikirim lewat kurir}}
+      - {value: cancel_too_late, label: {id: Paket sudah dijemput kurir}}
+      - {value: cancel_unconfirmed, label: {id: Biteship belum mengonfirmasi pesanan}}
+  - name: document
+    type: data
+    label: {id: Dokumen}
+rules:
+  - name: no_origin
+    on: save
+    check: reason != 'no_origin'
+    message: {id: 'Lokasi ini belum punya alamat pengirim kurir; isi dulu di Alamat pengirim kurir, lalu ajukan lagi'}
+  - name: shipment_live
+    on: save
+    check: reason != 'shipment_live'
+    message: {id: 'Paket surat jalan ini masih di kurir; minta batal pengirimannya dulu, atau tunggu sampai kembali'}
+  - name: shipment_delivered
+    on: save
+    check: reason != 'shipment_delivered'
+    message: {id: 'Paket surat jalan ini sudah terkirim ke pelanggan; buat retur penjualan kalau barangnya kembali'}
+  - name: shipment_exists
+    on: save
+    check: reason != 'shipment_exists'
+    message: {id: 'Surat jalan ini sudah punya pengiriman kurir yang berjalan; pesan ulang hanya setelah gagal atau batal'}
+  - name: not_by_courier
+    on: save
+    check: reason != 'not_by_courier'
+    message: {id: 'Pengiriman kurir hanya untuk surat jalan yang sudah diajukan dengan cara kirim Kurir lewat Biteship'}
+  - name: cancel_too_late
+    on: save
+    check: reason != 'cancel_too_late'
+    message: {id: 'Paket sudah dijemput kurir; pembatalan tidak bisa lagi dari sini, hubungi Biteship'}
+  - name: cancel_unconfirmed
+    on: save
+    check: reason != 'cancel_unconfirmed'
+    message: {id: 'Biteship belum mengonfirmasi pesanan ini; tunggu sebentar lalu minta batal lagi'}

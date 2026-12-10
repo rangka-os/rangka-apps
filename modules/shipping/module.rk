@@ -1,0 +1,34 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
+name: shipping
+version: 1.0.0
+title: {id: Kirim lewat kurir, en: Courier shipping}
+summary:
+  id: Pesan kurir lewat Biteship saat surat jalan diajukan, lacak resi dan statusnya sampai terkirim, cetak label paket.
+  en: Book a courier through Biteship when a delivery note is submitted, follow its waybill and status to delivered, print the parcel label.
+category: operations
+icon: truck-line
+# Connector biteship (rangka-connectors). A delivery note sent by courier (ship_by courier, delivery 1.3) books
+# Biteship on submit: flow shipment_on_delivery_submitted makes one shipment (KRM-…) and asks biteship.create_order with
+# the shipment's name as reference_id. Biteship's webhooks (order.status, order.price, order.waybill_id), each confirmed
+# with Biteship by the connector (confirm: get_order gives our reference back), move the shipment: booked, picking up,
+# on the way, delivered (delivered_at), returned, failed or cancelled; they fill the waybill, the driver, the tracking
+# link and the shipping cost. A courier that re-weighs the parcel changes the cost and head office is told.
+# A shipment that failed or was cancelled is booked again by making a new shipment for the same note (a new reference).
+# Staff cancel a shipment before pickup with Minta batal (cancel_requested: biteship.cancel_order). A delivery note
+# cannot be cancelled while its shipment is still with the courier or delivered.
+# Every warehouse that ships by courier has a shipping_origin (sender name, phone, address, postal code).
+# Rates: the cost comes from Biteship's confirmation of the booked order (order_price), not from a rate comparison
+# before booking: a flow's connector call is a queued job whose answer never comes back to a record, and a button that
+# waits for a connector answer needs rangka-os contract 0110 (action calls). docs/shipping.md has the setup.
+requires: {rangka: '>=0.5', users: ^1.0, contacts: ^1.0, outlets: ^1.0, delivery: ^1.3}
+notices:
+  - name: shipment_problem
+    label: {id: Pengiriman kurir bermasalah, en: Courier shipment problem}
+    description: {id: 'Kurir tidak ditemukan, paket ditahan atau dikembalikan, atau Biteship membatalkan pengiriman.'}
+    severity: high
+    to: [owner, head_office, sales_manager]
+  - name: shipment_price_changed
+    label: {id: Ongkir berubah, en: Shipping cost changed}
+    description: {id: 'Kurir menimbang ulang paket dan ongkir yang kamu bayar ke Biteship berubah.'}
+    severity: warn
+    to: [owner, head_office]

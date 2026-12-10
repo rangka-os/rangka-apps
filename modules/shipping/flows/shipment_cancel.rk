@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Minta batal ticked on a shipment: before pickup, ask Biteship to cancel the order (biteship.cancel_order, idempotent
+# per order); its confirmed order.status cancelled then moves the shipment to Dibatalkan. Refused once the parcel is
+# with the courier or further (shipment_guard cancel_too_late).
+# A booking Biteship has not confirmed yet (no order id, the queued call may still be running or may have failed) is
+# cancelled here at once. If Biteship makes that order after all, its first webhook finds the shipment cancelled with
+# Minta batal ticked and cancels it at Biteship (flow shipment_apply_biteship).
+name: shipment_cancel
+label: {id: Batalkan pesanan kurir Biteship, en: Cancel the Biteship courier order}
+on: shipment.updated
+if: "event.cancel_requested == true && (event.before == null || event.before.cancel_requested != true) && !(event.state in ['failed', 'cancelled', 'returned'])"
+steps:
+  - {find: shipment, where: name == event.name, as: s}
+  - if: "event.state in ['on_the_way', 'delivered', 'on_hold', 'returning']"
+    create: shipment_guard
+    set: {reason: "'cancel_too_late'", document: event.name}
+  - update: s
+    if: "event.shipment_ref == null || event.shipment_ref == ''"
+    set: {state: "'cancelled'", courier_status: "''"}
+  - return:
+    if: "event.shipment_ref == null || event.shipment_ref == ''"
+  - call: biteship.cancel_order
+    with:
+      shipment_ref: event.shipment_ref
+      reason_code: "'others'"
+      reason: "event.cancel_reason != null && event.cancel_reason != '' ? event.cancel_reason : 'Dibatalkan dari Rangka'"
+    as: req
+  - update: s
+    set: {cancel_job: "'job' in req ? req.job : 0"}

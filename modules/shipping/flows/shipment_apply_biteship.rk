@@ -1,0 +1,84 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Shared steps (no on:, run by the three Biteship webhook flows): what Biteship reports about one order, onto its
+# shipment. event holds reference (our shipment name), shipment_ref (Biteship's order id), status, waybill, tracking_id,
+# link, driver_name, driver_phone, driver_plate and price; any of the last seven may be null.
+# The connector confirmed the webhook with Biteship (confirm: get_order) before any flow ran: reference, status and
+# price are Biteship's own answer, not the body's. An order whose reference is no shipment (made in Biteship's
+# dashboard, or by another system on the same account) is left alone.
+# state follows Biteship's status (the mapping is in the shipment model's header). A shipment that reached delivered,
+# returned or cancelled never moves back to an earlier state: two confirmations that crossed cannot undo the last word.
+# delivered_at is set the first time the shipment is delivered. A cancelled shipment whose cancel was asked here and that
+# Biteship still reports booked (the booking was confirmed after the cancel) is cancelled at Biteship now.
+# The cost changes when the courier re-weighs the parcel: head office is told once per new cost.
+name: shipment_apply_biteship
+label: {id: Kabar Biteship ke pengiriman kurir, en: Biteship news onto a shipment}
+steps:
+  - {find: shipment, where: "name == event.reference", as: s}
+  - return:
+    if: "s == null || (s.shipment_ref != null && s.shipment_ref != '' && event.shipment_ref != null && s.shipment_ref != event.shipment_ref)"
+  - set:
+      st: >-
+        event.status in ['confirmed', 'scheduled'] ? 'booked'
+        : event.status in ['allocated', 'picking_up'] ? 'picking_up'
+        : event.status in ['picked', 'dropping_off'] ? 'on_the_way'
+        : event.status == 'delivered' ? 'delivered'
+        : event.status == 'on_hold' ? 'on_hold'
+        : event.status == 'return_in_transit' ? 'returning'
+        : event.status == 'returned' ? 'returned'
+        : event.status in ['courier_not_found', 'rejected', 'disposed'] ? 'failed'
+        : event.status == 'cancelled' ? 'cancelled'
+        : ''
+  - set:
+      next: "st == '' || (s.state in ['delivered', 'returned', 'cancelled'] && st in ['booked', 'picking_up', 'on_the_way']) ? s.state : st"
+      cost: "event.price != null && string(event.price).matches('^[0-9]+([.][0-9]+)?$') ? double(string(event.price)) : (s.price != null ? double(s.price) : 0.0)"
+      # the shipment as it was before this news (the update below hands the variable the record as written)
+      was: s.state
+      paid: "s.price != null ? double(s.price) : 0.0"
+  - update: s
+    set:
+      state: next
+      courier_status: "event.status != null ? event.status : s.courier_status"
+      shipment_ref: "event.shipment_ref != null && event.shipment_ref != '' ? event.shipment_ref : s.shipment_ref"
+      waybill: "event.waybill != null && event.waybill != '' ? event.waybill : s.waybill"
+      tracking_id: "event.tracking_id != null && event.tracking_id != '' ? event.tracking_id : s.tracking_id"
+      tracking_link: "event.link != null && event.link != '' ? event.link : s.tracking_link"
+      driver_name: "event.driver_name != null && event.driver_name != '' ? event.driver_name : s.driver_name"
+      driver_phone: "event.driver_phone != null && event.driver_phone != '' ? event.driver_phone : s.driver_phone"
+      driver_plate: "event.driver_plate != null && event.driver_plate != '' ? event.driver_plate : s.driver_plate"
+      price: cost
+      delivered_at: "next == 'delivered' && s.state != 'delivered' ? now() : s.delivered_at"
+      updated_from_biteship: now()
+  - call: biteship.cancel_order
+    if: "s.cancel_requested == true && was == 'cancelled' && st in ['booked', 'picking_up'] && event.shipment_ref != null && event.shipment_ref != ''"
+    with:
+      shipment_ref: event.shipment_ref
+      reason_code: "'others'"
+      reason: "'Dibatalkan dari Rangka sebelum Biteship mengonfirmasi'"
+  - notify: head_office
+    if: "paid > 0.0 && cost != paid"
+    notice: shipment_price_changed
+    channel: email
+    record: s
+    id: "'price:' + s.name + ':' + string(cost)"
+    title: 'Ongkir {s.name} berubah'
+    template: >-
+      Kurir menimbang ulang paket surat jalan {s.delivery_note}: ongkir Biteship berubah dari Rp {paid} jadi
+      Rp {cost}.
+  - notify: sales_manager
+    if: "next != was && (next in ['failed', 'on_hold', 'returning'] || (next == 'cancelled' && s.cancel_requested != true))"
+    notice: shipment_problem
+    channel: email
+    record: s
+    id: "'problem:' + s.name + ':' + next"
+    title: 'Pengiriman {s.name} bermasalah'
+    template: >-
+      Biteship melaporkan paket surat jalan {s.delivery_note} ({s.courier_company} {s.courier_service}): status
+      {event.status}. Buka pengirimannya; kalau gagal atau batal, buat pengiriman kurir baru untuk surat jalan ini.
+  - notify: head_office
+    if: "next != was && (next in ['failed', 'on_hold', 'returning'] || (next == 'cancelled' && s.cancel_requested != true))"
+    notice: shipment_problem
+    channel: email
+    record: s
+    id: "'problem-ho:' + s.name + ':' + next"
+    title: 'Pengiriman {s.name} bermasalah'
+    template: 'Biteship: paket surat jalan {s.delivery_note} berstatus {event.status}.'

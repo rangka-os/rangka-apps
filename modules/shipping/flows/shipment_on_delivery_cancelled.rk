@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Inside a delivery note's cancel: refused while a shipment of the note is with the courier or booked (cancelling would
+# put back stock the courier still carries), and once it was delivered (the goods are at the customer: a sales return
+# brings them back). A note whose shipments all failed, came back or were cancelled cancels as before.
+name: shipment_on_delivery_cancelled
+label: {id: Surat jalan yang paketnya masih di kurir tidak bisa dibatalkan, en: A note whose parcel is with the courier cannot be cancelled}
+on: delivery_note.cancelled
+if: "event.ship_by == 'courier'"
+steps:
+  - {find: shipment, where: "delivery_note == event.name && state == 'delivered'", as: done}
+  - {find: shipment, where: "delivery_note == event.name && !(state in ['failed', 'cancelled', 'returned', 'delivered'])", as: live}
+  - if: done != null
+    create: shipment_guard
+    set: {reason: "'shipment_delivered'", document: done.name}
+  - if: done == null && live != null
+    create: shipment_guard
+    set: {reason: "'shipment_live'", document: live.name}

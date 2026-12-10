@@ -1,0 +1,52 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Shared steps (no on:, run by shipment_on_delivery_submitted and shipment_on_create through run_flow): book the courier
+# of one shipment with Biteship. event.shipment is the shipment's name.
+# The sender is the shipping_origin of the location the note ships from, copied onto the shipment; a location without
+# one refuses the whole write (shipment_guard no_origin), so a note never leaves "by courier" with nobody booked.
+# biteship.create_order is queued and runs after the write commits; its reference_id is the shipment's name, which
+# Biteship refuses to take twice (the action's idempotency key too), so a retried job never books two couriers. The
+# answer of the call never comes back to a flow: the order id, waybill, status and cost arrive with Biteship's first
+# confirmed order.status webhook (status confirmed, right after the order is made), flow shipment_apply_biteship.
+# The parcel goes as one package: the note's weight, its value (delivery_total) for Biteship's records, and that value
+# insured when the note asked for it. Empty values are sent as null, which leaves the key out of the request.
+name: shipment_book_biteship
+label: {id: Pesan kurir Biteship untuk pengiriman, en: Book the Biteship courier of a shipment}
+steps:
+  - {find: shipment, where: name == event.shipment, as: s}
+  - {find: shipping_origin, where: "s != null && outlet == s.outlet", as: o}
+  - if: s != null && o == null
+    create: shipment_guard
+    set: {reason: "'no_origin'", document: s.outlet}
+  - return:
+    if: s == null || o == null
+  - update: s
+    set:
+      state: "'requested'"
+      origin_name: o.contact_name
+      origin_phone: o.contact_phone
+      origin_address: o.address
+      origin_postal_code: o.postal_code
+  - call: biteship.create_order
+    with:
+      reference: s.name
+      shipper_name: o.contact_name
+      shipper_phone: o.contact_phone
+      origin_contact_name: o.contact_name
+      origin_contact_phone: o.contact_phone
+      origin_address: o.address
+      origin_area_id: "o.area_id != null && o.area_id != '' ? o.area_id : null"
+      origin_postal_code: int(o.postal_code)
+      collection_method: o.collection_method
+      destination_contact_name: s.recipient_name
+      destination_contact_phone: s.recipient_phone
+      destination_address: s.destination_address
+      destination_postal_code: int(s.destination_postal_code)
+      courier_company: s.courier_company
+      courier_type: s.courier_service
+      insured_value: "s.insured_value > 0 ? int(s.insured_value) : null"
+      delivery_type: "'now'"
+      note: "'Surat jalan ' + s.delivery_note"
+      items: "[{'name': 'Surat jalan ' + s.delivery_note, 'value': int(s.package_value), 'quantity': 1, 'weight': s.parcel_weight}]"
+    as: req
+  - update: s
+    set: {request_job: "'job' in req ? req.job : 0"}

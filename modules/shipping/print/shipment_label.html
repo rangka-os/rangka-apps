@@ -1,0 +1,61 @@
+{{define "style"}}
+/* Label paket: hitam di atas putih, tulisan besar untuk kurir, satu barcode resi. */
+.top { display: flex; justify-content: space-between; align-items: center; gap: 4mm; padding-bottom: 3mm; border-bottom: 2px solid #1C1917; }
+.courier { font-size: 2em; font-weight: 700; letter-spacing: 0.04em; }
+.service { font-size: 1.2em; font-weight: 600; }
+.from-org { text-align: right; font-weight: 600; }
+.wb { text-align: center; padding: 4mm 0 3mm; border-bottom: 1px solid #1C1917; }
+.wb img { height: 18mm; max-width: 100%; display: block; margin: 0 auto 1.5mm; image-rendering: pixelated; }
+.wb .no { font-size: 1.5em; font-weight: 700; letter-spacing: 0.06em; }
+.wb .wait { font-size: 1.1em; font-weight: 600; padding: 4mm; border: 1px dashed #1C1917; }
+.parties { display: flex; gap: 5mm; padding: 3mm 0; border-bottom: 1px solid #1C1917; }
+.parties > div { flex: 1; }
+.parties .to { flex: 1.4; }
+.k { color: #57534E; font-size: 0.85em; text-transform: uppercase; letter-spacing: 0.04em; }
+.name { font-weight: 700; font-size: 1.15em; }
+.to .name { font-size: 1.35em; }
+.addr { white-space: pre-line; }
+.facts { display: flex; gap: 4mm; padding-top: 3mm; }
+.facts > div { flex: 1; }
+.facts .v { font-weight: 600; }
+.insured { display: inline-block; margin-top: 1mm; padding: 0.4mm 2mm; border: 1px solid #1C1917; border-radius: 99px; font-weight: 600; }
+.state { margin-top: 3mm; font-size: 0.9em; }
+{{end}}
+<div class="top">
+  <div>
+    <div class="courier">{{upper .Doc.courier_company}}</div>
+    <div class="service">{{upper .Doc.courier_service}}</div>
+  </div>
+  <div class="from-org">{{with .Letterhead}}{{.legal_name}}{{end}}</div>
+</div>
+<div class="wb">
+  {{if .Doc.waybill}}
+  {{with barcode .Doc.waybill}}<img src="{{.}}" alt="Barcode resi {{$.Doc.waybill}}">{{end}}
+  <div class="no">{{.Doc.waybill}}</div>
+  {{else}}
+  <div class="wait">Resi belum terbit. Cetak ulang label ini setelah Biteship mengirim nomor resi.</div>
+  {{end}}
+</div>
+<div class="parties">
+  <div class="to">
+    <div class="k">Penerima</div>
+    <div class="name">{{.Doc.recipient_name}}</div>
+    <div>{{.Doc.recipient_phone}}</div>
+    <div class="addr">{{.Doc.destination_address}}</div>
+    <div><strong>{{.Doc.destination_postal_code}}</strong></div>
+  </div>
+  <div>
+    <div class="k">Pengirim</div>
+    <div class="name">{{.Doc.origin_name}}</div>
+    <div>{{.Doc.origin_phone}}</div>
+    <div class="addr">{{.Doc.origin_address}}</div>
+    <div>{{.Doc.origin_postal_code}}</div>
+  </div>
+</div>
+<div class="facts">
+  <div><div class="k">Berat</div><div class="v">{{number .Doc.parcel_weight}} gram</div></div>
+  <div><div class="k">Surat jalan</div><div class="v">{{.Doc.delivery_note}}</div></div>
+  <div><div class="k">Referensi</div><div class="v">{{.Doc.name}}</div></div>
+</div>
+{{if .Doc.insured_value}}<div class="insured">Diasuransikan</div>{{end}}
+{{if eq (printf "%v" .Doc.state) "cancelled"}}<p class="state"><strong>Pengiriman ini dibatalkan. Jangan tempel label ini.</strong></p>{{end}}

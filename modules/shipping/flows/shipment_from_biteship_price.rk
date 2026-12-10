@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Biteship's order.price (connector biteship, trigger order_price), confirmed with Biteship before this runs: the courier
+# re-weighed the parcel and the cost changed; the shipment takes Biteship's current cost and head office is told
+# (shared steps shipment_apply_biteship).
+name: shipment_from_biteship_price
+label: {id: Ongkir Biteship ke pengiriman kurir, en: Biteship cost onto a shipment}
+on: biteship.order_price
+if: "'reference' in event && event.reference != null && event.reference != ''"
+steps:
+  - run_flow: shipment_apply_biteship
+    with:
+      reference: event.reference
+      shipment_ref: "'shipment_ref' in event ? event.shipment_ref : null"
+      status: "'status' in event ? event.status : null"
+      waybill: "'waybill' in event ? event.waybill : null"
+      tracking_id: "'tracking_id' in event ? event.tracking_id : null"
+      link: "null"
+      driver_name: "null"
+      driver_phone: "null"
+      driver_plate: "null"
+      price: "'price' in event ? event.price : null"
