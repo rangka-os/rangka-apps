@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/config.json
+# Demo site of one whole business for a month (rangka-os#330, "Done when": a pilot business runs a full month without
+# leaving Rangka): CV Contoh Sembako Makmur (fictional) buys groceries from principals into its warehouse, sells them
+# wholesale to warungs (orders, delivery notes, invoices with PPN) and retail at its shop's cashier, pays its own staff
+# from their attendance (BPJS, PPh 21), keeps a delivery van and a chest freezer as fixed assets, reconciles its BCA
+# statement and closes the month. PKP. tests/month_one.py runs November 2026 through it.
+# Data: examples/fixtures/demo-sembako (synthetic; NIK, names and account numbers are fake).
+locale: id-ID
+currency: IDR
+timezone: Asia/Jakarta
+org: {legal_name: CV Contoh Sembako Makmur, npwp: '0000000000000012'}
+tax: {ppn_rate: 12, dpp_ratio: 11/12, pkp: true}
+orgs:
+  sembako_contoh:
+    name: CV Contoh Sembako Makmur
+    code: CSM
+    config:
+      org: {legal_name: CV Contoh Sembako Makmur, npwp: '0000000000000012'}
+      tax: {pkp: true}
+apps: [grosir_distribusi, kasir, karyawan_gaji, absen_karyawan, pembukuan]
+plan: usaha
+ai: {enabled: false, auto_apply: never, approvers: [owner]}

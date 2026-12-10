@@ -1,0 +1,51 @@
+# Synthetic demo data for CV Contoh Sembako Makmur, a fictional grocery wholesaler with a shop. No real people,
+# businesses, brands or barcodes; NIK, NPWP and account numbers are fake. Stock, balances, documents and the month's
+# work are made by tests/month_one.py through the API, not seeded.
+uom:
+  - {name: UOM-001, uom_name: Dus, coretax_unit: UM.0022}
+  - {name: UOM-002, uom_name: Karung, coretax_unit: UM.0033}
+  - {name: UOM-003, uom_name: Karton, coretax_unit: UM.0037}
+  - {name: UOM-004, uom_name: Bulan}
+  - {name: UOM-005, uom_name: Unit}
+item_category:
+  - {name: KTG-001, category_name: Beras dan gula}
+  - {name: KTG-002, category_name: Minyak goreng}
+  - {name: KTG-003, category_name: Mi instan}
+outlet:
+  - {name: OUT-01, outlet_name: Gudang Contoh Sembako, code: GDG, location_type: warehouse, city: Bandung, address: Jl. Contoh Pasar No. 12, is_head_office: true, active: true, lat: -6.9175, lng: 107.6191, radius_m: 100, work_start: '07:00', work_end: '16:00', late_grace_min: 10}
+  - {name: OUT-02, outlet_name: Toko Contoh Sembako, code: TKO, location_type: store, supply_from: OUT-01, city: Bandung, address: Jl. Contoh Pasar No. 14, sales_source: kasir, rounding_unit: '0', rounding_mode: nearest, active: true, lat: -6.9178, lng: 107.6195, radius_m: 100, work_start: '08:00', work_end: '17:00', late_grace_min: 10}
+user:
+  - {name: USR-001, full_name: Lina Contoh, role: finance_manager, email: lina@contohsembako.test, employee_no: KRY-001, attendance_exempt: true}
+  - {name: USR-002, full_name: Hendra Contoh, role: head_office, email: hendra@contohsembako.test, employee_no: KRY-002, attendance_exempt: false}
+  - {name: USR-003, full_name: Ayu Contoh, role: cashier, email: ayu@contohsembako.test, employee_no: KRY-003, attendance_exempt: false}
+  - {name: USR-004, full_name: Asep Contoh, role: field_sales, email: asep@contohsembako.test, employee_no: KRY-004, attendance_exempt: true}
+worker:
+  - {name: WRK-0001, worker_name: Lina Contoh, employee_no: KRY-001, role_title: Keuangan, cost_day_rate: 0, overtime_cost_rate: 0, employee: USR-001, active: true}
+  - {name: WRK-0002, worker_name: Hendra Contoh, employee_no: KRY-002, role_title: Kepala gudang, cost_day_rate: 0, overtime_cost_rate: 0, employee: USR-002, active: true}
+  - {name: WRK-0003, worker_name: Ayu Contoh, employee_no: KRY-003, role_title: Kasir, cost_day_rate: 0, overtime_cost_rate: 0, employee: USR-003, active: true}
+  - {name: WRK-0004, worker_name: Asep Contoh, employee_no: KRY-004, role_title: Salesman, cost_day_rate: 0, overtime_cost_rate: 0, employee: USR-004, active: true}
+payroll_profile:
+  - {name: PGJ-0001, worker: WRK-0001, nik: '9999320000000001', has_tax_id: true, ptkp_status: k1, pay_basis: monthly, employment: permanent, monthly_salary: 7000000, fixed_allowance: 500000, daily_allowance: 0, bpjs_tk: true, bpjs_jp: true, bpjs_kes: true, bank_name: Bank Contoh, bank_account: '0012000001', active: true}
+  - {name: PGJ-0002, worker: WRK-0002, nik: '9999320000000002', has_tax_id: true, ptkp_status: k2, pay_basis: monthly, employment: permanent, monthly_salary: 5000000, fixed_allowance: 300000, daily_allowance: 0, bpjs_tk: true, bpjs_jp: true, bpjs_kes: true, bank_name: Bank Contoh, bank_account: '0012000002', active: true}
+  - {name: PGJ-0003, worker: WRK-0003, nik: '9999320000000003', has_tax_id: true, ptkp_status: tk0, pay_basis: monthly, employment: permanent, monthly_salary: 4300000, fixed_allowance: 200000, daily_allowance: 0, bpjs_tk: true, bpjs_jp: true, bpjs_kes: true, bank_name: Bank Contoh, bank_account: '0012000003', active: true}
+  - {name: PGJ-0004, worker: WRK-0004, nik: '9999320000000004', has_tax_id: true, ptkp_status: tk1, pay_basis: monthly, employment: permanent, monthly_salary: 4500000, fixed_allowance: 400000, daily_allowance: 0, bpjs_tk: true, bpjs_jp: true, bpjs_kes: true, bank_name: Bank Contoh, bank_account: '0012000004', active: true}
+vendor:
+  # the opening stock comes in on a goods receipt from "Saldo awal" (journaled against Ekuitas saldo awal)
+  - {name: VND-0000, vendor_name: Saldo awal, city: Bandung, pkp: false, payment_days: 0}
+  - {name: VND-0001, vendor_name: PT Contoh Prinsipal Pangan, city: Jakarta, npwp: '0000000000000101', pkp: true, payment_days: 30}
+  - {name: VND-0002, vendor_name: PT Contoh Minyak Nusantara, city: Bekasi, npwp: '0000000000000102', pkp: true, payment_days: 14}
+  - {name: VND-0003, vendor_name: Perumda Contoh Air dan Listrik, city: Bandung, pkp: false, payment_days: 0}
+  - {name: VND-0004, vendor_name: CV Contoh Pendingin, city: Bandung, npwp: '0000000000000104', pkp: true, payment_days: 0}
+item:
+  - {name: BRG-0001, item_name: Beras premium 25 kg, sku: CSM-0001, category: KTG-001, kind: good, stock_uom: UOM-002, standard_cost: 300000, rate: 350000, rate_wholesale: 340000, rate_agent: 335000, default_vendor: VND-0001}
+  - {name: BRG-0002, item_name: Gula pasir 50 kg, sku: CSM-0002, category: KTG-001, kind: good, stock_uom: UOM-002, standard_cost: 700000, rate: 780000, rate_wholesale: 760000, rate_agent: 750000, default_vendor: VND-0001}
+  - {name: BRG-0003, item_name: Minyak goreng 2 liter isi 6, sku: CSM-0003, category: KTG-002, kind: good, stock_uom: UOM-003, standard_cost: 180000, rate: 210000, rate_wholesale: 200000, rate_agent: 195000, default_vendor: VND-0002}
+  - {name: BRG-0004, item_name: Mi instan goreng isi 40, sku: CSM-0004, category: KTG-003, kind: good, stock_uom: UOM-001, standard_cost: 100000, rate: 120000, rate_wholesale: 115000, rate_agent: 110000, default_vendor: VND-0001}
+  # services and the asset on bills (rent, power), the balances of old invoices and bills, and the chest freezer
+  - {name: BRG-0901, item_name: Sewa ruko toko, kind: service, stock_uom: UOM-004, rate: 0}
+  - {name: BRG-0902, item_name: Listrik dan air, kind: service, stock_uom: UOM-004, rate: 0}
+  - {name: BRG-0903, item_name: Saldo tagihan lama, kind: service, stock_uom: UOM-005, rate: 0}
+  - {name: BRG-0904, item_name: Freezer box 300 liter, kind: service, stock_uom: UOM-005, rate: 0}
+customer:
+  - {name: CUST-0001, customer_name: Warung Contoh Barokah, salesman: USR-004, price_tier: wholesale, city: Bandung, address: Jl. Contoh Barokah No. 1, route_day: mon_thu, credit_limit: 50000000, payment_days: 14, phone: '+62 812 0000 1201', nik: '9999320000000201'}
+  - {name: CUST-0002, customer_name: Toko Contoh Sumber Rezeki, salesman: USR-004, price_tier: wholesale, city: Cimahi, address: Jl. Contoh Rezeki No. 2, route_day: tue_fri, credit_limit: 50000000, payment_days: 30, phone: '+62 812 0000 1202', npwp: '0000000000000202'}

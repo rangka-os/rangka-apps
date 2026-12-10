@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/letterhead.json
+# Letterhead of the fictional CV Contoh Sembako Makmur.
+legal_name: CV Contoh Sembako Makmur
+tagline: Sembako grosir dan eceran
+address: |
+  Jl. Contoh Pasar No. 12
+  Bandung 40000
+phone: '+62 22 000 0012'
+email: halo@contohsembako.test
+website: contohsembako.test
+signatory: {name: Nama Penandatangan, title: Pemilik}
+footer: {id: Terima kasih atas kepercayaan Anda}

@@ -81,6 +81,7 @@ examples/sites/<site>/              example installations: system.rk, features.r
 examples/fixtures/<dir>/            their demo data (`demo-jasa` seeds the first PT, `demo-jasa-pelatihan` the second; see below)
 scripts/                            validate.sh (both validators over every site), lib.sh (finds rangka-os and the kernel binary)
 tests/day_one.py                    integration test against a live kernel (`python3 tests/day_one.py --site kopi-senja|demo-jasa|demo-fnb|demo-ritel`)
+tests/month_one.py                  one business through a whole month, opening to period close (demo-sembako; kernel serve --today)
 docs/kernel-hooks.md                what each hook the modules declare does in the kernel, and the table of kernel gaps
 docs/permissions.md                 the permission matrix every model declares
 ```
@@ -118,8 +119,18 @@ submitted document keeps its rate when the config changes later. Sales side `tax
   for today, so the 30-day dashboards and the slow-mover list have data. `python3 tests/day_one.py --site demo-ritel --keep` leaves the
   server running with that month of data for a walkthrough.
 
+- `demo-sembako`: CV Contoh Sembako Makmur (org `sembako_contoh`, code `CSM`, PKP), a grocery wholesaler with a warehouse and a shop:
+  grosir_distribusi, kasir, karyawan_gaji, absen_karyawan and pembukuan on one site. Its fixtures hold masters only;
+  `tests/month_one.py` runs November 2026 through it (rangka-os#330): opening balances (stock from "Saldo awal", an opening
+  invoice and bill, the van with its depreciation, October's taxes owed), purchases received and billed, customer orders delivered
+  and invoiced, cashier days, a transfer, a stock count and a write-off, utilities, a fixed asset on a bill, an expense claim, taxes
+  and BPJS deposited (Kas dan bank lain-lain), attendance every working day, the payroll from it, depreciation, the bank statement
+  reconciled, the PPN recap and Coretax file, the trial balance, P&L and balance sheet, stock and aging against the books, then
+  Tutup buku. The kernel is restarted on each day with `serve --dev-open --today`, so every document carries its own date; every
+  figure is worked out in the test from the documents. A kernel without `--today` skips it.
+
 `python3 tests/day_one.py --site demo-jasa|demo-fnb|demo-ritel|kopi-senja` runs the integration test; `--only <text>` runs the
-scenarios whose function name contains the text.
+scenarios whose function name contains the text. `python3 tests/month_one.py [--keep]` runs the month (about a minute).
 
 ## Try it
 

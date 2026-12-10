@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/features.json
+# One plan with every piece the business uses; the numbers are examples, not a pricing call.
+plans:
+  - name: usaha
+    label: {id: Usaha, en: Business}
+    apps: [grosir_distribusi, kasir, karyawan_gaji, absen_karyawan, pembukuan]
+    capabilities: [realtime, queue, scheduler, files, search, notify_email, api]
+    limits: {users: 15, staff: 30, outlets: 3, storage_mb: 10240, ai_credits_month: 0}

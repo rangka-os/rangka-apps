@@ -156,3 +156,8 @@ jobs:
       - name: day_one demo-salon
         working-directory: rangka-apps
         run: python tests/day_one.py --site demo-salon
+      # One business through a whole calendar month (rangka-os#330): November in demo-sembako, opening balances to the
+      # period close, on the kernel's business clock (serve --dev-open --today). Skipped by a kernel without --today.
+      - name: month_one demo-sembako
+        working-directory: rangka-apps
+        run: python tests/month_one.py
