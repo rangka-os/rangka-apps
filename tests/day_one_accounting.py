@@ -15,7 +15,8 @@ from collections import defaultdict
 H = {}
 
 STOCK_VOUCHERS = ("goods_receipt", "outlet_sales", "stock_adjustment", "stock_count", "stock_transfer",
-                  "stock_transfer_receipt", "delivery_note", "sales_return", "outlet_return", "production_batch", "pos_sale")
+                  "stock_transfer_receipt", "delivery_note", "sales_return", "outlet_return", "production_batch", "pos_sale",
+                  "purchase_return")
 
 
 def bind(m):
@@ -122,9 +123,19 @@ def expected_pl(api, d0, d1):
         value = fifo.get(mv["name"], mv["value"])
         if mv["voucher_type"] in ("sales_return", "outlet_return"):
             e["cogs"] -= value
+        elif mv["voucher_type"] == "purchase_return":       # goods sent back: their stock value against the price returned
+            e["stock_loss"] -= value
         elif mv["voucher_type"] in ("stock_count", "production_batch") or (
                 mv["voucher_type"] == "stock_adjustment" and adj_reason.get(mv["voucher"]) != "consignment_return"):
             e["stock_loss"] -= value
+    # a purchase return (module procurement): 5-1200 takes the purchase price returned (net of PPN) against the stock
+    # value that left (above); a business that is not PKP gets the PPN of a billed return back off HPP, as its bill
+    # booked it there
+    for r in docs(api, "purchase_return") if has(api, "purchase_return") else []:
+        if inm(r["return_date"]):
+            e["stock_loss"] -= r["return_value"]
+            if not org_pkp(api):
+                e["cogs"] -= r["ppn"]
     for t in docs(api, "timesheet"):
         if inm(t["work_date"]):
             e["direct_labour"] += t["cost_amount"] or 0
@@ -232,6 +243,9 @@ def expected_balances(api, d1):
     for b in docs(api, "vendor_bill"):
         if upto(b["bill_date"]):
             pay += b["amount_due"] - (b["dpp"] if bill_kind(b, stock) == "stock" else 0)
+    for r in docs(api, "purchase_return") if has(api, "purchase_return") else []:   # module procurement: the nota retur
+        if upto(r["return_date"]):                       # off Utang usaha (billed part) and Utang belum ditagih (the rest)
+            pay -= r["return_total"]
     for x in docs(api, "asset_disposal"):                # an asset sold on credit (module fixed_assets)
         if upto(x["disposal_date"]) and x.get("received_in") == "receivable":
             recv += x["proceeds"]

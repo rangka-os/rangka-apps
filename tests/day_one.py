@@ -3247,7 +3247,8 @@ MATRIX = {
     "goods_receipt": {"purchasing_manager": _ALL, "head_office": _ALL | {"import"}, "outlet_staff": _RCWS},
     "lead": _PIPE, "deal": _PIPE, "activity": _PIPE,
     "recipe": {"head_office": {"read", "create", "write", "delete", "export"}, "outlet_staff": _R},
-    "stock_move": {"head_office": {"read", "export"}, "outlet_staff": _R, "sales_manager": _R},   # sales: delivery_note, sales_return moves only
+    # sales: delivery_note, sales_return moves only; purchasing: purchase_return moves only
+    "stock_move": {"head_office": {"read", "export"}, "outlet_staff": _R, "sales_manager": _R, "purchasing_manager": _R},
     # accounting: journal lines are append_only (contract 0026), so /meta reports no create for anyone; the posting flows
     # of every submitting role still create them. Non-finance roles read only the lines of their own documents.
     "gl_entry": {"finance_manager": {"read", "export"}, "head_office": {"read", "export"}, "sales_manager": _R,
@@ -6090,6 +6091,7 @@ import day_one_appointments  # noqa: E402
 import day_one_offline  # noqa: E402
 import day_one_lots  # noqa: E402
 import day_one_fifo  # noqa: E402
+import day_one_purchasing  # noqa: E402
 day_one_grosir.bind(sys.modules[__name__])
 day_one_produksi.bind(sys.modules[__name__])
 day_one_accounting.bind(sys.modules[__name__])
@@ -6130,6 +6132,7 @@ day_one_appointments.bind(sys.modules[__name__])   # also registers demo-salon (
 day_one_offline.bind(sys.modules[__name__])   # after day_one_pos (CTX kernel and org)
 day_one_lots.bind(sys.modules[__name__])
 day_one_fifo.bind(sys.modules[__name__])
+day_one_purchasing.bind(sys.modules[__name__])
 day_one_approval_presets.bind(sys.modules[__name__])
 
 SCENARIOS = {
@@ -6191,6 +6194,10 @@ for _site, _extra in day_one_lots.SCENARIOS.items():
     SCENARIOS[_site][_i:_i] = _extra
 # FIFO valuation (rangka-apps#168): after lots, before the permission matrix and the books
 for _site, _extra in day_one_fifo.SCENARIOS.items():
+    _i = SCENARIOS[_site].index(scenario_permissions)
+    SCENARIOS[_site][_i:_i] = _extra
+# supplier RFQs, quotations and purchase returns (rangka-apps#170): after FIFO, before the permission matrix and the books
+for _site, _extra in day_one_purchasing.SCENARIOS.items():
     _i = SCENARIOS[_site].index(scenario_permissions)
     SCENARIOS[_site][_i:_i] = _extra
 # fixed assets (module fixed_assets, rangka-apps#113): before the permission matrix and the books
