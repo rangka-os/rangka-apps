@@ -13,8 +13,9 @@ the local mocks (tests/check_bca_mock.py, tests/check_flip_mock.py):
   data and token, from flip/fixtures/disbursement_done*.json with our line names): the kernel checks the token, emits the
   event and runs every flow on it (payout_line_done, gl_payout_line_post).
 Covered: a payroll batch filled from the run's submitted payslips (bank code read from the bank name, a slip without an
-account left out), submit refused until every row has a bank code, one line per row named <batch>-<nn>, the owner's
-approval before anything is sent, one create_disbursement per line with the line as the key, DONE and CANCELLED
+account left out), submit refused until every row has a bank code, one line per row named <batch>-<nn>, every account
+checked with Flip before the owner is asked (refused here for missing keys: the reason on each line, which is still
+sent), the owner's approval before anything is sent, one create_disbursement per line with the line as the key, DONE and CANCELLED
 callbacks, a redelivered callback booking nothing more, the batch reconciled, the journals (Utang upah, fee, bank) with
 cost centers, a wrong token refused, a callback for an unknown transfer told to the owner, a second batch of the run
 paying only the failed slip, a rejected batch sending nothing after a late approval; a supplier batch over a bill (over
@@ -127,6 +128,12 @@ def editable(rows, **over):
 def submit_batch(cl, name):
     st, resp = cl.call("POST", f"/api/v1/r/payout_batch/{urllib.parse.quote(name, safe='')}/transition", {"transition": "ajukan"})
     return st, resp
+
+
+def approval_after(api, before, timeout=30):
+    """Wait for the approval request of a batch just submitted: payout_batch_send checks every line's account with Flip
+    first (one queued call after the other, rangka-os contract 0139), then asks the owner."""
+    return wait_for(lambda: len(flow_approval(api)) > before, timeout=timeout)
 
 
 def approve_latest(api, label):
@@ -297,9 +304,14 @@ def scenario_payouts_payroll(api):
     eq("payouts: the lines carry the rows (payslip, bank, account, amount, kind)",
        sorted((l["payslip"], l["bank_code"], l["account_number"], l["amount"], l["kind"]) for l in lines),
        sorted((r["payslip"], r["bank_code"], r["account_number"], r["amount"], "payroll") for r in fixed))
-    eq("payouts: the owner has one more approval waiting", len(flow_approval(api)), approvals_before + 1)
+    approval_after(api, approvals_before)
+    eq("payouts: once every account was checked, the owner has one more approval waiting", len(flow_approval(api)), approvals_before + 1)
     inq = [j for j in call_jobs(api, "bank_account_inquiry") if str((j.get("args") or {}).get("input", {}).get("inquiry_key", "")).startswith(f"INQ-{B}-")]
     eq("payouts: Flip is asked for each account's holder before the approval", len(inq), 3)
+    lines = lines_of(api, B)
+    check("payouts: without Flip keys every check fails and says so on its line (bank_holder empty), the line still waits",
+          all(l["status"] == "pending" and l["bank_holder"] == "" and l["inquiry_status"] == "" and l["inquiry_error"].startswith("Cek rekening gagal: ")
+              and not l["holder_mismatch"] for l in lines), [(l["name"], l["inquiry_error"]) for l in lines])
     eq("payouts: nothing is sent before the owner approves", [j for j in call_jobs(api, "create_disbursement")
                                                               if str((j.get("args") or {}).get("input", {}).get("payout_ref", "")).startswith(B)], [])
     l1 = lines[0]
@@ -374,9 +386,11 @@ def scenario_payouts_payroll(api):
     eq("payouts: a second batch of the run fills only the failed slip", [r["payslip"] for r in c.get("rows") or []], [l2.get("payslip")])
     if c.get("rows"):
         st, r = fm.patch("payout_batch", c["name"], {"rows": editable(c["rows"][:1], bank_code="bni", account_number="5550009999")})
+        before = len(flow_approval(api))
         st, resp = submit_batch(fm, c["name"])
         C = rec(resp).get("name", "")
         check("payouts: finance submits it with the corrected account", st == 200 and rec(resp).get("state") == "submitted", (st, resp))
+        approval_after(api, before)
         st, resp = fm.call("POST", f"/api/v1/r/payout_batch/{urllib.parse.quote(C, safe='')}/transition", {"transition": "tolak"})
         check("payouts: finance rejects it before the owner approves", st == 200 and rec(resp).get("state") == "rejected", (st, resp))
         eq("payouts: its line is cancelled", [l["status"] for l in lines_of(api, C)], ["cancelled"])
@@ -424,9 +438,11 @@ def scenario_payouts_supplier(api):
     st, r = fm.patch("payout_batch", b["name"], {"rows": [dict(row)]})
     got = rec(fm.get("payout_batch", b["name"]))
     eq("supplier: a row's amount defaults to what the bill still owes", [x["amount"] for x in got.get("rows") or []], [owed])
+    before = len(flow_approval(api))
     st, resp = submit_batch(fm, b["name"])
     B = rec(resp).get("name", "")
     check("supplier: finance submits the supplier batch", st == 200 and rec(resp).get("state") == "submitted", (st, resp))
+    approval_after(api, before)
     st, o = fm.create("payout_batch", {"kind": "supplier", "rows": [dict(row, amount=1000)]})
     st, resp = submit_batch(fm, o.get("name", ""))
     check("supplier: the same bill in another live batch is refused", st == 422 and "bill_in_batch" in rules(resp), (st, resp))

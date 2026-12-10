@@ -1,15 +1,17 @@
 """Day-one scenarios of module shipping on demo-grosir: a delivery note sent by courier through Biteship.
 
 Loaded by tests/day_one.py (bind() hands over its helpers), after the grosir scenarios (members and opening stock).
-Nothing reaches Biteship: create_order and cancel_order stay in the kernel's job queue, where the scenarios read what
-would go, and Biteship's webhooks are fed to the flows as the connector emits them after its confirm with Biteship
+Nothing reaches Biteship: the site has no Biteship key, so Cek ongkir and Pesan kurir answer with the refused call's
+reason, cancel_order stays in the kernel's job queue, where the scenarios read what would go, and Biteship's webhooks are fed to the flows as the connector emits them after its confirm with Biteship
 (confirm: get_order, rangka-connectors biteship; the confirm itself is rangka-os TestConfirmedWebhook and the emits are
 checked against fixtures by rangka connector test). The real hook route is used only where it sends nothing out: the
 dashboard's empty test POST (handshake, 200) and a request without the header secret (401).
 
 Covered: no sender address refuses the submit; a note by courier needs courier, service, weight, postal code and phone;
-submit makes one shipment and queues one create_order whose reference is the shipment's name, sender from the
-location's address, parcel as one package (insured only when asked); an own-driver note makes none; Biteship's
+submit makes one shipment, Belum dipesan, sender from the location's address, and sends nothing to Biteship (booking is
+the Cek ongkir and Pesan kurir buttons: their answers against a local Biteship are tests/day_one_action_calls.py); the
+pick stays editable until Biteship has the order, then is locked; without keys Cek ongkir writes why; an own-driver
+note makes none; Biteship's
 confirmed status moves the shipment booked, picking up, on the way, delivered (delivered_at once), never back; the
 waybill and driver arrive; a re-weigh changes the cost and tells head office once; an order that is not ours, or whose
 order id differs, changes nothing; a delivered note cannot be cancelled; courier not found fails the shipment and tells
@@ -161,26 +163,28 @@ def scenario_shipping_book_on_submit(api):
         return
     dn = resp["name"]
     sh = shipments_of(api, dn)
-    check("one shipment for the note: waiting for Biteship, courier and service in Biteship's lower case, weight, recipient, sender copied",
-          len(sh) == 1 and sh[0]["state"] == "requested" and sh[0]["courier_company"] == "jne" and sh[0]["courier_service"] == "reg"
-          and sh[0]["parcel_weight"] == 4500 and sh[0]["recipient_name"] == "Toko Kirim Kurir"
-          and sh[0]["origin_name"] == "Gudang Contoh" and sh[0]["origin_postal_code"] == "40132" and (sh[0].get("request_job") or 0) > 0, sh)
+    check("one shipment for the note: Belum dipesan, the note's courier and service in Biteship's lower case as the pick, weight, recipient, sender copied",
+          len(sh) == 1 and sh[0]["state"] == "new" and sh[0]["courier_company"] == "jne" and sh[0]["courier_service"] == "reg"
+          and sh[0]["parcel_weight"] == 4500 and sh[0]["recipient_name"] == "Toko Kirim Kurir" and sh[0]["rates"] == []
+          and sh[0]["origin_name"] == "Gudang Contoh" and sh[0]["origin_postal_code"] == "40132" and not sh[0].get("request_job"), sh)
     if not sh:
         return
     s = sh[0]
-    cs = [c for c in calls(api, "create_order") if c.get("reference") == s["name"]]
-    item = (cs[0].get("items") or [{}])[0] if cs else {}
-    check("one create_order queued: reference is the shipment, jne reg, postal codes as numbers, area left out, one package of the note's weight and value, not insured",
-          len(cs) == 1 and cs[0].get("courier_company") == "jne" and cs[0].get("courier_type") == "reg"
-          and cs[0].get("origin_postal_code") == 40132 and cs[0].get("destination_postal_code") == 40617 and cs[0].get("origin_area_id") is None
-          and cs[0].get("collection_method") == "pickup" and cs[0].get("insured_value") is None and cs[0].get("destination_contact_phone") == "081300000000"
-          and item.get("weight") == 4500 and item.get("quantity") == 1 and item.get("value") == round(s["package_value"]), cs)
+    check("the submit sends nothing to Biteship (booking is Pesan kurir)", not calls(api, "create_order") and not calls(api, "get_rates"), calls(api, "create_order"))
     CTX["ship_dn"], CTX["ship"] = dn, s["name"]
     st, r = hq.patch("shipment", s["name"], {"courier_company": "sicepat"})
-    check("what was booked is set once: changing the courier -> refused", st in (409, 422), (st, r))
+    st2, r2 = hq.patch("shipment", s["name"], {"courier_company": "jne"})
+    check("the pick is editable before booking (sicepat, then back to jne)", st == 200 and st2 == 200 and api.get("shipment", s["name"])["courier_company"] == "jne", (st, r, st2, r2))
+    st, out = hq.call("POST", f"/api/v1/r/shipment/{Api.q(s['name'])}/actions/cek_ongkir", {})
+    got = api.get("shipment", s["name"])
+    check("Cek ongkir without a Biteship key: the refused call's reason on the shipment, no rates, still Belum dipesan",
+          st == 200 and got["rates"] == [] and got["rates_error"].startswith("Cek ongkir gagal: ") and got["state"] == "new"
+          and (out or {}).get("message", "").startswith("Cek ongkir gagal: "), (st, out, got))
+    st, out = hq.call("POST", f"/api/v1/r/shipment/{Api.q(s['name'])}/actions/pesan_kurir", {})
+    check("Pesan kurir is not offered without rates -> refused, nothing booked", st >= 400 and api.get("shipment", s["name"])["shipment_ref"] == "", (st, out))
     st, r = hq.patch("shipment", s["name"], {"state": "delivered", "waybill": "PALSU"})
     got = api.get("shipment", s["name"])
-    check("people cannot move the state or write a waybill (read-only: refused or ignored)", got["state"] == "requested" and got["waybill"] == "", (st, r, got))
+    check("people cannot move the state or write a waybill (read-only: refused or ignored)", got["state"] == "new" and got["waybill"] == "", (st, r, got))
     asep = CTX.get("asep")
     if asep:
         st, r = asep.create("shipment", {"delivery_note": dn})
@@ -196,8 +200,8 @@ def scenario_shipping_book_on_submit(api):
     st, ins = hq.verb("delivery_note", ins["name"], "submit")
     si = shipments_of(api, ins.get("name", "x"))
     ci = [c for c in calls(api, "create_order") if si and c.get("reference") == si[0]["name"]]
-    check("an insured note: insured_value is the note's value with VAT", st == 200 and len(ci) == 1 and si[0]["insured_value"] > 0
-          and ci[0].get("insured_value") == round(api.get("delivery_note", ins["name"])["delivery_total"]), (st, si, ci))
+    check("an insured note: insured_value is the note's value with VAT, nothing sent", st == 200 and not ci and si[0]["insured_value"] > 0
+          and si[0]["insured_value"] == api.get("delivery_note", ins["name"])["delivery_total"], (st, si, ci))
     CTX["ship_ins_dn"], CTX["ship_ins"] = ins.get("name"), (si[0]["name"] if si else None)
 
 
@@ -211,6 +215,9 @@ def scenario_shipping_status_to_delivered(api):
     got = api.get("shipment", s)
     check("confirmed -> Dipesan, Biteship's order id and cost", st == 200 and got["state"] == "booked" and got["shipment_ref"] == "ord-" + s
           and got["price"] == 18000 and got["courier_status"] == "confirmed", (st, out, got))
+    st, r = hq.patch("shipment", s, {"courier_company": "sicepat"})
+    check("once Biteship has the order the courier is locked -> 422 courier_locked", refused(st, r, "courier_locked")
+          and api.get("shipment", s)["courier_company"] == "jne", (st, r))
     biteship(api, "order_status", **status_event(s, "allocated", driver_name="Kurir Contoh", driver_phone="081200000000", driver_plate="D 0000 XX"))
     got = api.get("shipment", s)
     check("allocated -> Kurir menjemput, with the driver", got["state"] == "picking_up" and got["driver_name"] == "Kurir Contoh" and got["driver_plate"] == "D 0000 XX", got)
@@ -269,13 +276,13 @@ def scenario_shipping_failed_rebook_cancel(api):
     st, out = biteship(api, "order_status", **status_event(s1, "courier_not_found", price=15000))
     check("the same failure again: told once", not told(out, "courier_not_found"), out)
     st, s2 = hq.create("shipment", {"delivery_note": dn})
-    check("book again by hand -> 201, courier and parcel from the note, a new reference queued",
-          st == 201 and s2.get("courier_company") == "jne" and s2.get("parcel_weight") == 4500
-          and len([c for c in calls(api, "create_order") if c.get("reference") == s2.get("name")]) == 1, (st, s2))
+    check("book again by hand -> 201, courier and parcel from the note, Belum dipesan, nothing sent until Pesan kurir",
+          st == 201 and s2.get("courier_company") == "jne" and s2.get("parcel_weight") == 4500 and s2.get("state") == "new"
+          and not [c for c in calls(api, "create_order") if c.get("reference") == s2.get("name")], (st, s2))
     if st != 201:
         return
     s2 = s2["name"]
-    eq("the new shipment has its sender copied by the booking", api.get("shipment", s2)["origin_name"], "Gudang Contoh")
+    eq("the new shipment has its sender copied", api.get("shipment", s2)["origin_name"], "Gudang Contoh")
     # Minta batal before Biteship confirmed: cancelled at once; a late confirmation is cancelled at Biteship
     st, r = hq.patch("shipment", s2, {"cancel_requested": True, "cancel_reason": "Pelanggan minta ditunda"})
     got = api.get("shipment", s2)
