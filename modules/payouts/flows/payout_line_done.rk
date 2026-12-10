@@ -58,6 +58,8 @@ steps:
       {l.failure_reason}. Uang dan biayanya kembali ke deposit Flip. Betulkan rekeningnya lalu bayar lewat batch baru.
   - if: "event.paid_out == true && l.kind == 'supplier' && l.vendor != '' && l.payment == '' && app_installed('payments')"
     then:
+      # a line without a bill (or without module procurement) skips the find: bill is null then, not undeclared
+      - set: {bill: 'null'}
       - find: vendor_bill
         if: "app_installed('procurement') && l.vendor_bill != ''"
         where: "name == l.vendor_bill && docstatus == 1"
