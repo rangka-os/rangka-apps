@@ -16,14 +16,17 @@ by day on the same database), so documents carry their own dates the way they wo
 paid on its day, staff clock in on the day, the depreciation and the period close wait until the month is over.
 
 Opening (31 October): opening stock from "Saldo awal", an old invoice and an old bill still open, the delivery van with
-its depreciation, cash, bank, capital and October's taxes and BPJS owed; October is closed. November: two purchase
-orders received and billed (one paid), three customer orders delivered and invoiced (two collected), five cashier days
-at the shop, a transfer to the shop, a stock count and a damage write-off, the shophouses' rent with PPh 4(2) withheld and
-deposited, a chest freezer bought on a bill,
+its depreciation, cash, bank, capital and October's taxes and BPJS owed; PP 55 set; October is closed. November, a
+month of a grocery wholesaler turning over about Rp 390 juta at a modest profit: two purchase orders received and
+billed (one paid), four customer orders delivered (one by the salesman) and invoiced by finance from the order (two
+collected), the shop's cashier every working day (cash and QRIS; each day's QRIS settled by the acquirer the next
+working day net of its fee and matched on the statement), a transfer to the shop, a stock count and a damage
+write-off, the shophouses' rent with PPh 4(2) withheld and deposited, electricity, a chest freezer bought on a bill,
 an expense claim, October's taxes and BPJS deposited, cash taken to the bank, staff attendance every working day, the
-payroll (BPJS, PPh 21) from the attendance, depreciation, the bank statement reconciled, the PPN recap and Coretax file,
-then the month closed. Every figure is asserted exactly, worked out here from the documents (the stock moving average,
-PPN inside a cashier price, the payroll oracle tests/payroll_oracle.py), never read back from the books it checks.
+payroll (BPJS, PPh 21) from the attendance, depreciation, the bank statement reconciled, the PPN recap and Coretax
+files, then the month closed; in December November's taxes are settled. Every figure is asserted exactly, worked out
+here from the documents (the stock moving average, PPN inside a cashier price, the payroll oracle
+tests/payroll_oracle.py), never read back from the books it checks.
 
 Each check is ok or fail (tests/day_one.py helpers); the last line reads `N ok · M gaps · K failed`, exit 1 on a fail.
 A kernel without `serve --today` cannot run the month: the script says so and exits 0 with nothing checked, as CI steps
@@ -287,15 +290,15 @@ def opening(api):
     day = "2026-10-31"
     lina, hendra = CTX["lina"], CTX["hendra"]
     # opening stock: a goods receipt from "Saldo awal" per location, at cost
-    for outlet, lines in ((GUDANG, [(BARAS, 100, 300_000), (GULA, 40, 700_000), (MINYAK_G, 150, 180_000), (MI, 200, 100_000)]),
-                          (TOKO, [(MINYAK_G, 30, 180_000), (MI, 50, 100_000)])):
+    for outlet, lines in ((GUDANG, [(BARAS, 300, 300_000), (GULA, 120, 700_000), (MINYAK_G, 500, 180_000), (MI, 600, 100_000)]),
+                          (TOKO, [(MINYAK_G, 60, 180_000), (MI, 150, 100_000)])):
         gr = make(hendra, "goods_receipt", {"vendor": SALDO, "outlet": outlet, "received_on": day,
                                             "items": [{"item": i, "qty": q, "rate": r} for i, q, r in lines]}, f"opening stock {outlet}")
         total = sum(q * r for _, q, r in lines)
         for i, q, r in lines:
             EXP_STOCK.put(outlet, i, q, q * r)
         books(f"opening stock {outlet} ({total:,})", api, gr["name"], {"11400": total, "31900": -total}, day)
-    eq("opening stock value 115.400.000 (gudang 105.000.000, toko 10.400.000)", (EXP_STOCK.value(GUDANG), EXP_STOCK.value(TOKO)), (105_000_000, 10_400_000))
+    eq("opening stock value 349.800.000 (gudang 324.000.000, toko 25.800.000)", (EXP_STOCK.value(GUDANG), EXP_STOCK.value(TOKO)), (324_000_000, 25_800_000))
     # an invoice of the old books Warung Barokah still owes (Saldo awal piutang): no PPN, no revenue
     inv = make(lina, "sales_invoice", {"kind": "opening", "customer": BAROKAH, "posting_date": day, "due_date": "2026-11-14",
                                         "items": [{"item": SALDO_ITEM, "description": "Sisa faktur lama 0921/X/2026", "qty": 1, "rate": 11_100_000}]},
@@ -339,85 +342,93 @@ def opening(api):
 
 
 def day_events():
-    """Events of the month by date (Mon-Sat; 1 Nov 2026 is a Sunday). Attendance runs every working day apart."""
+    """Events of the month by date (Mon-Sat; 1 Nov 2026 is a Sunday). Attendance, the shop's cashier day and the
+    settlement of the previous working day's QRIS run every working day apart (main)."""
     return {
-        "2026-11-02": [rent, po_one, pos_day(1, [[(MI, 5), (MINYAK_G, 2)], [(MI, 3)]], 0)],
+        "2026-11-02": [rent, po_one],
         "2026-11-03": [order_one, bpjs_october],
         "2026-11-04": [receive_one, deliver_one],
         "2026-11-05": [bill_one, transfer_to_shop],
         "2026-11-06": [receive_transfer, order_two],
         "2026-11-07": [deliver_two],
-        "2026-11-09": [invoice_two, pos_day(2, [[(MINYAK_G, 4), (MI, 10)], [(MI, 6)]], -10_000, qris={1}), po_two],
-        "2026-11-10": [receive_two, taxes_october, cash_to_bank(3_000_000), qris_settle(2)],
+        "2026-11-09": [invoice_two, po_two],
+        "2026-11-10": [receive_two, taxes_october, cash_to_bank(10_000_000)],
         "2026-11-11": [bill_two],
         "2026-11-12": [collect_opening],
-        "2026-11-16": [order_three, pos_day(3, [[(MINYAK_G, 10), (MI, 20)], [(MI, 4)]], 0, qris={1})],
-        "2026-11-17": [deliver_three, cash_to_bank(4_000_000), qris_settle(3)],
+        "2026-11-13": [electricity],
+        "2026-11-16": [order_three],
+        "2026-11-17": [deliver_three, cash_to_bank(10_000_000)],
         "2026-11-18": [collect_one],
         "2026-11-19": [stock_count, damage],
         "2026-11-20": [pay_opening_bill, freezer],
-        "2026-11-23": [pos_day(4, [[(MI, 8), (MINYAK_G, 3)], [(MINYAK_G, 2)]], 5_000, qris={1})],
-        "2026-11-24": [qris_settle(4)],
+        "2026-11-23": [order_four],
+        "2026-11-24": [deliver_four],
         "2026-11-25": [pay_bill_two],
         "2026-11-26": [expense_claim],
         "2026-11-27": [collect_three],
-        "2026-11-28": [pos_day(5, [[(MI, 10), (MINYAK_G, 5)], [(MI, 3), (MINYAK_G, 1)]], 0, qris={1})],
-        "2026-11-30": [ppn_october, pph42_november, cash_to_bank(5_000_000), bank_charges, qris_settle(5)],
+        "2026-11-30": [ppn_october, pph42_november, cash_to_bank(15_000_000), bank_charges],
     }
 
 
-RETAIL = {MINYAK_G: 210_000, MI: 120_000}
+# The shop's day at the cashier, every working day: a cash receipt and a QRIS one; the drawer is counted short on the
+# 9th and over on the 23rd.
+SHOP_DAY = [[(MINYAK_G, 4), (MI, 5)], [(MINYAK_G, 2), (MI, 3)]]
+SHOP_QRIS = {1}
+CASH_DIFF = {"2026-11-09": -10_000, "2026-11-23": 5_000}
+
+
+RETAIL = {MINYAK_G: 222_000, MI: 133_200}   # PPN inside: 200.000 and 120.000 without it
 WHOLESALE = {BARAS: 340_000, GULA: 760_000, MINYAK_G: 200_000, MI: 115_000}
 
 
 def po_one(api, day):
     po = make(api, "purchase_order", {"vendor": PRINSIPAL, "outlet": GUDANG, "order_date": day,
-                                      "items": [{"item": BARAS, "qty": 80, "rate": 300_000}, {"item": GULA, "qty": 20, "rate": 700_000}]}, "PO-1 to the principal")
-    eq("PO-1: 38.000.000 + PPN 4.180.000 = 42.180.000", (po["subtotal"], po["ppn"], po["grand_total"]), (38_000_000, 4_180_000, 42_180_000))
+                                      "items": [{"item": BARAS, "qty": 400, "rate": 300_000}, {"item": GULA, "qty": 100, "rate": 700_000}]}, "PO-1 to the principal")
+    eq("PO-1: 190.000.000 + PPN 20.900.000 = 210.900.000", (po["subtotal"], po["ppn"], po["grand_total"]), (190_000_000, 20_900_000, 210_900_000))
     CTX["po1"] = po["name"]
 
 
 def receive_one(api, day):
     gr = make(CTX["hendra"], "goods_receipt", {"purchase_order": CTX["po1"], "vendor": PRINSIPAL, "outlet": GUDANG, "received_on": day,
-                                               "items": [{"item": BARAS, "qty": 80, "rate": 300_000}, {"item": GULA, "qty": 20, "rate": 700_000}]}, "GR-1 at the warehouse")
+                                               "items": [{"item": BARAS, "qty": 400, "rate": 300_000}, {"item": GULA, "qty": 100, "rate": 700_000}]}, "GR-1 at the warehouse")
     CTX["gr1"] = gr["name"]
-    EXP_STOCK.put(GUDANG, BARAS, 80, 24_000_000)
-    EXP_STOCK.put(GUDANG, GULA, 20, 14_000_000)
-    books("GR-1", api, gr["name"], {"11400": 38_000_000, "21150": -38_000_000}, day)
+    EXP_STOCK.put(GUDANG, BARAS, 400, 120_000_000)
+    EXP_STOCK.put(GUDANG, GULA, 100, 70_000_000)
+    books("GR-1", api, gr["name"], {"11400": 190_000_000, "21150": -190_000_000}, day)
     eq("PO-1 fully received", api.get("purchase_order", CTX["po1"]).get("received_pct"), 100)
 
 
 def bill_one(api, day):
     b = make(api, "vendor_bill", {"vendor": PRINSIPAL, "purchase_order": CTX["po1"], "goods_receipt": CTX["gr1"], "bill_no": "PP/11/0451", "bill_date": day,
-                                            "items": [{"item": BARAS, "qty": 80, "rate": 300_000}, {"item": GULA, "qty": 20, "rate": 700_000}]}, "bill of PO-1", sub=False)
+                                            "items": [{"item": BARAS, "qty": 400, "rate": 300_000}, {"item": GULA, "qty": 100, "rate": 700_000}]}, "bill of PO-1", sub=False)
     b = submit(CTX["lina"], "vendor_bill", b["name"], "bill of PO-1: finance submits")
     CTX["bill1"] = b["name"]
-    eq("bill of PO-1: 42.180.000, due 5 December", (b["grand_total"], b["due_date"], b["posting"]), (42_180_000, "2026-12-05", "stock"))
-    books("bill of PO-1", api, b["name"], {"21150": 38_000_000, "11500": 4_180_000, "21100": -42_180_000}, day)
+    eq("bill of PO-1: 210.900.000, due 5 December", (b["grand_total"], b["due_date"], b["posting"]), (210_900_000, "2026-12-05", "stock"))
+    books("bill of PO-1", api, b["name"], {"21150": 190_000_000, "11500": 20_900_000, "21100": -210_900_000}, day)
 
 
 def po_two(api, day):
-    po = make(api, "purchase_order", {"vendor": MINYAK, "outlet": GUDANG, "order_date": day, "items": [{"item": MINYAK_G, "qty": 100, "rate": 190_000}]}, "PO-2 (cooking oil)")
-    eq("PO-2: 19.000.000 + PPN 2.090.000", (po["subtotal"], po["ppn"], po["grand_total"]), (19_000_000, 2_090_000, 21_090_000))
+    po = make(api, "purchase_order", {"vendor": MINYAK, "outlet": GUDANG, "order_date": day, "items": [{"item": MINYAK_G, "qty": 300, "rate": 190_000}]}, "PO-2 (cooking oil)")
+    eq("PO-2: 57.000.000 + PPN 6.270.000", (po["subtotal"], po["ppn"], po["grand_total"]), (57_000_000, 6_270_000, 63_270_000))
     CTX["po2"] = po["name"]
 
 
 def receive_two(api, day):
     gr = make(CTX["hendra"], "goods_receipt", {"purchase_order": CTX["po2"], "vendor": MINYAK, "outlet": GUDANG, "received_on": day,
-                                               "items": [{"item": MINYAK_G, "qty": 100, "rate": 190_000}]}, "GR-2 at the warehouse")
+                                               "items": [{"item": MINYAK_G, "qty": 300, "rate": 190_000}]}, "GR-2 at the warehouse")
     CTX["gr2"] = gr["name"]
-    EXP_STOCK.put(GUDANG, MINYAK_G, 100, 19_000_000)
-    books("GR-2", api, gr["name"], {"11400": 19_000_000, "21150": -19_000_000}, day)
-    eq("cooking oil at the warehouse: 100 at 180.000 + 100 at 190.000 = 200 at an average of 185.000", balance(api, GUDANG, MINYAK_G), (200, 37_000_000))
+    EXP_STOCK.put(GUDANG, MINYAK_G, 300, 57_000_000)
+    books("GR-2", api, gr["name"], {"11400": 57_000_000, "21150": -57_000_000}, day)
+    eq("cooking oil at the warehouse: 200 at 180.000 + 300 at 190.000 = 500 at an average of 186.000", balance(api, GUDANG, MINYAK_G), (500, 93_000_000))
 
 
 def bill_two(api, day):
     b = make(api, "vendor_bill", {"vendor": MINYAK, "purchase_order": CTX["po2"], "goods_receipt": CTX["gr2"], "bill_no": "MN-7781", "bill_date": day,
-                                            "items": [{"item": MINYAK_G, "qty": 100, "rate": 190_000}]}, "bill of PO-2", sub=False)
+                                            "items": [{"item": MINYAK_G, "qty": 300, "rate": 190_000}]}, "bill of PO-2", sub=False)
     b = submit(CTX["lina"], "vendor_bill", b["name"], "bill of PO-2: finance submits")
     CTX["bill2"] = b["name"]
-    eq("bill of PO-2: 21.090.000 due 25 November (14 days)", (b["grand_total"], b["due_date"]), (21_090_000, "2026-11-25"))
-    books("bill of PO-2", api, b["name"], {"21150": 19_000_000, "11500": 2_090_000, "21100": -21_090_000}, day)
+    eq("bill of PO-2: 63.270.000 due 25 November (14 days)", (b["grand_total"], b["due_date"]), (63_270_000, "2026-11-25"))
+    books("bill of PO-2", api, b["name"], {"21150": 57_000_000, "11500": 6_270_000, "21100": -63_270_000}, day)
 
 
 def pay(api, day, vendor, bill, amount, label):
@@ -434,7 +445,7 @@ def pay_opening_bill(api, day):
 
 
 def pay_bill_two(api, day):
-    pay(api, day, MINYAK, CTX["bill2"], 21_090_000, "payment of the cooking oil bill")
+    pay(api, day, MINYAK, CTX["bill2"], 63_270_000, "payment of the cooking oil bill")
 
 
 def order(day, key, customer, lines, label):
@@ -446,22 +457,27 @@ def order(day, key, customer, lines, label):
 
 
 def order_one(api, day):
-    so = order(day, "so1", BAROKAH, [(BARAS, 20), (MI, 30)], "order 1 (Warung Barokah) by Asep")
+    so = order(day, "so1", BAROKAH, [(BARAS, 120), (MI, 200)], "order 1 (Warung Barokah) by Asep")
     # finance may press "Buat faktur" on a submitted order, nothing more: it neither takes nor changes an order
     st, r = CTX["lina"].create("customer_order", {"customer": BAROKAH, "items": [{"item": MI, "qty": 1}]})
     st2, r2 = CTX["lina"].patch("customer_order", so["name"], {"notes": "diubah keuangan"})
     check("finance cannot take an order nor change a submitted one", st == 403 and st2 in (403, 409), (st, st2, str(r2)[:200]))
-    eq("order 1: 10.250.000", so["subtotal"], 10_250_000)
+    eq("order 1: 63.800.000", so["subtotal"], 63_800_000)
 
 
 def order_two(api, day):
-    so = order(day, "so2", REZEKI, [(MINYAK_G, 30), (GULA, 10)], "order 2 (Toko Sumber Rezeki)")
-    eq("order 2: 13.600.000", so["subtotal"], 13_600_000)
+    so = order(day, "so2", REZEKI, [(MINYAK_G, 200), (GULA, 60)], "order 2 (Toko Sumber Rezeki)")
+    eq("order 2: 85.600.000", so["subtotal"], 85_600_000)
 
 
 def order_three(api, day):
-    so = order(day, "so3", BAROKAH, [(BARAS, 40), (GULA, 10)], "order 3 (Warung Barokah)")
-    eq("order 3: 21.200.000", so["subtotal"], 21_200_000)
+    so = order(day, "so3", BAROKAH, [(BARAS, 250), (GULA, 60)], "order 3 (Warung Barokah)")
+    eq("order 3: 130.600.000", so["subtotal"], 130_600_000)
+
+
+def order_four(api, day):
+    so = order(day, "so4", REZEKI, [(MINYAK_G, 100), (MI, 150), (BARAS, 100)], "order 4 (Toko Sumber Rezeki)")
+    eq("order 4: 71.250.000", so["subtotal"], 71_250_000)
 
 
 def deliver(api, day, key, lines, label, by="hendra"):
@@ -490,25 +506,30 @@ def invoice(api, day, key, label, want_dpp, due):
 
 
 def deliver_one(api, day):
-    deliver(api, day, "so1", [(BARAS, 20), (MI, 30)], "delivery 1")
-    CTX["inv1"] = invoice(api, day, "so1", "invoice 1", 10_250_000, "2026-11-18")["name"]
+    deliver(api, day, "so1", [(BARAS, 120), (MI, 200)], "delivery 1")
+    CTX["inv1"] = invoice(api, day, "so1", "invoice 1", 63_800_000, "2026-11-18")["name"]
 
 
 def deliver_two(api, day):
     # Asep takes his own customer's order out on the van and records the delivery himself
-    deliver(api, day, "so2", [(MINYAK_G, 30), (GULA, 10)], "delivery 2 (recorded by Asep, the salesman)", by="asep")
+    deliver(api, day, "so2", [(MINYAK_G, 200), (GULA, 60)], "delivery 2 (recorded by Asep, the salesman)", by="asep")
 
 
 def invoice_two(api, day):
-    CTX["inv2"] = invoice(api, day, "so2", "invoice 2", 13_600_000, "2026-12-09")["name"]
+    CTX["inv2"] = invoice(api, day, "so2", "invoice 2", 85_600_000, "2026-12-09")["name"]
 
 
 def deliver_three(api, day):
-    deliver(api, day, "so3", [(BARAS, 40), (GULA, 6)], "delivery 3 (4 sacks of sugar to follow)")
-    CTX["inv3"] = invoice(api, day, "so3", "invoice 3 (what was delivered)", 13_600_000 + 4_560_000, "2026-12-01")["name"]
+    deliver(api, day, "so3", [(BARAS, 250), (GULA, 40)], "delivery 3 (20 sacks of sugar to follow)")
+    CTX["inv3"] = invoice(api, day, "so3", "invoice 3 (what was delivered)", 85_000_000 + 30_400_000, "2026-12-01")["name"]
     ful = api.get("order_fulfilment", api.get("customer_order", CTX["so3"]).get("fulfilment") or "x") or {}
-    eq("order 3: 4 sacks of sugar still to deliver", [(i["item"], i["ordered_qty"], i["delivered_qty"]) for i in ful.get("items", [])],
-       [(BARAS, 40, 40), (GULA, 10, 6)])
+    eq("order 3: 20 sacks of sugar still to deliver", [(i["item"], i["ordered_qty"], i["delivered_qty"]) for i in ful.get("items", [])],
+       [(BARAS, 250, 250), (GULA, 60, 40)])
+
+
+def deliver_four(api, day):
+    deliver(api, day, "so4", [(MINYAK_G, 100), (MI, 150), (BARAS, 100)], "delivery 4")
+    CTX["inv4"] = invoice(api, day, "so4", "invoice 4", 71_250_000, "2026-12-24")["name"]
 
 
 def collect(api, day, customer, inv, amount, label):
@@ -525,30 +546,30 @@ def collect_opening(api, day):
 
 
 def collect_one(api, day):
-    collect(api, day, BAROKAH, CTX["inv1"], 11_377_500, "Warung Barokah pays invoice 1")
+    collect(api, day, BAROKAH, CTX["inv1"], 70_818_000, "Warung Barokah pays invoice 1")
 
 
 def collect_three(api, day):
-    collect(api, day, BAROKAH, CTX["inv3"], 10_000_000, "Warung Barokah pays 10.000.000 of invoice 3")
-    eq("invoice 3: 10.157.600 left", api.get("sales_invoice", CTX["inv3"])["outstanding"], 10_157_600)
+    collect(api, day, BAROKAH, CTX["inv3"], 60_000_000, "Warung Barokah pays 60.000.000 of invoice 3")
+    eq("invoice 3: 68.094.000 left", api.get("sales_invoice", CTX["inv3"])["outstanding"], 68_094_000)
 
 
 def transfer_to_shop(api, day):
     t = make(CTX["hendra"], "stock_transfer", {"from_outlet": GUDANG, "to_outlet": TOKO, "transfer_date": day,
-                                               "items": [{"item": MINYAK_G, "qty": 20}, {"item": MI, "qty": 40}]}, "transfer to the shop")
+                                               "items": [{"item": MINYAK_G, "qty": 100}, {"item": MI, "qty": 100}]}, "transfer to the shop")
     CTX["trf"] = t
-    v = EXP_STOCK.take(GUDANG, MINYAK_G, 20) + EXP_STOCK.take(GUDANG, MI, 40)
+    v = EXP_STOCK.take(GUDANG, MINYAK_G, 100) + EXP_STOCK.take(GUDANG, MI, 100)
     CTX["trf_value"] = v
-    eq("transfer: 7.600.000 in transit", v, 7_600_000)
+    eq("transfer: 28.000.000 in transit", v, 28_000_000)
     books("transfer out", api, t["name"], {"11410": v, "11400": -v}, day)
 
 
 def receive_transfer(api, day):
     t = CTX["trf"]
     r = make(CTX["hendra"], "stock_transfer_receipt", {"stock_transfer": t["name"], "outlet": TOKO, "received_on": day,
-                                                       "items": [{"item": MINYAK_G, "qty": 20}, {"item": MI, "qty": 40}]}, "the shop receives the transfer")
-    EXP_STOCK.put(TOKO, MINYAK_G, 20, 3_600_000)
-    EXP_STOCK.put(TOKO, MI, 40, 4_000_000)
+                                                       "items": [{"item": MINYAK_G, "qty": 100}, {"item": MI, "qty": 100}]}, "the shop receives the transfer")
+    EXP_STOCK.put(TOKO, MINYAK_G, 100, 18_000_000)
+    EXP_STOCK.put(TOKO, MI, 100, 10_000_000)
     books("transfer in", api, r["name"], {"11400": CTX["trf_value"], "11410": -CTX["trf_value"]}, day)
     eq("transfer received", api.get("stock_transfer", t["name"]).get("state"), "received")
 
@@ -608,9 +629,11 @@ def qris_settle(n):
         books(f"QRIS settlement of cashier day {n} (fee)", api, st["name"], {"61200": mdr, "11200": -mdr}, day)
         CTX.setdefault("qris_in", []).append((day, st["name"], gross - mdr))
         CTX["qris_mdr"] = CTX.get("qris_mdr", 0) + mdr
-        st2, r = CTX["lina"].create("qris_settlement", {"settlement_date": day, "received": gross - mdr, "closes": [{"shift_close": close}]})
-        st2, r = CTX["lina"].verb("qris_settlement", rec(r).get("name", "x"), "submit", {"force": True}) if st2 == 201 else (st2, r)
-        check(f"QRIS of cashier day {n}: the same close cannot be settled twice", st2 in (409, 422), (st2, str(r)[:300]))
+        if not CTX.get("qris_twice_checked"):
+            CTX["qris_twice_checked"] = True
+            st2, r = CTX["lina"].create("qris_settlement", {"settlement_date": day, "received": gross - mdr, "closes": [{"shift_close": close}]})
+            st2, r = CTX["lina"].verb("qris_settlement", rec(r).get("name", "x"), "submit", {"force": True}) if st2 == 201 else (st2, r)
+            check(f"QRIS of cashier day {n}: the same close cannot be settled twice", st2 in (409, 422), (st2, str(r)[:300]))
     run.__name__ = f"qris_settle_{n}"
     return run
 
@@ -687,6 +710,15 @@ def pph42_november(api, day):
     CTX.setdefault("entries", []).append((day, e["name"], -RENT_PPH42))
 
 
+def electricity(api, day):
+    """October's electricity and water of the warehouse and the shop, billed in November and paid the same day."""
+    b = make(api, "vendor_bill", {"vendor": UTILITAS, "bill_no": "REK-2026-10", "bill_date": day, "posting": "expense", "expense_account": "61500",
+                                  "items": [{"item": LISTRIK, "description": "Listrik dan air Oktober", "qty": 1, "rate": 1_800_000}]}, "electricity bill", sub=False)
+    b = submit(CTX["lina"], "vendor_bill", b["name"], "electricity bill: finance submits")
+    books("electricity bill", api, b["name"], {"61500": 1_800_000, "21100": -1_800_000}, day)
+    pay(api, day, UTILITAS, b["name"], 1_800_000, "electricity paid")
+
+
 def freezer(api, day):
     lina = CTX["lina"]
     b = make(api, "vendor_bill", {"vendor": PENDINGIN, "bill_no": "CP-118", "bill_date": day, "posting": "asset",
@@ -704,10 +736,10 @@ def freezer(api, day):
 
 
 def stock_count(api, day):
-    c = make(CTX["hendra"], "stock_count", {"outlet": TOKO, "count_date": day, "items": [{"item": MINYAK_G, "counted_qty": 33}, {"item": MI, "counted_qty": 42}]},
+    c = make(CTX["hendra"], "stock_count", {"outlet": TOKO, "count_date": day, "items": [{"item": MINYAK_G, "counted_qty": 63}, {"item": MI, "counted_qty": 122}]},
              "stock count at the shop")
     rows = {i["item"]: (i["system_qty"], i["difference"]) for i in api.get("stock_count", c["name"])["items"]}
-    eq("stock count: one carton of oil missing, noodles right", rows, {MINYAK_G: (34, -1), MI: (42, 0)})
+    eq("stock count: one carton of oil missing, noodles right", rows, {MINYAK_G: (64, -1), MI: (122, 0)})
     loss = EXP_STOCK.take(TOKO, MINYAK_G, 1)
     books("stock count", api, c["name"], {"11400": -loss, "51200": loss}, day)
 
@@ -828,8 +860,10 @@ def bank_statement(api, day):
     check(f"every statement line booked against its payment, cash entry or QRIS settlement (money in and out, {len(keys)} lines)", not bad, bad[:4])
     st, rows_, tot = report_rows(lina, "rekonsiliasi_bank", per_tanggal="2026-11-30")
     must("report rekonsiliasi_bank runs", st == 200, (st, rows_))
-    eq("bank reconciliation at 30 November: statement balance = Bank in the books, nothing unrecorded, difference 0",
-       [(r["urut"], r["jumlah"]) for r in rows_], [(1, bal), (4, EXP.acc_nov["11200"]), (5, 0)])
+    close30, qris30 = CTX["qris_dec"]
+    eq("bank reconciliation at 30 November: the statement balance, the QRIS of 30 November's close still on its way (credited 1 "
+       "December), Bank in the books, difference 0",
+       [(r["urut"], r["dokumen"], r["jumlah"]) for r in rows_], [(1, "", bal), (3, close30, qris30), (4, "", EXP.acc_nov["11200"]), (5, "", 0)])
 
 
 def tax_period(api, day):
@@ -838,13 +872,13 @@ def tax_period(api, day):
     tp = make(lina, "tax_period", {"year": "2026", "month": "11"}, "tax period 2026-11", sub=False)
     eq("tax period: the business's NPWP and NITKU", (tp["seller_tin"], tp["seller_nitku"]), ("0000000000000012", "0000000000000012000000"))
     st, body, ct = lina.print_html("tax_period", tp["name"], "rekap_ppn")
-    invs = [CTX["inv1"], CTX["inv2"], CTX["inv3"]]
-    check("rekap PPN lists the three invoices of November and not the old one", st == 200 and all(f'data-invoice="{i}"' in body for i in invs)
+    invs = [CTX["inv1"], CTX["inv2"], CTX["inv3"], CTX["inv4"]]
+    check("rekap PPN lists the four invoices of November and not the old one", st == 200 and all(f'data-invoice="{i}"' in body for i in invs)
           and f'data-invoice="{CTX["inv0"]}"' not in body, (st, body[:300]))
-    want_ppn = sum(ppn(x) for x in (10_250_000, 13_600_000, 18_160_000))
+    want_ppn = sum(ppn(x) for x in (63_800_000, 85_600_000, 115_400_000, 71_250_000))
     check(f"rekap PPN: PPN keluaran of the invoices {want_ppn:,}", f"{want_ppn:,}".replace(",", ".") in body, body[-1500:])
     st, xml, ct = lina.html(f"/api/v1/r/tax_period/{Api.q(tp['name'])}/print?format=coretax_faktur")
-    check("Coretax XML: three faktur keluaran, the buyers' and the seller's tax ids", st == 200 and xml.count("<TaxInvoice>") == 3
+    check("Coretax XML: four faktur keluaran, the buyers' and the seller's tax ids", st == 200 and xml.count("<TaxInvoice>") == 4
           and "0000000000000012" in xml, (st, ct, xml[:400]))
     # the withholding slip (BPPU) of the rent's PPh 4(2), to the owner's NIK
     st, xml, ct = lina.html(f"/api/v1/r/tax_period/{Api.q(tp['name'])}/print?format=coretax_bupot")
@@ -892,11 +926,14 @@ def close_month(api, day):
        tuple(rep.get(f) for f in ("revenue", "cogs", "stock_loss", "direct_labour", "operating_expenses", "other_income", "tax_expense", "net_profit")),
        (revenue, cogs, pl["51200"], 0, opex, other, taxx, net))
     # the same month added up by hand from the documents above (cashier receipts net of their PPN inside)
-    eq("by hand: revenue 54.577.567 (invoices 42.010.000 + cashier 13.950.000 less PPN 1.382.433), HPP 49.360.000 (deliveries 37.600.000 "
-       "+ cashier 11.760.000), stock loss 880.000, PPh final 272.888 (receipts 62.838 + invoices 210.050), interest 37.500",
-       tuple(rep.get(f) for f in ("revenue", "cogs", "stock_loss", "tax_expense", "other_income")), (54_577_567, 49_360_000, 880_000, 272_888, 37_500))
-    eq("by hand: operating expenses = salaries (employer cost) + rent 7.500.000 + depreciation 1.875.000 + fuel 250.000 + bank fee 25.000 "
-       "+ cash short 5.000 + QRIS fees (MDR) 15.330", rep.get("operating_expenses"), CTX["payroll"]["employer_cost"] + 9_670_330)
+    eq("by hand: revenue 390.050.000 (invoices 336.050.000 + cashier 59.940.000 less PPN 5.940.000), HPP 347.600.000 (deliveries "
+       "300.600.000 + cashier 47.000.000), stock loss 880.000, PPh final 1.950.250 (invoices 1.680.250 + receipts 270.000), interest 37.500",
+       tuple(rep.get(f) for f in ("revenue", "cogs", "stock_loss", "tax_expense", "other_income")), (390_050_000, 347_600_000, 880_000, 1_950_250, 37_500))
+    eq("by hand: operating expenses = salaries (employer cost 24.483.520) + rent 7.500.000 + electricity 1.800.000 + depreciation 1.875.000 "
+       "+ fuel 250.000 + bank fee 25.000 + cash short 5.000 + QRIS fees (MDR, 24 settlements x 5.905) 141.720",
+       (CTX["payroll"]["employer_cost"], rep.get("operating_expenses")), (24_483_520, 24_483_520 + 11_596_720))
+    eq("a modest profit: gross profit 41.570.000 (after the stock loss), net profit 3.577.010 (0,9% of revenue)",
+       (rep.get("gross_profit"), rep.get("net_profit")), (41_570_000, 3_577_010))
     print(f"month one November: revenue {rep.get('net_revenue'):,} gross profit {rep.get('gross_profit'):,} net profit {rep.get('net_profit'):,} "
           f"assets {rep.get('total_assets'):,} liabilities {rep.get('total_liabilities'):,} equity {rep.get('total_equity'):,}")
     acc = want.at_nov()
@@ -910,14 +947,15 @@ def close_month(api, day):
     stock_value = sum(b["value"] for b in vals)
     eq("stock: every item and outlet at its moving average (hand ledger)", sorted((b["outlet"], b["item"], b["qty"], b["value"]) for b in vals),
        sorted((o, i, q, v) for (o, i), (q, v) in EXP_STOCK.q.items() if q))
-    eq("stock valuation 122.160.000 = Persediaan (1-1400) at 30 November, nothing in transit", (stock_value, acc["11400"], acc.get("11410", 0)), (122_160_000, 122_160_000, 0))
+    eq("stock valuation 248.320.000 = Persediaan (1-1400) at 30 November, nothing in transit", (stock_value, acc["11400"], acc.get("11410", 0)), (248_320_000, 248_320_000, 0))
     # receivables and payables aging at 30 November = their accounts
     st, ar, art = report_rows(lina, "umur_piutang", per_tanggal="2026-11-30")
-    eq("receivables aging at 30 November: invoice 2 (not due) and the rest of invoice 3 (not due)",
-       sorted((r["faktur"], r["sisa"], r["belum_jatuh_tempo"]) for r in ar), sorted([(CTX["inv2"], 15_096_000, 15_096_000), (CTX["inv3"], 10_157_600, 10_157_600)]))
-    eq("receivables aging total 25.253.600 = Piutang usaha (1-1300)", (art.get("sisa"), acc["11300"]), (25_253_600, 25_253_600))
+    eq("receivables aging at 30 November: invoice 2, the rest of invoice 3 and invoice 4, none due yet",
+       sorted((r["faktur"], r["sisa"], r["belum_jatuh_tempo"]) for r in ar),
+       sorted([(CTX["inv2"], 95_016_000, 95_016_000), (CTX["inv3"], 68_094_000, 68_094_000), (CTX["inv4"], 79_087_500, 79_087_500)]))
+    eq("receivables aging total 242.197.500 = Piutang usaha (1-1300)", (art.get("sisa"), acc["11300"]), (242_197_500, 242_197_500))
     st, ap, apt = report_rows(lina, "umur_utang", per_tanggal="2026-11-30")
-    eq("payables aging at 30 November: the bill of PO-1 (due 5 December)", [(r["tagihan"], r["sisa"], r["belum_jatuh_tempo"]) for r in ap], [(CTX["bill1"], 42_180_000, 42_180_000)])
+    eq("payables aging at 30 November: the bill of PO-1 (due 5 December)", [(r["tagihan"], r["sisa"], r["belum_jatuh_tempo"]) for r in ap], [(CTX["bill1"], 210_900_000, 210_900_000)])
     eq("payables aging total = Utang usaha (2-1100)", apt.get("sisa"), -acc["21100"])
     # Tutup buku
     pc = make(lina, "period_close", {"closed_until": "2026-11-30", "notes": "Tutup buku November"}, "November closed")
@@ -942,7 +980,7 @@ def after_close(api, day):
     # December goes on: November's PPh final deposited, and a receipt at the shop today posts on 2 December
     e = cash(api, day, "pay_pph_final", CTX["pph_final_nov"], "November PPh final deposited", "21310", tax_period="2026-11")
     books("November PPh final deposited (December)", api, e["name"], {"21310": CTX["pph_final_nov"], "11200": -CTX["pph_final_nov"]}, day)
-    pos_day(6, [[(MI, 1)]], 0)(api, day)
+    pos_day(26, [[(MI, 1)]], 0)(api, day)
     st, rep = lina.create("financial_report", {"period_from": "2026-11-01", "period_to": "2026-11-30"})
     eq("November's profit is unchanged by December", rec(rep).get("net_profit"), -sum(EXP.pl_nov.values()))
 
@@ -968,17 +1006,23 @@ def main():
         k.on("2026-11-01")
         opening(api)
         events = day_events()
-        d = datetime.date(2026, 11, 2)
+        d, n = datetime.date(2026, 11, 2), 0
         while d <= datetime.date(2026, 11, 30):
             day = d.isoformat()
             if d.weekday() != 6:   # Monday to Saturday
                 k.on(day)
                 attendance(api, day)
+                if n:   # the acquirer credits the previous working day's QRIS
+                    qris_settle(n)(api, day)
+                n += 1
+                pos_day(n, SHOP_DAY, CASH_DIFF.get(day, 0), qris=SHOP_QRIS)(api, day)
                 for ev in events.get(day, []):
                     ev(api, day)
             d += datetime.timedelta(days=1)
         # November ends: what stands at 30 November, then December's first days close it
         k.on("2026-12-01")
+        qris_settle(n)(api, "2026-12-01")   # Monday 30 November's QRIS reaches the bank in December
+        CTX["qris_dec"] = CTX[f"close{n}"]
         payroll(api, "2026-12-01")
         depreciation(api, "2026-12-01")
         k.on("2026-12-02")

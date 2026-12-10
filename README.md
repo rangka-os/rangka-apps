@@ -123,12 +123,15 @@ submitted document keeps its rate when the config changes later. Sales side `tax
 
 - `demo-sembako`: CV Contoh Sembako Makmur (org `sembako_contoh`, code `CSM`, PKP), a grocery wholesaler with a warehouse and a shop:
   grosir_distribusi, kasir, karyawan_gaji, absen_karyawan and pembukuan on one site. Its fixtures hold masters only;
-  `tests/month_one.py` runs November 2026 through it (rangka-os#330): opening balances (stock from "Saldo awal", an opening
-  invoice and bill, the van with its depreciation, October's taxes owed), purchases received and billed, customer orders delivered
-  and invoiced, cashier days, a transfer, a stock count and a write-off, utilities, a fixed asset on a bill, an expense claim, taxes
-  and BPJS deposited (Kas dan bank lain-lain), attendance every working day, the payroll from it, depreciation, the bank statement
-  reconciled, the PPN recap and Coretax file, the trial balance, P&L and balance sheet, stock and aging against the books, then
-  Tutup buku. The kernel is restarted on each day with `serve --dev-open --today`, so every document carries its own date; every
+  `tests/month_one.py` runs November 2026 through it (rangka-os#330), a month of about Rp 390 juta turnover at a modest profit
+  (Rp 3.577.010): opening balances (stock from "Saldo awal", an opening invoice and bill, the van with its depreciation,
+  October's taxes owed, PP 55 set in Pengaturan pajak), purchases received and billed, four customer orders delivered (one by the
+  salesman) and invoiced by finance from the order, the shop's cashier every working day in cash and QRIS (each day's QRIS
+  settled net of its fee and matched on the statement), a transfer, a stock count and a write-off, the rent with PPh 4(2)
+  withheld and deposited, electricity, a fixed asset on a bill, an expense claim, taxes and BPJS deposited (Kas dan bank
+  lain-lain), attendance every working day (warehouse staff and the salesman too), the payroll from it, depreciation, the bank
+  statement reconciled, the PPN recap and Coretax files, the trial balance, P&L and balance sheet, stock and aging against the
+  books, then Tutup buku; in December November's PPh final is deposited. The kernel is restarted on each day with `serve --dev-open --today`, so every document carries its own date; every
   figure is worked out in the test from the documents. A kernel without `--today` skips it.
 
 `python3 tests/day_one.py --site demo-jasa|demo-fnb|demo-ritel|kopi-senja` runs the integration test; `--only <text>` runs the
