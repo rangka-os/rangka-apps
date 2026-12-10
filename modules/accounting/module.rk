@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: accounting
-version: 1.9.0
+version: 1.10.0
 title: {id: Akuntansi, en: Accounting}
 summary:
   id: Jurnal, saldo awal, tutup buku dan laporan keuangan dari transaksi yang sudah dicatat.
@@ -19,5 +19,8 @@ icon: book-2-line
 # by two cancelling lines), Laporan keuangan per cost center and the query report laba_rugi_pusat_biaya.
 # 1.9: FIFO valuation (rangka-apps#168, docs/stock-valuation.md): the journals of the stock documents add the FIFO
 # differences of their moves (stock_valuation, stock 1.7), so items valued FIFO are booked at their FIFO value.
+# 1.10: purchase returns (rangka-apps#170, docs/purchasing.md, procurement 1.7): gl_purchase_return_post books the stock
+# that left (FIFO where valued FIFO), the nota retur off Utang usaha and PPN masukan (billed goods) or Utang belum
+# ditagih (goods not billed yet), and the purchase price returned less the stock value on 5-1200.
 requires: {rangka: '>=0.5', users: ^1.2}
-optional: {contacts: ^1.0, outlets: ^1.0, invoicing: ^1.0, payments: ^1.0, procurement: ^1.0, stock: ^1.7, outlet_sales: ^1.0, projects: ^1.0, delivery: ^1.0, production: ^1.0, consignment: ^1.0, rental: ^1.0, pos: ^1.0, fixed_assets: ^1.0, loyalty: ^1.0, reimbursement: ^1.0}
+optional: {contacts: ^1.0, outlets: ^1.0, invoicing: ^1.0, payments: ^1.0, procurement: ^1.7, stock: ^1.7, outlet_sales: ^1.0, projects: ^1.0, delivery: ^1.0, production: ^1.0, consignment: ^1.0, rental: ^1.0, pos: ^1.0, fixed_assets: ^1.0, loyalty: ^1.0, reimbursement: ^1.0}

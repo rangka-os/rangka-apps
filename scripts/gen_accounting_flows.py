@@ -336,6 +336,20 @@ POSTINGS = {
     "sales_return": dict(
         label="Jurnal retur penjualan (stok)", date=MOVE_DATE, outlet="event.outlet", party="event.customer", extra=MOVES + FIFO,
         lines=[("'11400'", NET_F), ("'51100'", "0 - " + NET_F)]),
+    "purchase_return": dict(
+        label="Jurnal retur pembelian", date="event.return_date", outlet="event.outlet", party="event.vendor",
+        cc="event.cost_center", extra=MOVES + FIFO,
+        description="Saat retur pembelian diajukan, barangnya keluar dari persediaan dan utang ke pemasok berkurang: utang usaha bila sudah ditagih, utang belum ditagih bila belum.",
+        # module procurement (rangka-apps#170): the goods leave Persediaan at their stock value (FIFO for items valued
+        # FIFO). What the nota retur applies to a bill (amount, value and PPN) comes off Utang usaha and its PPN off PPN
+        # masukan (a business that is not PKP booked that PPN into HPP, as the bill did); goods not yet billed come off
+        # Utang belum ditagih at their value (no PPN). The purchase price returned less the stock value is Selisih
+        # persediaan 5-1200 (a gain when the supplier takes them back for more than they stand in stock at).
+        lines=[("'11400'", NET_F),
+               ("'21100'", "event.amount"),
+               ("tax.pkp ? '11500' : '51100'", "0 - event.ppn"),
+               ("'21150'", "event.return_total - event.amount"),
+               ("'51200'", "0 - (" + NET_F + " + event.return_total - event.ppn)")]),
     "outlet_return": dict(
         label="Jurnal retur ke stok", date=MOVE_DATE, outlet="event.outlet", extra=MOVES + FIFO,
         # Goods a cashier refund put back on the shelf (contract 0022): the cost the sale's journal took out of stock
