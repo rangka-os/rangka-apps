@@ -130,6 +130,16 @@ fields:
     unique: true
     depends_on: app_installed('accounting')
     peek: [purpose, amount, reference]
+  # bank_statement 1.3: the acquirer's credit of a cashier's QRIS, net of its fee, is booked against the QRIS settlement
+  # that names the shift closes it brings in (qris_settlement: received = this line); unique, one line per settlement.
+  - name: booked_qris
+    type: link
+    to: qris_settlement
+    label: {id: Pencairan QRIS yang sudah tercatat}
+    help: {id: 'Uang QRIS dari kasir yang dicairkan bank sesudah dipotong MDR (Pencairan QRIS).'}
+    unique: true
+    depends_on: app_installed('pos')
+    peek: [settlement_date, gross, received, mdr]
 rules:
   - name: one_side_only
     on: save
@@ -137,16 +147,16 @@ rules:
     message: {id: 'Isi Masuk atau Keluar saja, tidak boleh negatif'}
   - name: confirm_needs_invoice
     on: save
-    check: status != 'confirmed' || suggested_invoice != '' || booked_payment != '' || booked_entry != ''
-    message: {id: Pilih faktur (atau pembayaran atau kas dan bank yang sudah tercatat) sebelum konfirmasi}
+    check: status != 'confirmed' || suggested_invoice != '' || booked_payment != '' || booked_entry != '' || booked_qris != ''
+    message: {id: 'Pilih faktur (atau pembayaran, kas dan bank atau pencairan QRIS yang sudah tercatat) sebelum konfirmasi'}
   - name: invoice_or_booked
     on: save
-    check: (suggested_invoice == '' || (booked_payment == '' && booked_entry == '')) && (booked_payment == '' || booked_entry == '')
-    message: {id: 'Pilih salah satu: faktur yang dibayar, pembayaran yang sudah tercatat, atau kas dan bank yang sudah tercatat'}
+    check: "(suggested_invoice != '' ? 1 : 0) + (booked_payment != '' ? 1 : 0) + (booked_entry != '' ? 1 : 0) + (booked_qris != '' ? 1 : 0) <= 1"
+    message: {id: 'Pilih salah satu: faktur yang dibayar, pembayaran, kas dan bank, atau pencairan QRIS yang sudah tercatat'}
   - name: booked_needs_payment
     on: save
-    check: status != 'booked' || booked_payment != '' || booked_entry != ''
-    message: {id: Pilih pembayaran atau kas dan bank yang sudah tercatat}
+    check: status != 'booked' || booked_payment != '' || booked_entry != '' || booked_qris != ''
+    message: {id: 'Pilih pembayaran, kas dan bank, atau pencairan QRIS yang sudah tercatat'}
   - name: booked_payment_fits
     on: save
     check: "booked_payment == '' || (booked_payment.docstatus == 1 && booked_payment.method != 'cash' && booked_payment.method != 'sales_return' && booked_payment.bank_transaction == '' && (booked_payment.direction == 'receive' ? booked_payment.amount == amount : booked_payment.amount == 0 - amount))"
@@ -157,6 +167,10 @@ rules:
     on: save
     check: "booked_entry == '' || (booked_entry.docstatus == 1 && ((booked_entry.purpose == 'to_bank' && booked_entry.amount == amount) || (booked_entry.cash_account == '11200' && (booked_entry.direction == 'in' ? booked_entry.amount == amount : booked_entry.amount == 0 - amount))))"
     message: {id: 'Kas dan bank tercatat harus diajukan, lewat Bank, searah dan sebesar baris ini'}
+  - name: booked_qris_fits
+    on: save
+    check: "booked_qris == '' || (booked_qris.docstatus == 1 && amount > 0 && booked_qris.received == amount)"
+    message: {id: 'Pencairan QRIS harus diajukan, dan uang masuknya sebesar baris ini'}
   - name: confirm_only_money_in
     on: save
     check: status != 'confirmed' || amount > 0 || booked_payment != '' || booked_entry != ''
@@ -181,5 +195,5 @@ views:
           - [credit, debit, amount, balance, source]
       - section: {id: Pencocokan}
         columns:
-          - [status, suggested_invoice, booked_payment, booked_entry]
+          - [status, suggested_invoice, booked_payment, booked_entry, booked_qris]
           - [draft_payment, payment]

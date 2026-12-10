@@ -19,4 +19,4 @@ modules:
 roles: [head_office, finance_manager]
 menu:
   - group: {id: Mutasi bank}
-    items: [bank_transaction]
+    items: [bank_transaction, qris_settlement]

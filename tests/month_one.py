@@ -345,21 +345,22 @@ def day_events():
         "2026-11-05": [bill_one, transfer_to_shop],
         "2026-11-06": [receive_transfer, order_two],
         "2026-11-07": [deliver_two],
-        "2026-11-09": [invoice_two, pos_day(2, [[(MINYAK_G, 4), (MI, 10)], [(MI, 6)]], -10_000), po_two],
-        "2026-11-10": [receive_two, taxes_october, cash_to_bank(3_000_000)],
+        "2026-11-09": [invoice_two, pos_day(2, [[(MINYAK_G, 4), (MI, 10)], [(MI, 6)]], -10_000, qris={1}), po_two],
+        "2026-11-10": [receive_two, taxes_october, cash_to_bank(3_000_000), qris_settle(2)],
         "2026-11-11": [bill_two],
         "2026-11-12": [collect_opening],
-        "2026-11-16": [order_three, pos_day(3, [[(MINYAK_G, 10), (MI, 20)]], 0)],
-        "2026-11-17": [deliver_three, cash_to_bank(4_000_000)],
+        "2026-11-16": [order_three, pos_day(3, [[(MINYAK_G, 10), (MI, 20)], [(MI, 4)]], 0, qris={1})],
+        "2026-11-17": [deliver_three, cash_to_bank(4_000_000), qris_settle(3)],
         "2026-11-18": [collect_one],
         "2026-11-19": [stock_count, damage],
         "2026-11-20": [pay_opening_bill, freezer],
-        "2026-11-23": [pos_day(4, [[(MI, 8), (MINYAK_G, 3)]], 5_000)],
+        "2026-11-23": [pos_day(4, [[(MI, 8), (MINYAK_G, 3)], [(MINYAK_G, 2)]], 5_000, qris={1})],
+        "2026-11-24": [qris_settle(4)],
         "2026-11-25": [pay_bill_two],
         "2026-11-26": [expense_claim],
         "2026-11-27": [collect_three],
-        "2026-11-28": [pos_day(5, [[(MI, 10), (MINYAK_G, 5)]], 0)],
-        "2026-11-30": [ppn_october, pph42_november, cash_to_bank(5_000_000), bank_charges],
+        "2026-11-28": [pos_day(5, [[(MI, 10), (MINYAK_G, 5)], [(MI, 3), (MINYAK_G, 1)]], 0, qris={1})],
+        "2026-11-30": [ppn_october, pph42_november, cash_to_bank(5_000_000), bank_charges, qris_settle(5)],
     }
 
 
@@ -544,33 +545,65 @@ def receive_transfer(api, day):
     eq("transfer received", api.get("stock_transfer", t["name"]).get("state"), "received")
 
 
-def pos_day(n, receipts, cash_diff):
-    """Ayu's day at the shop's cashier: float 500.000, cash receipts, then the count (cash_diff: counted minus expected)."""
+QRIS_MDR_PERMILLE = 7   # the acquirer's fee (MDR) of a small business's QRIS: 0,7% (Bank Indonesia); a micro business pays 0,3%
+
+
+def pos_day(n, receipts, cash_diff, qris=()):
+    """Ayu's day at the shop's cashier: float 500.000, receipts paid in cash (the ones whose index is in qris: paid with
+    QRIS), then the count (cash_diff: counted minus expected). The close takes the cash to Kas and the QRIS to Bank at its
+    full amount; the acquirer credits it a working day later, net of its fee (qris_settle)."""
     def run(api, day):
         ayu = CTX["ayu"]
         st, s = ayu.create("pos_shift", {"outlet": TOKO, "opening_cash": 500_000})
         must(f"cashier day {n}: Ayu opens the shift", st == 201, (st, s))
         shift = rec(s)["name"]
-        total, cogs, ppn_t, pph_t = 0, 0, 0, 0
-        for lines in receipts:
-            st, d = ayu.create("pos_sale", {"shift": shift, "items": [{"item": i, "qty": q} for i, q in lines]})
+        total, cash_t, qris_t = 0, 0, 0
+        for k, lines in enumerate(receipts):
+            g = sum(RETAIL[i] * q for i, q in lines)
+            body = {"shift": shift, "items": [{"item": i, "qty": q} for i, q in lines]}
+            if k in qris:
+                body["payments"] = [{"method": "qris", "amount": g, "ref": f"QR-{day[5:7]}{day[8:]}-{k + 1}"}]
+            st, d = ayu.create("pos_sale", body)
             must(f"cashier day {n}: receipt drafted", st == 201, (st, d))
             r = submit(ayu, "pos_sale", rec(d)["name"], f"cashier day {n}: receipt {rec(d)['name']}", {})
-            g = sum(RETAIL[i] * q for i, q in lines)
             c = sum(EXP_STOCK.take(TOKO, i, q) for i, q in lines)
-            eq(f"cashier day {n}: receipt total, PPN inside, PPh final, date", (r["grand_total"], r["ppn_in_sales"], r["pph_final"], r["date"]),
-               (g, ppn_inside(g), pph_final(g), day))
+            eq(f"cashier day {n}: receipt total, paid by, PPN inside, PPh final, date", (r["grand_total"], r["method"], r["ppn_in_sales"], r["pph_final"], r["date"]),
+               (g, "qris" if k in qris else "cash", ppn_inside(g), pph_final(g), day))
             books(f"cashier day {n}: receipt", api, r["name"], {"11150": g, "41100": -(g - ppn_inside(g)), "21200": -ppn_inside(g),
                                                                  "69100": pph_final(g), "21310": -pph_final(g), "51100": c, "11400": -c}, day)
             pp55(g - ppn_inside(g), pph_final(g))
-            total, cogs = total + g, cogs + c
-        counted = 500_000 + total + cash_diff
+            total += g
+            if k in qris:
+                qris_t += g
+            else:
+                cash_t += g
+        counted = 500_000 + cash_t + cash_diff
         c = make(ayu, "pos_shift_close", {"shift": shift, "counted_cash": counted, "closing_note": f"Hari {n}"}, f"cashier day {n}: shift closed")
-        books(f"cashier day {n}: close ({total:,} cash, difference {cash_diff:,})", api, c["name"],
-              {"11100": total + cash_diff, "11150": -total, "61300": -cash_diff}, day)
+        books(f"cashier day {n}: close ({cash_t:,} cash, {qris_t:,} QRIS, difference {cash_diff:,})", api, c["name"],
+              {"11100": cash_t + cash_diff, "11200": qris_t, "11150": -total, "61300": -cash_diff}, day)
         CTX.setdefault("pos_total", 0)
         CTX["pos_total"] += total
+        CTX[f"close{n}"] = (c["name"], qris_t)
     run.__name__ = f"pos_day_{n}"
+    return run
+
+
+def qris_settle(n):
+    """A working day after cashier day n the acquirer credits its QRIS to the bank, less the fee: finance records the
+    settlement (Pencairan QRIS) against the shift close, which books the fee; the statement line is booked against it."""
+    def run(api, day):
+        close, gross = CTX[f"close{n}"]
+        mdr = oracle.rnd(oracle.Decimal(gross) * QRIS_MDR_PERMILLE / 1000)
+        st = make(CTX["lina"], "qris_settlement", {"settlement_date": day, "received": gross - mdr, "reference": f"STL-TKO-{day}",
+                                                   "closes": [{"shift_close": close}]}, f"QRIS of cashier day {n} settled")
+        eq(f"QRIS of cashier day {n}: {gross:,} less MDR 0,7% {mdr:,}", (st["gross"], st["received"], st["mdr"], st["mdr_permille"]), (gross, gross - mdr, mdr, 7))
+        books(f"QRIS settlement of cashier day {n} (fee)", api, st["name"], {"61200": mdr, "11200": -mdr}, day)
+        CTX.setdefault("qris_in", []).append((day, st["name"], gross - mdr))
+        CTX["qris_mdr"] = CTX.get("qris_mdr", 0) + mdr
+        st2, r = CTX["lina"].create("qris_settlement", {"settlement_date": day, "received": gross - mdr, "closes": [{"shift_close": close}]})
+        st2, r = CTX["lina"].verb("qris_settlement", rec(r).get("name", "x"), "submit", {"force": True}) if st2 == 201 else (st2, r)
+        check(f"QRIS of cashier day {n}: the same close cannot be settled twice", st2 in (409, 422), (st2, str(r)[:300]))
+    run.__name__ = f"qris_settle_{n}"
     return run
 
 
@@ -663,10 +696,10 @@ def freezer(api, day):
 
 
 def stock_count(api, day):
-    c = make(CTX["hendra"], "stock_count", {"outlet": TOKO, "count_date": day, "items": [{"item": MINYAK_G, "counted_qty": 33}, {"item": MI, "counted_qty": 46}]},
+    c = make(CTX["hendra"], "stock_count", {"outlet": TOKO, "count_date": day, "items": [{"item": MINYAK_G, "counted_qty": 33}, {"item": MI, "counted_qty": 42}]},
              "stock count at the shop")
     rows = {i["item"]: (i["system_qty"], i["difference"]) for i in api.get("stock_count", c["name"])["items"]}
-    eq("stock count: one carton of oil missing, noodles right", rows, {MINYAK_G: (34, -1), MI: (46, 0)})
+    eq("stock count: one carton of oil missing, noodles right", rows, {MINYAK_G: (34, -1), MI: (42, 0)})
     loss = EXP_STOCK.take(TOKO, MINYAK_G, 1)
     books("stock count", api, c["name"], {"11400": -loss, "51200": loss}, day)
 
@@ -759,7 +792,7 @@ def bank_statement(api, day):
     """2 December: finance imports November's statement from the bank (CSV) and books every line against what is already
     on the books (payments in and out, Kas dan bank lain-lain); the reconciliation at 30 November comes out at 0."""
     lina = CTX["lina"]
-    moves = sorted(CTX["paid_in"] + [(d, n, -a) for d, n, a in CTX["paid_out"]] + CTX["entries"])
+    moves = sorted(CTX["paid_in"] + [(d, n, -a) for d, n, a in CTX["paid_out"]] + CTX["entries"] + CTX.get("qris_in", []))
     moves = [m for m in moves if m[0] <= "2026-11-30"]
     bal, rows, per_day, keys = 150_000_000, ["Rekening,Tanggal,Urutan,Keterangan,Masuk,Keluar,Saldo"], defaultdict(int), []
     for d, name, amt in moves:
@@ -777,12 +810,12 @@ def bank_statement(api, day):
     bad = []
     for d, seq, name, amt in keys:
         ln = lines.get((d, seq))
-        field = "booked_entry" if name.startswith("KBL") else "booked_payment"
+        field = "booked_entry" if name.startswith("KBL") else ("booked_qris" if name.startswith("QRS") else "booked_payment")
         st, r = lina.patch("bank_transaction", ln["name"], {field: name, "status": "confirmed", "suggested_invoice": ""})
         got = lina.get("bank_transaction", ln["name"])
         if st != 200 or got.get("status") != "booked":
             bad.append((d, seq, name, amt, st, str(r)[:300]))
-    check(f"every statement line booked against its payment or cash entry (money in and out, {len(keys)} lines)", not bad, bad[:4])
+    check(f"every statement line booked against its payment, cash entry or QRIS settlement (money in and out, {len(keys)} lines)", not bad, bad[:4])
     st, rows_, tot = report_rows(lina, "rekonsiliasi_bank", per_tanggal="2026-11-30")
     must("report rekonsiliasi_bank runs", st == 200, (st, rows_))
     eq("bank reconciliation at 30 November: statement balance = Bank in the books, nothing unrecorded, difference 0",
@@ -849,11 +882,11 @@ def close_month(api, day):
        tuple(rep.get(f) for f in ("revenue", "cogs", "stock_loss", "direct_labour", "operating_expenses", "other_income", "tax_expense", "net_profit")),
        (revenue, cogs, pl["51200"], 0, opex, other, taxx, net))
     # the same month added up by hand from the documents above (cashier receipts net of their PPN inside)
-    eq("by hand: revenue 53.253.243 (invoices 42.010.000 + cashier 12.480.000 less PPN 1.236.757), HPP 48.120.000 (deliveries 37.600.000 "
-       "+ cashier 10.520.000), stock loss 880.000, PPh final 266.266 (receipts 56.216 + invoices 210.050), interest 37.500",
-       tuple(rep.get(f) for f in ("revenue", "cogs", "stock_loss", "tax_expense", "other_income")), (53_253_243, 48_120_000, 880_000, 266_266, 37_500))
+    eq("by hand: revenue 54.577.567 (invoices 42.010.000 + cashier 13.950.000 less PPN 1.382.433), HPP 49.360.000 (deliveries 37.600.000 "
+       "+ cashier 11.760.000), stock loss 880.000, PPh final 272.888 (receipts 62.838 + invoices 210.050), interest 37.500",
+       tuple(rep.get(f) for f in ("revenue", "cogs", "stock_loss", "tax_expense", "other_income")), (54_577_567, 49_360_000, 880_000, 272_888, 37_500))
     eq("by hand: operating expenses = salaries (employer cost) + rent 7.500.000 + depreciation 1.875.000 + fuel 250.000 + bank fee 25.000 "
-       "+ cash short 5.000", rep.get("operating_expenses"), CTX["payroll"]["employer_cost"] + 9_655_000)
+       "+ cash short 5.000 + QRIS fees (MDR) 15.330", rep.get("operating_expenses"), CTX["payroll"]["employer_cost"] + 9_670_330)
     print(f"month one November: revenue {rep.get('net_revenue'):,} gross profit {rep.get('gross_profit'):,} net profit {rep.get('net_profit'):,} "
           f"assets {rep.get('total_assets'):,} liabilities {rep.get('total_liabilities'):,} equity {rep.get('total_equity'):,}")
     acc = want.at_nov()
@@ -867,7 +900,7 @@ def close_month(api, day):
     stock_value = sum(b["value"] for b in vals)
     eq("stock: every item and outlet at its moving average (hand ledger)", sorted((b["outlet"], b["item"], b["qty"], b["value"]) for b in vals),
        sorted((o, i, q, v) for (o, i), (q, v) in EXP_STOCK.q.items() if q))
-    eq("stock valuation 123.400.000 = Persediaan (1-1400) at 30 November, nothing in transit", (stock_value, acc["11400"], acc.get("11410", 0)), (123_400_000, 123_400_000, 0))
+    eq("stock valuation 122.160.000 = Persediaan (1-1400) at 30 November, nothing in transit", (stock_value, acc["11400"], acc.get("11410", 0)), (122_160_000, 122_160_000, 0))
     # receivables and payables aging at 30 November = their accounts
     st, ar, art = report_rows(lina, "umur_piutang", per_tanggal="2026-11-30")
     eq("receivables aging at 30 November: invoice 2 (not due) and the rest of invoice 3 (not due)",

@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# One cashier shift close whose QRIS a settlement brings in (qris_settlement). Its QRIS (and QRIS deposit top-ups,
+# module loyalty) is read from the close while the settlement is a draft and frozen at submit.
+name: qris_settlement_close
+is_child: true
+fields:
+  - {name: shift_close, type: link, to: pos_shift_close, label: {id: Tutup sesi kasir}, required: true, peek: [outlet, close_date, qris_total]}
+  - {name: close_date, type: date, label: {id: Tanggal tutup}, compute: shift_close.close_date}
+  - {name: outlet, type: data, label: {id: Outlet}, compute: shift_close.outlet}
+  - name: qris_total
+    type: currency
+    label: {id: QRIS sesi ini}
+    compute: "shift_close.qris_total + (shift_close.topup_qris_total != null ? shift_close.topup_qris_total : 0)"
+  - {name: close_submitted, type: check, label: {id: Tutup sesi diajukan}, hidden: true, compute: shift_close.docstatus == 1}

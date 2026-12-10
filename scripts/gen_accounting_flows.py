@@ -349,6 +349,11 @@ POSTINGS = {
                ("'61200'", "event.fee_total"),
                ("'11150'", "0 - event.expected_total"),
                ("'61300'", "0 - event.difference_total")]),
+    "qris_settlement": dict(
+        label="Jurnal pencairan QRIS", date="event.settlement_date",
+        # module bank_statement 1.3: the acquirer credits a cashier's QRIS net of its fee (MDR); the shift close booked the
+        # QRIS to Bank at its full amount, so the settlement books the fee out of Bank (Biaya admin pembayaran).
+        lines=[("'61200'", "event.mdr"), ("'11200'", "0 - event.mdr")]),
     "timesheet": dict(
         label="Jurnal upah proyek", date="event.work_date", project="event.project", cc="event.cost_center",
         lines=[("'51300'", "event.cost_amount"), ("'21500'", "0 - event.cost_amount")]),

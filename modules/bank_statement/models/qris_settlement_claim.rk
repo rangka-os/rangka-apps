@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Which live QRIS settlement holds a cashier shift close (the pattern of gateway_ref_claim): the kernel's `unique` keeps
+# a value on cancelled documents too, so the unique index is here and the flows keep it in step:
+#   submitted -> claim each close (refused when another live settlement holds it, which refuses the submit)
+#   cancelled -> release them (shift_close emptied, the close kept in released_close)
+# People only read it; the flows write it as the person who submits or cancels the settlement.
+name: qris_settlement_claim
+label: {id: Klaim pencairan QRIS, en: QRIS settlement claim}
+icon: qr-code-line
+naming: QRC-{YYYY}-{#####}
+title_field: shift_close
+permissions:
+  - {role: finance_manager, read: true, create: true, write: true, export: true}
+  - {role: head_office, read: true, create: true, write: true, export: true}
+fields:
+  - {name: shift_close, type: data, label: {id: Tutup sesi kasir}, unique: true, read_only: true, in_list: true}
+  - {name: settlement, type: data, label: {id: Pencairan QRIS}, read_only: true, in_list: true}
+  - {name: released_close, type: data, label: {id: Tutup sesi yang dilepas}, read_only: true, in_list: true}
+views:
+  list:
+    columns: [shift_close, settlement, released_close]

@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# A QRIS settlement is submitted: each of its shift closes is claimed (qris_settlement_claim). A claim given back by a
+# cancelled settlement is taken over; otherwise a new claim is created, and its unique index refuses it when another
+# live settlement holds the close, which refuses the submit: the same QRIS is never brought in twice.
+name: qris_settlement_claim
+label: {id: Klaim tutup sesi saat pencairan QRIS diajukan}
+on: qris_settlement.submitted
+steps:
+  - for_each: event.closes
+    as: c
+    do:
+      - {find: qris_settlement_claim, where: "released_close == c.shift_close && shift_close == ''", as: free}
+      - update: free
+        if: free != null
+        set: {shift_close: c.shift_close, settlement: event.name, released_close: "''"}
+      - create: qris_settlement_claim
+        if: free == null
+        set: {shift_close: c.shift_close, settlement: event.name}

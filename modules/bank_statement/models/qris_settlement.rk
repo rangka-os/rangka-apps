@@ -1,0 +1,88 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Pencairan QRIS (month one, rangka-os#330; bank_statement 1.3, docs/qris-settlement.md): the QRIS a cashier took is
+# booked to Bank at its full amount when the shift closes (gl_pos_shift_close_post), but the acquirer credits the bank
+# a day later, net of its fee (MDR: 0,3% for a micro business, 0,7% for the others under Bank Indonesia's rules).
+# A settlement names the shift closes one bank credit brings in, the amount the bank credited (received) and so the
+# fee (mdr = gross - received). Submitting it books the fee: 6-1200 Biaya admin pembayaran against 1-1200 Bank, dated
+# on the settlement date, so Bank in the books moves by exactly the bank's credit. The statement line of the credit is
+# booked against it (bank_transaction.booked_qris, the line's amount = received), and the reconciliation counts the
+# closes' QRIS as cleared by that line. A shift close is settled once: its claim (qris_settlement_claim) is held by
+# one live settlement and given back when the settlement is cancelled.
+name: qris_settlement
+label: {id: Pencairan QRIS, en: QRIS settlement}
+icon: qr-code-line
+is_submittable: true
+naming: QRS-{YYYY}-{#####}
+title_field: settlement_date
+permissions:
+  - {role: finance_manager, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+  - {role: head_office, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+fields:
+  - name: settlement_date
+    type: date
+    label: {id: Tanggal masuk rekening}
+    default: today()
+    required: true
+    in_list: true
+  - name: closes
+    type: table
+    of: qris_settlement_close
+    label: {id: Tutup sesi yang dicairkan}
+    min_rows: 1
+  - name: gross
+    type: currency
+    label: {id: QRIS menurut kasir}
+    compute: closes.map(c, c.qris_total).sum()
+    in_list: true
+  - name: received
+    type: currency
+    label: {id: Masuk ke rekening}
+    help: {id: 'Jumlah yang dikreditkan bank untuk pencairan ini, sesudah dipotong MDR.'}
+    required: true
+    in_list: true
+  - name: mdr
+    type: currency
+    label: {id: Potongan MDR}
+    compute: gross - received
+    in_list: true
+  - name: mdr_permille
+    type: float
+    label: {id: 'MDR (per seribu)'}
+    compute: "gross > 0 ? round(mdr * 10000.0 / gross) / 10.0 : 0"
+  - name: reference
+    type: data
+    label: {id: Referensi pencairan}
+  - name: notes
+    type: text
+    label: {id: Catatan}
+rules:
+  - name: received_within_gross
+    on: save
+    check: received > 0 && received <= gross
+    message: {id: 'Uang masuk harus lebih dari 0 dan tidak melebihi QRIS menurut kasir'}
+  - name: closes_submitted
+    on: save
+    check: "closes.map(c, c.close_submitted && c.qris_total > 0 ? 0 : 1).sum() == 0"
+    message: {id: 'Pilih tutup sesi kasir yang sudah diajukan dan punya QRIS'}
+  - name: closes_once
+    on: save
+    check: "closes.all(c, closes.filter(d, d.shift_close == c.shift_close).size() == 1)"
+    message: {id: 'Satu tutup sesi hanya sekali di satu pencairan'}
+  - name: settled_after_close
+    on: save
+    check: "closes.all(c, c.close_date <= settlement_date)"
+    message: {id: 'Pencairan tidak bisa sebelum tanggal tutup sesinya'}
+views:
+  list:
+    columns: [name, settlement_date, gross, received, mdr, status]
+    sort: -settlement_date
+  form:
+    layout:
+      - section: {id: Pencairan QRIS}
+        columns:
+          - [settlement_date, reference]
+          - [gross, received, mdr, mdr_permille]
+      - section: {id: Tutup sesi kasir}
+        fields: [closes]
+      - section: {id: Catatan}
+        fields: [notes]

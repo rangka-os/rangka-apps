@@ -4,10 +4,11 @@
 # notification). booked_payment is unique, so one payment is on one line only.
 # Month one (rangka-os#330): money out too, a supplier payment (booked_payment) or a Kas dan bank lain-lain entry
 # (booked_entry, module accounting: taxes, BPJS, salaries, the bank fee, interest, a cash deposit), each on one line only.
+# bank_statement 1.3: a QRIS settlement (booked_qris), the acquirer's net credit of a cashier's QRIS.
 name: bank_transaction_booked
 label: {id: Mutasi dikonfirmasi sebagai uang yang sudah tercatat}
 on: bank_transaction.updated
-if: event.status == 'confirmed' && (event.booked_payment != '' || event.booked_entry != '') && event.payment == ''
+if: event.status == 'confirmed' && (event.booked_payment != '' || event.booked_entry != '' || event.booked_qris != '') && event.payment == ''
 steps:
   - {find: bank_transaction, where: name == event.name, as: line}
   - update: line
