@@ -18,6 +18,7 @@ the owner and cancels nothing; an entry whose sign does not match its kind is no
 writes the ledger through the API; a pay_link asks doku_hosted (or the owner's own doku keys) for a page, one attempt
 more for each new link of the same invoice and amount, and a draft invoice gets none.
 """
+import datetime
 import hashlib
 import hmac
 import json
@@ -31,7 +32,7 @@ ORG = "warung_contoh"   # demo-whatsapp's org (day_one_whatsapp)
 
 
 def bind(m):
-    for k in ("ok", "fail", "check", "eq", "CTX", "Api", "invoice_body"):
+    for k in ("ok", "fail", "check", "eq", "CTX", "Api", "invoice_body", "kernel_today"):
         H[k] = getattr(m, k)
     globals().update(H)
 
@@ -316,4 +317,109 @@ def scenario_dh_pay_link(api):
           st == 422 and any(e.get("rule") == "amount_within_outstanding" for e in (r or {}).get("errors", [])), (st, r))
 
 
-SCENARIOS = [scenario_dh_host_keys, scenario_dh_capture, scenario_dh_unknown, scenario_dh_refund, scenario_dh_unreadable, scenario_dh_pay_link]
+def gl_of(api, voucher_type, voucher):
+    """The post lines one voucher wrote, as sorted (account, amount, posting_date)."""
+    return sorted((r["account"], r["amount"], r["posting_date"]) for r in api.find(
+        "gl_entry", f"voucher_type == '{voucher_type}' && voucher == '{voucher}' && entry == 'post'"))
+
+
+def every(api, model, where):
+    """Every record of `model` matching `where`, paged."""
+    out, offset = [], 0
+    while True:
+        page = api.list(model, filter=where, limit=500, offset=offset)
+        out += page
+        if len(page) < 500:
+            return out
+        offset += 500
+
+
+def balance(api, account):
+    return sum(r["amount"] for r in every(api, "gl_entry", f"account == '{account}'"))
+
+
+def books_match_ledger(api, step):
+    """1-1250 Saldo DOKU is driven by the ledger only: its GL balance equals the ledger's sum for doku_hosted."""
+    ledger = sum(r["amount"] for r in every(api, "gateway_entry", "gateway == 'doku_hosted'"))
+    eq(f"books: after {step}, 1-1250 Saldo DOKU equals the ledger sum", balance(api, "11250"), ledger)
+
+
+def scenario_dh_books(api):
+    """Accounting from the DOKU ledger: every gateway_entry of doku_hosted posts to the GL when it is recorded
+    (capture Dr 1-1250 / Cr 2-1450, refund Dr 2-1450 / Cr 1-1250, fee Dr 6-1200 / Cr 1-1250), dated on its WIB day,
+    or the day after the last Tutup buku when that day is closed; submitting the draft payment of a capture debits
+    2-1450 instead of Bank, so the capture is matched to its invoice."""
+    if not CTX.get("dh_webhook_key"):
+        fail("doku_hosted books", "no webhook key (scenario_dh_host_keys)")
+        return
+    books_match_ledger(api, "the earlier DOKU scenarios")
+
+    inv = submitted_invoice(api, 150_000)
+    cap = entry(inv)
+    hook(cap)
+    row = wait_for(lambda: entries(api, f"entry_key == '{cap['entry_key']}'"))
+    lines = wait_for(lambda: gl_of(api, "gateway_entry", row[0]["name"]) if row else [])
+    eq("capture 150.000 (08 Dec, WIB): Dr 1-1250 Saldo DOKU, Cr 2-1450 Dana DOKU belum dicocokkan",
+       lines, [("11250", 150_000, "2026-12-08"), ("21450", -150_000, "2026-12-08")])
+    # the fee Rangka Cloud sends next to its capture: same time, here written in UTC (17:30Z is 00:30 WIB next day)
+    fee = entry(inv, kind="fee", amount=-1_050, entry_key=f"doku:{inv}:fee", occurred_at="2026-12-08T17:30:00Z",
+                note="perkiraan biaya · rate-qris-1")
+    hook(fee)
+    frow = wait_for(lambda: entries(api, f"entry_key == '{fee['entry_key']}'"))
+    lines = wait_for(lambda: gl_of(api, "gateway_entry", frow[0]["name"]) if frow else [])
+    eq("fee -1.050 (17:30 UTC = 09 Dec WIB): Dr 6-1200 Biaya admin pembayaran, Cr 1-1250",
+       lines, [("11250", -1_050, "2026-12-09"), ("61200", 1_050, "2026-12-09")])
+    books_match_ledger(api, "a capture and its fee")
+
+    pays = wait_for(lambda: payments_of(api, inv))
+    if not check("the capture drafted its payment", len(pays) == 1, pays):
+        return
+    before = (balance(api, "21450"), balance(api, "11200"))
+    st, resp = api.verb("payment", pays[0]["name"], "submit")
+    check("the draft payment of the capture submits", st == 200, (st, str(resp)[:300]))
+    pname = ((resp or {}).get("record", resp) or {}).get("name") or pays[0]["name"]   # a draft is numbered on submit
+    lines = gl_of(api, "payment", pname)
+    eq("its journal: Dr 2-1450 (not Bank), Cr 1-1300 Piutang",
+       [(a, amt) for a, amt, _ in lines], [("11300", -150_000), ("21450", 150_000)])
+    eq("2-1450 back by 150.000, 1-1200 Bank untouched",
+       (balance(api, "21450") - before[0], balance(api, "11200") - before[1]), (150_000, 0))
+    books_match_ledger(api, "the payment")
+
+    unk = entry("INV-BUKU-TIDAK-ADA", amount=80_000)
+    hook(unk)
+    urow = wait_for(lambda: entries(api, f"entry_key == '{unk['entry_key']}'"))
+    lines = wait_for(lambda: gl_of(api, "gateway_entry", urow[0]["name"]) if urow else [])
+    eq("a capture for an unknown invoice: 1-1250 +80.000 and 2-1450 -80.000 stay (no payment to match)",
+       [(a, amt) for a, amt, _ in lines], [("11250", 80_000), ("21450", -80_000)])
+    eq("an unknown invoice: no payment", payments_of(api, "INV-BUKU-TIDAK-ADA"), [])
+    books_match_ledger(api, "a capture for an unknown invoice")
+
+    ref = entry(inv, kind="refund", amount=-50_000, rid="BO-BUKU-1")
+    hook(ref)
+    rrow = wait_for(lambda: entries(api, f"entry_key == '{ref['entry_key']}'"))
+    lines = wait_for(lambda: gl_of(api, "gateway_entry", rrow[0]["name"]) if rrow else [])
+    eq("a refund -50.000: Dr 2-1450, Cr 1-1250",
+       [(a, amt) for a, amt, _ in lines], [("11250", -50_000), ("21450", 50_000)])
+    books_match_ledger(api, "a refund")
+
+    # Tutup buku through yesterday: a fee DOKU dated two days ago is still recorded, its journal on the day after
+    today = kernel_today()
+    yesterday, two_ago = (today - datetime.timedelta(days=1)).isoformat(), (today - datetime.timedelta(days=2)).isoformat()
+    st, pc = api.create("period_close", {"closed_until": yesterday})
+    pc = (pc or {}).get("record", pc) or {}
+    st, s = api.verb("period_close", pc.get("name", "x"), "submit")
+    if check(f"Tutup buku sampai {yesterday} submitted", st == 200, (st, str(s)[:300])):
+        late = entry(inv, kind="fee", amount=-560, entry_key=f"doku:{inv}:fee:late", occurred_at=f"{two_ago}T10:00:00+07:00")
+        hook(late)
+        lrow = wait_for(lambda: entries(api, f"entry_key == '{late['entry_key']}'"))
+        check("a fee dated in the closed period: the ledger row is recorded", len(lrow) == 1, lrow)
+        lines = wait_for(lambda: gl_of(api, "gateway_entry", lrow[0]["name"]) if lrow else [])
+        eq("its journal is dated the day after the lock (today), not refused",
+           lines, [("11250", -560, today.isoformat()), ("61200", 560, today.isoformat())])
+        books_match_ledger(api, "a fee in a closed period")
+        st, c = api.verb("period_close", ((s or {}).get("record", s) or {}).get("name", pc.get("name", "x")), "cancel")
+        check("Tutup buku cancelled again", st == 200, (st, str(c)[:300]))
+
+
+SCENARIOS = [scenario_dh_host_keys, scenario_dh_capture, scenario_dh_unknown, scenario_dh_refund, scenario_dh_unreadable, scenario_dh_pay_link,
+             scenario_dh_books]

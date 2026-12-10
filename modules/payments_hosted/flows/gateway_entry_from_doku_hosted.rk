@@ -6,7 +6,9 @@
 # is also posted once per gateway_ref, a guard in case a key ever changes between retries. Refunds stay on entry_key
 # alone: it carries the refund's own id, and two genuine partial refunds of the same amount must both post.
 # The ledger takes the entry whatever happens to the documents: making the capture's payment is another flow
-# (payment_from_doku_hosted), so a refused payment never loses a ledger row.
+# (payment_from_doku_hosted), so a refused payment never loses a ledger row. With module accounting the row's journal
+# (gl_gateway_entry_post: 1-1250 Saldo DOKU, 2-1450, 6-1200) is written with it; a closed period moves its date to the
+# day after the lock instead of refusing it, so the books never cost the ledger a row.
 # An entry that cannot be read (no entry_key, an unknown kind, an amount that is not whole rupiah, or a sign that does
 # not match its kind) is not posted and the owner is told: the ledger must equal DOKU's balance, so it is fixed at the
 # source, never guessed here.
@@ -51,6 +53,12 @@ steps:
           payout_ref: string(event.payout_ref)
           occurred_at: "string(event.occurred_at).matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T') ? string(event.occurred_at) : now()"
           note: string(event.note)
+        as: row
+      # the books (module accounting): the row's journal, in this transaction. A flow's writes start no record flows,
+      # so gl_gateway_entry_post has no on: and is run here; it reads the row back by name.
+      - run_flow: gl_gateway_entry_post
+        if: done == null && captured == null && app_installed('accounting')
+        with: {name: row.name}
     else:
       - notify: owner
         channel: email

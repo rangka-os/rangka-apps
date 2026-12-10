@@ -28,12 +28,18 @@ MODEL = os.path.join(ROOT, "modules", "accounting", "models", "gl_entry.rk")
 # liabilitas, 3 ekuitas, 4 pendapatan, 5 beban pokok, 61 beban operasional, 69 beban pajak.
 ACCOUNTS = [
     ("1-1100", "Kas"), ("1-1150", "Kas outlet belum disetor"), ("1-1200", "Bank"),
+    # QRIS and payment links through Rangka Cloud (module payments_hosted): what DOKU holds for the business, driven by
+    # the gateway ledger only (gl_gateway_entry_post), so it always equals the ledger
+    ("1-1250", "Saldo DOKU (belum cair)"),
     ("1-1300", "Piutang usaha"), ("1-1320", "Piutang retensi"), ("1-1330", "Piutang karyawan"), ("1-1340", "Piutang dana gaji klien"),
     ("1-1400", "Persediaan"), ("1-1410", "Persediaan dalam perjalanan"), ("1-1420", "Barang dalam proses"),
     ("1-1500", "PPN masukan"), ("1-1510", "PPh 23 dibayar dimuka"),
     ("1-2100", "Aset tetap"), ("1-2900", "Akumulasi penyusutan"),
     ("2-1100", "Utang usaha"), ("2-1150", "Utang belum ditagih"), ("2-1200", "PPN keluaran"),
     ("2-1300", "Utang PPh 23"), ("2-1310", "Utang PPh final"), ("2-1320", "Utang PPh 21"), ("2-1330", "Utang pajak restoran (PBJT)"), ("2-1400", "Uang muka pelanggan"),
+    # clearing account: money DOKU took for the business (a capture booked from the ledger) not yet matched to a sales
+    # document; the capture's payment (gateway doku_hosted) debits it, a refund credits it back
+    ("2-1450", "Dana DOKU belum dicocokkan"),
     ("2-1500", "Utang upah"),
     # expense claims of employees approved and not paid back yet (module reimbursement, rangka-apps#117)
     ("2-1510", "Utang reimburse karyawan"), ("2-1600", "Utang BPJS"), ("2-1900", "Utang lain-lain"), ("2-2100", "Utang bank"),
@@ -90,6 +96,17 @@ COGS_F = f"(event.cogs_total - {FDIFF})"
 
 # A payment from a member's deposit (module loyalty) takes the money out of 2-1400 Uang muka pelanggan.
 CASH = "event.method == 'cash' ? '11100' : (event.method == 'sales_return' ? '41200' : (event.method == 'deposit' ? '21400' : '11200'))"
+# A payment through DOKU from Rangka Cloud (gateway doku_hosted) clears 2-1450 Dana DOKU belum dicocokkan, where the
+# ledger booked its capture (gl_gateway_entry_post); the money itself is on 1-1250 until DOKU pays it out. The owner's
+# own DOKU keys (gateway doku) settle to the bank account and stay on CASH.
+DOKU_CASH = "event.gateway == 'doku_hosted' ? '21450' : (" + CASH + ")"
+# The gateway ledger (gateway_entry, module payments_hosted): the day of a movement is DOKU's occurred_at in WIB (UTC+7,
+# 25200 s): epoch() reads the stored time whatever its offset, timestamp() writes it back in UTC, so the shifted text
+# starts with the WIB date. A row whose day is already closed (Tutup buku) is still DOKU's money, so its journal is
+# dated the day after the lock instead of refused (an ISO date is midnight UTC to epoch(), + 86400 s is the next day).
+GW_DAY = "g != null ? timestamp(epoch(g.occurred_at) + 25200).substring(0, 10) : today()"
+AFTER_LOCK = ("locks.size() > 0 && {d} <= locks[0].closed_until"
+              " ? timestamp(epoch(locks[0].closed_until) + 86400).substring(0, 10) : {d}")
 # What a vendor bill pays for (vendor_bill.posting, defaulted from its links; old bills without it follow the same
 # order): a project's cost, goods already received into stock (only where the stock module is installed), a fixed
 # asset (module fixed_assets: Aset tetap, one draft asset per line made by its flow asset_from_vendor_bill), else the
@@ -151,6 +168,9 @@ PL = "({a}).startsWith('4') || ({a}).startsWith('5') || ({a}).startsWith('6')"
 # A posting started by a connector event instead of a submit (rangka-connectors#23: a Flip transfer reported done) sets
 # on (the event), idempotency, voucher_type and voucher (CEL: the record the lines belong to, found by its extra steps),
 # guard (CEL that every line also needs: the record found, not posted yet) and reverse=False (no cancel to reverse).
+# on=None writes a flow without on:, run by another flow's run_flow step (contract 0117 §4). date_after_lock=True keeps
+# the posting date in a variable `posting_on` set right after the period lock: `date`, or the day after the lock when
+# `date` is on or before it (a record the business cannot refuse, such as a gateway's movement, is never lost to a lock).
 POSTINGS = {
     "sales_invoice": dict(
         label="Jurnal faktur penjualan", date="event.posting_date", outlet="event.outlet", project="event.project",
@@ -173,12 +193,12 @@ POSTINGS = {
                "    where: name == event.sales_return", "    as: ret"],
         # Receive: cash or bank (Potong retur: retur penjualan, its PPN off PPN keluaran) and the PPh 23 the customer
         # withheld, against piutang. Pay: utang usaha against cash or bank.
-        lines=[("event.direction == 'receive' ? (" + CASH + ") : '21100'",
+        lines=[("event.direction == 'receive' ? (" + DOKU_CASH + ") : '21100'",
                 "event.direction == 'receive' ? (" + SALES_RETURN + " ? " + RETURN_VALUE + " : event.amount) : event.amount + event.withheld_total"),
                ("'21200'", SALES_RETURN + " ? event.amount - " + RETURN_VALUE + " : 0"),
                ("event.direction == 'receive' ? '11510' : '21300'",
                 "event.direction == 'receive' ? event.withheld_total : 0 - event.withheld_total"),
-               ("event.direction == 'receive' ? '11300' : (" + CASH + ")",
+               ("event.direction == 'receive' ? '11300' : (" + DOKU_CASH + ")",
                 "0 - event.amount - event.withheld_total")]),
     "goods_receipt": dict(
         label="Jurnal terima barang", date="event.received_on",
@@ -440,6 +460,28 @@ POSTINGS = {
         lines=[("'21500'", "l.kind == 'payroll' ? l.amount : 0"),
                ("'61200'", "event.fee != null ? event.fee : 0"),
                ("'11200'", "0 - ((l.kind == 'payroll' ? l.amount : 0) + (event.fee != null ? event.fee : 0))")]),
+    "gateway_entry": dict(
+        label="Jurnal buku besar DOKU",
+        description="Saat DOKU mencatat uang masuk, refund atau biaya di buku besar gateway, saldo DOKU di pembukuan ikut berubah: uang masuk menunggu dicocokkan dengan fakturnya, biaya masuk beban.",
+        # module payments_hosted (rangka-os contract 0063 §5): 1-1250 Saldo DOKU is driven by the gateway ledger only,
+        # so it always equals the ledger, whatever happens to the documents (a capture's payment is a draft, none is made
+        # for a cashier receipt or an unknown invoice, a refund only tells the owner). A gateway_entry is written by a
+        # flow (gateway_entry_from_doku_hosted, from DOKU's signed event) and a flow's writes start no record flows, so
+        # this one has no on: that flow runs it (run_flow) right after the row, in the same transaction; its event is
+        # the row's name and the row itself is read back, so a run by hand can only book a real row, once.
+        # A capture: Dr 1-1250, Cr 2-1450 Dana DOKU belum dicocokkan (cleared by the payment, DOKU_CASH). A refund: the
+        # other way. A fee: Dr 6-1200 Biaya admin pembayaran, Cr 1-1250. Chargebacks, payouts, returned payouts and
+        # adjustments are left to later (no lines yet). Dated on DOKU's day in WIB, after the lock when it is closed.
+        # The guard holds g != null first, so the lines read g only when the row was found.
+        on=None, reverse=False,
+        extra=["  - find: gateway_entry", "    where: name == event.name", "    as: g",
+               "  - find_all: gl_entry",
+               "    where: \"g != null && voucher_type == 'gateway_entry' && voucher == g.name && entry == 'post'\"", "    as: booked"],
+        voucher_type="'gateway_entry'", voucher="g.name", guard="g != null && g.gateway == 'doku_hosted' && size(booked) == 0",
+        date=GW_DAY, date_after_lock=True, party="g.external_id",
+        lines=[("'11250'", "g.kind in ['capture', 'refund', 'fee'] ? g.amount : 0"),
+               ("'21450'", "g.kind in ['capture', 'refund'] ? 0 - g.amount : 0"),
+               ("'61200'", "g.kind == 'fee' ? 0 - g.amount : 0")]),
     "rental_booking": dict(
         label="Jurnal deposit sewa", date="event.booking_date", party="event.customer",
         # The deposit received when the booking is made is the customer's money held (uang muka pelanggan), not revenue.
@@ -531,7 +573,9 @@ def post_flow(model, p):
            f"label: {{id: {p['label']}}}"]
     if p.get("description"):   # the owner's sentence in Proses bisnis (contract 0060)
         out.append(f"description: {{id: '{p['description']}'}}")
-    out += [f"on: {p.get('on', model + '.submitted')}"]
+    on = p.get("on", model + ".submitted")
+    if on:
+        out += [f"on: {on}"]
     if p.get("cond"):
         out.append(f"if: {q(p['cond'])}")
     if p.get("idempotency"):
@@ -539,6 +583,9 @@ def post_flow(model, p):
     out.append("steps:")
     out += p.get("extra", [])
     out += LOCK
+    if p.get("date_after_lock"):
+        out += ["  - set:", f"      posting_day: {q(p['date'])}",
+                "  - set:", f"      posting_on: {q(AFTER_LOCK.format(d='posting_day'))}"]
     out += p.get("after_lock", [])
     out += cc_steps(p)
     if p.get("rows"):
@@ -550,7 +597,7 @@ def post_flow(model, p):
         out += ["  - create: gl_entry",
                 f"    if: {q(guard + '(' + amt + ') != 0')}",
                 "    set:",
-                f"      posting_date: {q(own.get('date', p['date']))}",
+                f"      posting_date: {q(own.get('date', 'posting_on' if p.get('date_after_lock') else p['date']))}",
                 f"      account: {q(acct)}",
                 f"      amount: {q(amt)}",
                 f"      voucher_type: {q(p['voucher_type']) if p.get('voucher_type') else 'event.model'}",

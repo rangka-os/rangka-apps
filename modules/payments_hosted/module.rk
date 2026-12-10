@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: payments_hosted
-version: 1.0.0
+version: 1.1.0
 title: {id: Pembayaran dari Rangka Cloud, en: Payments from Rangka Cloud}
 summary:
   id: Terima QRIS dan link bayar lewat akun DOKU usahamu yang disiapkan Rangka Cloud, dengan buku besar gateway.
@@ -19,6 +19,10 @@ icon: secure-payment-line
 # - A refund tells the owner (flow payment_refund_from_doku_hosted); nothing is cancelled.
 # - Staff ask for a payment page with a pay_link record (core payments): flow pay_link_doku_hosted.
 # Phase 1 has no refund, statement or balance action (contract 0063 Open 2); the daily reconciliation comes with them.
+# 1.1: with module accounting, every ledger row of doku_hosted is booked as it is recorded (run_flow
+# gl_gateway_entry_post): a capture on 1-1250 Saldo DOKU against 2-1450 Dana DOKU belum dicocokkan (its payment clears
+# 2-1450), a refund the other way, a fee (Rangka Cloud's estimate, kind fee) on 6-1200 Biaya admin pembayaran.
 requires: {rangka: '>=0.5', users: ^1.0, contacts: ^1.0, invoicing: ^1.0, payments: ^1.8}
-# a capture whose document is a cashier receipt (pos_sale) is recognised, ledger only for now
-optional: {pos: ^1.0}
+# a capture whose document is a cashier receipt (pos_sale) is recognised, ledger only for now; with accounting the
+# ledger is booked (accounting 1.12)
+optional: {pos: ^1.0, accounting: ^1.12}

@@ -52,6 +52,7 @@ fields:
       - {value: '11100', label: {id: '1-1100 Kas'}}
       - {value: '11150', label: {id: '1-1150 Kas outlet belum disetor'}}
       - {value: '11200', label: {id: '1-1200 Bank'}}
+      - {value: '11250', label: {id: '1-1250 Saldo DOKU (belum cair)'}}
       - {value: '11300', label: {id: '1-1300 Piutang usaha'}}
       - {value: '11320', label: {id: '1-1320 Piutang retensi'}}
       - {value: '11330', label: {id: '1-1330 Piutang karyawan'}}
@@ -71,6 +72,7 @@ fields:
       - {value: '21320', label: {id: '2-1320 Utang PPh 21'}}
       - {value: '21330', label: {id: '2-1330 Utang pajak restoran (PBJT)'}}
       - {value: '21400', label: {id: '2-1400 Uang muka pelanggan'}}
+      - {value: '21450', label: {id: '2-1450 Dana DOKU belum dicocokkan'}}
       - {value: '21500', label: {id: '2-1500 Utang upah'}}
       - {value: '21510', label: {id: '2-1510 Utang reimburse karyawan'}}
       - {value: '21600', label: {id: '2-1600 Utang BPJS'}}
