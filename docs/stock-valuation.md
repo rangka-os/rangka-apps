@@ -124,7 +124,8 @@ move, with its difference), menu Stok of the stock apps.
   stays the FIFO value of the materials plus the kernel value of the output.
 - **Serialised per business.** Every stock move reads the stock setting and the item's method, and a FIFO move its
   layers, through flow reads, which the kernel serialises per business (contract 0025) until the document's
-  transaction ends. A business on moving average pays two reads per move and writes nothing.
+  transaction ends. A business on moving average pays two reads per move and writes nothing. Measured on demo-ritel's
+  Moka day (20.147 rows, both runs side by side): submitting took 189 s against 173 s before (about 9%).
 - **A member limited to outlets** can move a FIFO item only into outlets that are theirs (the layer and row of the
   other outlet are written as them). Head office and warehouse staff have no such limit.
 - **Unchanged numbers.** A site that never sets FIFO gets no rows and the same journals, line for line (the existing
