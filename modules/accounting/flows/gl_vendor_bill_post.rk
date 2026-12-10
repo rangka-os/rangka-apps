@@ -21,6 +21,7 @@ steps:
       line: "'1'"
       project: "event.project"
       party: "event.vendor"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : ('')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(event.ppn) != 0"
@@ -34,6 +35,7 @@ steps:
       line: "'2'"
       project: "event.project"
       party: "event.vendor"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : ('')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(0 - event.amount_due) != 0"
@@ -47,6 +49,7 @@ steps:
       line: "'3'"
       project: "event.project"
       party: "event.vendor"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : ('')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(0 - event.pph23_amount) != 0"
@@ -60,4 +63,36 @@ steps:
       line: "'4'"
       project: "event.project"
       party: "event.vendor"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : ('')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - for_each: "event.items"
+    as: l
+    do:
+      - create: gl_entry
+        if: "(l.cost_center != null && l.cost_center != '' && l.cost_center != (event.cost_center != null && event.cost_center != '' ? event.cost_center : ('')) && ((((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'project' ? '51400' : (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'stock' ? '21150' : (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'asset' ? '12100' : (event.expense_account != null ? event.expense_account : '61900')))).startsWith('4') || (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'project' ? '51400' : (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'stock' ? '21150' : (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'asset' ? '12100' : (event.expense_account != null ? event.expense_account : '61900')))).startsWith('5') || (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'project' ? '51400' : (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'stock' ? '21150' : (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'asset' ? '12100' : (event.expense_account != null ? event.expense_account : '61900')))).startsWith('6')) && (((event.items.map(y, (event.currency != null && event.currency != '' && event.currency != 'IDR' ? y.amount_fx : y.amount)).sum()) != 0 ? round((event.dpp) * 1.0 * ((event.currency != null && event.currency != '' && event.currency != 'IDR' ? l.amount_fx : l.amount)) / (event.items.map(y, (event.currency != null && event.currency != '' && event.currency != 'IDR' ? y.amount_fx : y.amount)).sum())) : 0)) != 0)"
+        set:
+          posting_date: "event.bill_date"
+          account: "((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'project' ? '51400' : (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'stock' ? '21150' : (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'asset' ? '12100' : (event.expense_account != null ? event.expense_account : '61900')))"
+          amount: "0 - (((event.items.map(y, (event.currency != null && event.currency != '' && event.currency != 'IDR' ? y.amount_fx : y.amount)).sum()) != 0 ? round((event.dpp) * 1.0 * ((event.currency != null && event.currency != '' && event.currency != 'IDR' ? l.amount_fx : l.amount)) / (event.items.map(y, (event.currency != null && event.currency != '' && event.currency != 'IDR' ? y.amount_fx : y.amount)).sum())) : 0))"
+          voucher_type: event.model
+          voucher: event.name
+          entry: "'post'"
+          line: "'1-' + string(l.idx) + '-out'"
+          project: "event.project"
+          party: "event.vendor"
+          cost_center: "(event.cost_center != null && event.cost_center != '' ? event.cost_center : (''))"
+          lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+      - create: gl_entry
+        if: "(l.cost_center != null && l.cost_center != '' && l.cost_center != (event.cost_center != null && event.cost_center != '' ? event.cost_center : ('')) && ((((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'project' ? '51400' : (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'stock' ? '21150' : (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'asset' ? '12100' : (event.expense_account != null ? event.expense_account : '61900')))).startsWith('4') || (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'project' ? '51400' : (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'stock' ? '21150' : (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'asset' ? '12100' : (event.expense_account != null ? event.expense_account : '61900')))).startsWith('5') || (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'project' ? '51400' : (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'stock' ? '21150' : (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'asset' ? '12100' : (event.expense_account != null ? event.expense_account : '61900')))).startsWith('6')) && (((event.items.map(y, (event.currency != null && event.currency != '' && event.currency != 'IDR' ? y.amount_fx : y.amount)).sum()) != 0 ? round((event.dpp) * 1.0 * ((event.currency != null && event.currency != '' && event.currency != 'IDR' ? l.amount_fx : l.amount)) / (event.items.map(y, (event.currency != null && event.currency != '' && event.currency != 'IDR' ? y.amount_fx : y.amount)).sum())) : 0)) != 0)"
+        set:
+          posting_date: "event.bill_date"
+          account: "((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'project' ? '51400' : (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'stock' ? '21150' : (((event.posting != null ? event.posting : (event.project != '' ? 'project' : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))) == 'asset' ? '12100' : (event.expense_account != null ? event.expense_account : '61900')))"
+          amount: "(((event.items.map(y, (event.currency != null && event.currency != '' && event.currency != 'IDR' ? y.amount_fx : y.amount)).sum()) != 0 ? round((event.dpp) * 1.0 * ((event.currency != null && event.currency != '' && event.currency != 'IDR' ? l.amount_fx : l.amount)) / (event.items.map(y, (event.currency != null && event.currency != '' && event.currency != 'IDR' ? y.amount_fx : y.amount)).sum())) : 0))"
+          voucher_type: event.model
+          voucher: event.name
+          entry: "'post'"
+          line: "'1-' + string(l.idx) + '-in'"
+          project: "event.project"
+          party: "event.vendor"
+          cost_center: "l.cost_center"
+          lock_date: "locks.size() > 0 ? locks[0].closed_until : null"

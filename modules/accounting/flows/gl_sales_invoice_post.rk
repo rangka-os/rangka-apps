@@ -9,6 +9,9 @@ steps:
     sort: -closed_until
     limit: 1
     as: locks
+  - find: cost_center
+    where: "event.outlet != null && event.outlet != '' && outlet == event.outlet"
+    as: occ
   - create: gl_entry
     if: "(event.amount_due) != 0"
     set:
@@ -22,6 +25,7 @@ steps:
       outlet: "event.outlet"
       project: "event.project"
       party: "event.customer"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(event.retention_amount) != 0"
@@ -36,6 +40,7 @@ steps:
       outlet: "event.outlet"
       project: "event.project"
       party: "event.customer"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(event.pph23_amount) != 0"
@@ -50,6 +55,7 @@ steps:
       outlet: "event.outlet"
       project: "event.project"
       party: "event.customer"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(event.down_payment) != 0"
@@ -64,6 +70,7 @@ steps:
       outlet: "event.outlet"
       project: "event.project"
       party: "event.customer"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(0 - (event.subtotal - event.discount_amount)) != 0"
@@ -78,6 +85,7 @@ steps:
       outlet: "event.outlet"
       project: "event.project"
       party: "event.customer"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(0 - event.ppn) != 0"
@@ -92,4 +100,38 @@ steps:
       outlet: "event.outlet"
       project: "event.project"
       party: "event.customer"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - for_each: "event.items"
+    as: l
+    do:
+      - create: gl_entry
+        if: "(l.cost_center != null && l.cost_center != '' && l.cost_center != (event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')) && ((event.kind == 'down_payment' ? '21400' : (event.kind == 'retention' ? '11320' : '41100')).startsWith('4') || (event.kind == 'down_payment' ? '21400' : (event.kind == 'retention' ? '11320' : '41100')).startsWith('5') || (event.kind == 'down_payment' ? '21400' : (event.kind == 'retention' ? '11320' : '41100')).startsWith('6')) && (((event.items.map(y, (event.currency != null && event.currency != '' && event.currency != 'IDR' ? y.amount_fx : y.amount)).sum()) != 0 ? round((0 - (event.subtotal - event.discount_amount)) * 1.0 * ((event.currency != null && event.currency != '' && event.currency != 'IDR' ? l.amount_fx : l.amount)) / (event.items.map(y, (event.currency != null && event.currency != '' && event.currency != 'IDR' ? y.amount_fx : y.amount)).sum())) : 0)) != 0)"
+        set:
+          posting_date: "event.posting_date"
+          account: "event.kind == 'down_payment' ? '21400' : (event.kind == 'retention' ? '11320' : '41100')"
+          amount: "0 - (((event.items.map(y, (event.currency != null && event.currency != '' && event.currency != 'IDR' ? y.amount_fx : y.amount)).sum()) != 0 ? round((0 - (event.subtotal - event.discount_amount)) * 1.0 * ((event.currency != null && event.currency != '' && event.currency != 'IDR' ? l.amount_fx : l.amount)) / (event.items.map(y, (event.currency != null && event.currency != '' && event.currency != 'IDR' ? y.amount_fx : y.amount)).sum())) : 0))"
+          voucher_type: event.model
+          voucher: event.name
+          entry: "'post'"
+          line: "'5-' + string(l.idx) + '-out'"
+          outlet: "event.outlet"
+          project: "event.project"
+          party: "event.customer"
+          cost_center: "(event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : ''))"
+          lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+      - create: gl_entry
+        if: "(l.cost_center != null && l.cost_center != '' && l.cost_center != (event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')) && ((event.kind == 'down_payment' ? '21400' : (event.kind == 'retention' ? '11320' : '41100')).startsWith('4') || (event.kind == 'down_payment' ? '21400' : (event.kind == 'retention' ? '11320' : '41100')).startsWith('5') || (event.kind == 'down_payment' ? '21400' : (event.kind == 'retention' ? '11320' : '41100')).startsWith('6')) && (((event.items.map(y, (event.currency != null && event.currency != '' && event.currency != 'IDR' ? y.amount_fx : y.amount)).sum()) != 0 ? round((0 - (event.subtotal - event.discount_amount)) * 1.0 * ((event.currency != null && event.currency != '' && event.currency != 'IDR' ? l.amount_fx : l.amount)) / (event.items.map(y, (event.currency != null && event.currency != '' && event.currency != 'IDR' ? y.amount_fx : y.amount)).sum())) : 0)) != 0)"
+        set:
+          posting_date: "event.posting_date"
+          account: "event.kind == 'down_payment' ? '21400' : (event.kind == 'retention' ? '11320' : '41100')"
+          amount: "(((event.items.map(y, (event.currency != null && event.currency != '' && event.currency != 'IDR' ? y.amount_fx : y.amount)).sum()) != 0 ? round((0 - (event.subtotal - event.discount_amount)) * 1.0 * ((event.currency != null && event.currency != '' && event.currency != 'IDR' ? l.amount_fx : l.amount)) / (event.items.map(y, (event.currency != null && event.currency != '' && event.currency != 'IDR' ? y.amount_fx : y.amount)).sum())) : 0))"
+          voucher_type: event.model
+          voucher: event.name
+          entry: "'post'"
+          line: "'5-' + string(l.idx) + '-in'"
+          outlet: "event.outlet"
+          project: "event.project"
+          party: "event.customer"
+          cost_center: "l.cost_center"
+          lock_date: "locks.size() > 0 ? locks[0].closed_until : null"

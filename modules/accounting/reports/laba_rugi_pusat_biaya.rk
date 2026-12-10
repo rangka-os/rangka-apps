@@ -1,0 +1,56 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/report.json
+# Profit and loss per cost center (rangka-apps#166, docs/cost-centers.md): one row per cost center that takes postings
+# (a leaf of the tree), with its parent group, plus one row for the journal lines that carry no cost center (lines
+# written before accounting 1.8, or of documents whose outlet has no default). Every profit and loss line of the period
+# falls in exactly one row, so the totals line is the company's profit and loss, the same numbers as Laporan keuangan
+# for the same dates without a filter. Lines carry +debit/-credit, so revenue is the negative of the sum. The groups'
+# totals are in Laporan keuangan narrowed to the group, and in Jurnal grouped by Pusat biaya.
+name: laba_rugi_pusat_biaya
+label: {id: Laba rugi per pusat biaya, en: Profit and loss by cost center}
+description: {id: 'Pendapatan, beban, dan laba bersih tiap pusat biaya dalam periode. Baris totalnya sama dengan laba rugi perusahaan.'}
+type: query
+models: [gl_entry, cost_center]
+roles: [finance_manager, head_office]
+params:
+  - {name: dari, label: {id: Dari tanggal}, type: date, required: true, default: month_start}
+  - {name: sampai, label: {id: Sampai tanggal}, type: date, required: true, default: today}
+query: |
+  with pl as (
+    select g.cost_center,
+           sum(case when g.account like '411%' or g.account like '413%' then 0 - g.amount else 0 end) as pendapatan,
+           sum(case when g.account like '412%' then g.amount else 0 end) as retur,
+           sum(case when g.account like '5%' then g.amount else 0 end) as beban_pokok,
+           sum(case when g.account like '61%' then g.amount else 0 end) as beban_operasional,
+           sum(case when g.account like '49%' then 0 - g.amount else 0 end) as pendapatan_lain,
+           sum(case when g.account like '69%' then g.amount else 0 end) as beban_pajak,
+           sum(0 - g.amount) as laba_bersih
+    from gl_entry g
+    where g.posting_date between :dari and :sampai
+      and (g.account like '4%' or g.account like '5%' or g.account like '6%')
+    group by g.cost_center
+  )
+  select coalesce(c.name, pl.cost_center) as cost_center,
+         c.parent_cost_center as induk,
+         case when coalesce(c.name, pl.cost_center) is null then 'Tanpa pusat biaya' else '' end as catatan,
+         coalesce(pl.pendapatan, 0) - coalesce(pl.retur, 0) as pendapatan_bersih,
+         coalesce(pl.beban_pokok, 0) as beban_pokok,
+         coalesce(pl.pendapatan, 0) - coalesce(pl.retur, 0) - coalesce(pl.beban_pokok, 0) as laba_kotor,
+         coalesce(pl.beban_operasional, 0) as beban_operasional,
+         coalesce(pl.pendapatan_lain, 0) as pendapatan_lain,
+         coalesce(pl.beban_pajak, 0) as beban_pajak,
+         coalesce(pl.laba_bersih, 0) as laba_bersih
+  from cost_center c
+  full outer join pl on pl.cost_center = c.name
+  where coalesce(c.is_group, false) = false or pl.cost_center is not null
+  order by coalesce(c.name, pl.cost_center) is null, c.parent_cost_center nulls first, coalesce(c.name, pl.cost_center)
+columns:
+  - {name: cost_center, label: {id: Pusat biaya}, format: link, to: cost_center}
+  - {name: induk, label: {id: Kelompok}, format: link, to: cost_center}
+  - {name: catatan, label: {id: Catatan}}
+  - {name: pendapatan_bersih, label: {id: Pendapatan bersih}, format: currency, total: true}
+  - {name: beban_pokok, label: {id: Beban pokok pendapatan}, format: currency, total: true}
+  - {name: laba_kotor, label: {id: Laba kotor}, format: currency, total: true}
+  - {name: beban_operasional, label: {id: Beban operasional}, format: currency, total: true}
+  - {name: pendapatan_lain, label: {id: Pendapatan lain-lain}, format: currency, total: true}
+  - {name: beban_pajak, label: {id: Beban pajak}, format: currency, total: true}
+  - {name: laba_bersih, label: {id: Laba bersih}, format: currency, total: true}

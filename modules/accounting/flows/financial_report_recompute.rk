@@ -2,8 +2,8 @@
 name: financial_report_recompute
 label: {id: Hitung ulang laporan keuangan}
 # Sums gl_entry into the report when it is saved again (same steps as financial_report_compute). Lines carry +debit/-credit, so a credit balance (revenue,
-# liability, equity) is the negative of the sum. pl: the period, narrowed to the outlet or project when set (profit
-# and loss); upto: the whole business up to period_to (balance sheet, cash). The cash summary counts Kas and Bank
+# liability, equity) is the negative of the sum. pl: the period, narrowed to the outlet, project or cost center (with
+# every cost center below it, rangka-apps#166) when set (profit and loss); upto: the whole business up to period_to (balance sheet, cash). The cash summary counts Kas and Bank
 # only: takings held at an outlet (1-1150) count as cash when they are deposited, not twice.
 on: financial_report.updated
 steps:
@@ -14,7 +14,7 @@ steps:
     where: posting_date <= event.period_to
     as: upto
   - find_all: gl_entry
-    where: "posting_date >= event.period_from && posting_date <= event.period_to && (event.outlet == null || outlet == event.outlet) && (event.project == null || project == event.project)"
+    where: "posting_date >= event.period_from && posting_date <= event.period_to && (event.outlet == null || outlet == event.outlet) && (event.project == null || project == event.project) && (event.cost_center == null || event.cost_center == '' || cost_center == event.cost_center || descendant_of(cost_center, event.cost_center))"
     as: pl
   - update: rep
     set:

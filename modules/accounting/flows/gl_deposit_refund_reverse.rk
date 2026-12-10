@@ -31,6 +31,7 @@ steps:
       project: posts[0].project
       party: posts[0].party
       against: posts[0].against
+      cost_center: posts[0].cost_center
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: posts.size() > 1
@@ -47,6 +48,7 @@ steps:
       project: posts[1].project
       party: posts[1].party
       against: posts[1].against
+      cost_center: posts[1].cost_center
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: posts.size() > 2
@@ -63,6 +65,7 @@ steps:
       project: posts[2].project
       party: posts[2].party
       against: posts[2].against
+      cost_center: posts[2].cost_center
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: posts.size() > 3
@@ -79,6 +82,7 @@ steps:
       project: posts[3].project
       party: posts[3].party
       against: posts[3].against
+      cost_center: posts[3].cost_center
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: posts.size() > 4
@@ -95,6 +99,7 @@ steps:
       project: posts[4].project
       party: posts[4].party
       against: posts[4].against
+      cost_center: posts[4].cost_center
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: posts.size() > 5
@@ -111,6 +116,7 @@ steps:
       project: posts[5].project
       party: posts[5].party
       against: posts[5].against
+      cost_center: posts[5].cost_center
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: posts.size() > 6
@@ -127,6 +133,7 @@ steps:
       project: posts[6].project
       party: posts[6].party
       against: posts[6].against
+      cost_center: posts[6].cost_center
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: posts.size() > 7
@@ -143,6 +150,7 @@ steps:
       project: posts[7].project
       party: posts[7].party
       against: posts[7].against
+      cost_center: posts[7].cost_center
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: posts.size() > 8
@@ -159,6 +167,7 @@ steps:
       project: posts[8].project
       party: posts[8].party
       against: posts[8].against
+      cost_center: posts[8].cost_center
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: posts.size() > 9
@@ -175,6 +184,7 @@ steps:
       project: posts[9].project
       party: posts[9].party
       against: posts[9].against
+      cost_center: posts[9].cost_center
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: posts.size() > 10
@@ -191,6 +201,7 @@ steps:
       project: posts[10].project
       party: posts[10].party
       against: posts[10].against
+      cost_center: posts[10].cost_center
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: posts.size() > 11
@@ -207,6 +218,7 @@ steps:
       project: posts[11].project
       party: posts[11].party
       against: posts[11].against
+      cost_center: posts[11].cost_center
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: posts.size() > 12
@@ -223,6 +235,7 @@ steps:
       project: posts[12].project
       party: posts[12].party
       against: posts[12].against
+      cost_center: posts[12].cost_center
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: posts.size() > 13
@@ -239,4 +252,5 @@ steps:
       project: posts[13].project
       party: posts[13].party
       against: posts[13].against
+      cost_center: posts[13].cost_center
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"

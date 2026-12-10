@@ -138,6 +138,11 @@ fields:
   - {name: outlet, type: link, to: outlet, label: {id: Cabang}, in_list: true}
   - {name: project, type: data, label: {id: Proyek}}
   - {name: party, type: data, label: {id: Pihak}}
+  # rangka-apps#166: the cost center of the line (a leaf of the tree cost_center, docs/cost-centers.md), set by the posting
+  # flow: the document's own cost center, else the cost center whose outlet is the line's outlet; on the share lines of
+  # an invoice or bill line, a worker's payslip, the row's. A reverse line copies the line it reverses, so a cancelled
+  # document nets to 0 in every cost center. Lines written before accounting 1.8 carry none.
+  - {name: cost_center, type: link, to: cost_center, label: {id: Pusat biaya}, in_list: true}
   # a project expense's credit line: the vendor bill whose cost it moved into the project
   - {name: against, type: data, label: {id: Tagihan asal}, hidden: true}
   - {name: bill_left, type: currency, label: {id: Sisa biaya tagihan}, hidden: true, hidden_for: [outlet_staff, warehouse_staff, cashier]}
@@ -175,6 +180,6 @@ rules:
     message: {id: Baris pembalik harus menunjuk baris aslinya dengan nilai berlawanan}
 views:
   list:
-    columns: [name, posting_date, account, debit, credit, voucher_type, voucher, outlet]
-    filters: [account, account_class, voucher_type, outlet, project, entry]
+    columns: [name, posting_date, account, debit, credit, voucher_type, voucher, outlet, cost_center]
+    filters: [account, account_class, voucher_type, outlet, project, cost_center, entry]
     sort: -posting_date

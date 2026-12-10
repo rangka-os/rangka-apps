@@ -6,7 +6,8 @@ naming: LK-{YYYY}-{####}
 title_field: period_to
 # Laba rugi, neraca and a simple cash summary (SAK EMKM: laporan posisi keuangan, laporan laba rugi; the cash summary
 # is extra) for one period, summed from gl_entry by flow financial_report_compute when the report is created or saved
-# again (save it again to refresh after new documents). The profit and loss can be narrowed to one outlet or project;
+# again (save it again to refresh after new documents). The profit and loss can be narrowed to one outlet, project or
+# cost center (a group takes in every cost center below it);
 # the balance sheet and the cash summary are always the whole business up to period_to. Laba ditahan is the profit of
 # every line before period_from, so no closing entry is needed. Every number is read-only.
 permissions:
@@ -17,6 +18,8 @@ fields:
   - {name: period_to, type: date, label: {id: Sampai tanggal}, required: true, in_list: true}
   - {name: outlet, type: link, to: outlet, label: {id: Cabang (laba rugi saja)}, in_list: true}
   - {name: project, type: data, label: {id: Proyek (laba rugi saja)}}
+  # rangka-apps#166: a cost center, or a group of them: the profit and loss of its lines and of every cost center below
+  - {name: cost_center, type: link, to: cost_center, label: {id: Pusat biaya (laba rugi saja)}, allow_group: true, in_list: true}
   - {name: computed_at, type: datetime, label: {id: Dihitung pada}, read_only: true}
   - {name: line_count, type: int, label: {id: Baris jurnal dalam periode}, read_only: true}
   # Laba rugi
@@ -63,14 +66,14 @@ rules:
     message: {id: Tanggal awal harus sebelum tanggal akhir}
 views:
   list:
-    columns: [name, period_from, period_to, outlet, net_revenue, net_profit, balanced]
+    columns: [name, period_from, period_to, outlet, cost_center, net_revenue, net_profit, balanced]
     sort: -period_to
   form:
     layout:
       - section: {id: Periode}
         columns:
           - [period_from, period_to, computed_at]
-          - [outlet, project, line_count]
+          - [outlet, project, cost_center, line_count]
       - section: {id: Laba rugi}
         columns:
           - [revenue, sales_returns, net_revenue, cogs, stock_loss, direct_labour, project_costs]

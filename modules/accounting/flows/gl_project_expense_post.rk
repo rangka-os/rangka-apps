@@ -33,6 +33,7 @@ steps:
       line: "'1'"
       project: "event.project"
       party: "event.vendor"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : ('')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(0 - (event.vendor_bill != '' && bl != null ? event.amount : 0)) != 0"
@@ -48,6 +49,7 @@ steps:
       party: "event.vendor"
       against: "event.vendor_bill"
       bill_left: "(bl.amount + (bl2 != null && bl2.account == bl.account ? bl2.amount : 0)) + prior.map(r, r.amount).sum() - event.amount"
+      cost_center: "bl != null ? bl.cost_center : ''"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(0 - (event.amount - (event.vendor_bill != '' && bl != null ? event.amount : 0))) != 0"
@@ -61,4 +63,5 @@ steps:
       line: "'3'"
       project: "event.project"
       party: "event.vendor"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : ('')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"

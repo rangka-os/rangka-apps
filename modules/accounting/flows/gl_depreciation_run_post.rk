@@ -26,6 +26,7 @@ steps:
           outlet: "l.outlet"
           project: "l.project"
           party: "l.asset"
+          cost_center: "l.cost_center"
           lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
       - create: gl_entry
         if: "(0 - l.amount) != 0"
@@ -40,4 +41,5 @@ steps:
           outlet: "l.outlet"
           project: "l.project"
           party: "l.asset"
+          cost_center: "l.cost_center"
           lock_date: "locks.size() > 0 ? locks[0].closed_until : null"

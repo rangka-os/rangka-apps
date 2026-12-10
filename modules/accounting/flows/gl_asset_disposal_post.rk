@@ -10,6 +10,9 @@ steps:
     sort: -closed_until
     limit: 1
     as: locks
+  - find: cost_center
+    where: "event.outlet != null && event.outlet != '' && outlet == event.outlet"
+    as: occ
   - create: gl_entry
     if: "(event.accumulated_total) != 0"
     set:
@@ -23,6 +26,7 @@ steps:
       outlet: "event.outlet"
       project: "event.project"
       party: "event.asset"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(event.proceeds) != 0"
@@ -37,6 +41,7 @@ steps:
       outlet: "event.outlet"
       project: "event.project"
       party: "event.asset"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(0 - event.cost) != 0"
@@ -51,6 +56,7 @@ steps:
       outlet: "event.outlet"
       project: "event.project"
       party: "event.asset"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(0 - (event.proceeds - event.book_value)) != 0"
@@ -65,4 +71,5 @@ steps:
       outlet: "event.outlet"
       project: "event.project"
       party: "event.asset"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"

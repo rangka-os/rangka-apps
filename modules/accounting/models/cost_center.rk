@@ -1,0 +1,76 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+name: cost_center
+label: {id: Pusat biaya, en: Cost center}
+icon: node-tree
+naming: PB-{####}
+title_field: cost_center_name
+# The third analytic dimension of the books, next to outlet and project (rangka-apps#166, docs/cost-centers.md): a
+# department, a line of business, a region. A tree (rangka-os contract 0112): a group (is_group) holds other cost
+# centers and takes no postings, a leaf takes them. Every journal line (gl_entry.cost_center) carries the cost center
+# of its document (chosen on it, a project's by default), else the cost center whose `outlet` is the line's outlet.
+# Lines of an invoice or a bill, a worker's payslip may name their own; the posting flow then moves that row's share of
+# the revenue or cost to it. The outlet's cost center is kept here, not on the outlet: a paired cashier computes with
+# the outlet's fields (rangka-os contract 0058 §10), so the outlet model stays as the kernel's parity fixture has it.
+# Laporan keuangan narrowed to a cost center sums its lines and those of every cost center below it; the report
+# laba_rugi_pusat_biaya lists every cost center with the lines that carry none, so its total is the company's profit.
+tree: {parent: parent_cost_center, leaf_field: is_group}
+permissions:
+  - {role: finance_manager, read: true, create: true, write: true, delete: true, export: true, print: true}
+  - {role: head_office, read: true, create: true, write: true, delete: true, export: true, print: true}
+  # every role that submits or cancels a posting document reads the cost centers: the posting flows run as that person
+  # and copy the document's cost center (or its outlet's) onto the journal lines; people who fill a document pick one
+  - {role: sales_manager, read: true}
+  - {role: purchasing_manager, read: true}
+  - {role: project_admin, read: true}
+  - {role: outlet_staff, read: true}
+  - {role: warehouse_staff, read: true}
+  - {role: cashier, read: true}
+  - {role: employee, read: true}
+  - {role: outlet_supervisor, read: true}
+  - {role: sales_rep, read: true}
+  - {role: field_sales, read: true}
+  - {role: service_staff, read: true}
+  - {role: course_admin, read: true}
+fields:
+  - {name: cost_center_name, type: data, label: {id: Nama pusat biaya}, required: true, in_list: true}
+  - name: code
+    type: data
+    label: {id: Kode}
+    help: {id: 'Kode singkat untuk laporan, misalnya OPS atau PMS. Boleh kosong.'}
+    unique: true
+    in_list: true
+  - {name: parent_cost_center, type: link, to: cost_center, label: {id: Induk}, in_list: true}
+  # the outlet whose journal lines take this cost center when their document names none (cashier receipts, outlet
+  # sales, stock documents, invoices and claims of the outlet); one cost center per outlet (unique)
+  - name: outlet
+    type: link
+    to: outlet
+    label: {id: Pusat biaya bawaan outlet}
+    help: {id: 'Jurnal dokumen outlet ini yang tidak memilih pusat biaya masuk ke pusat biaya ini. Satu outlet hanya punya satu.'}
+    unique: true
+    in_list: true
+    depends_on: "app_installed('outlets') && !is_group"
+  - name: is_group
+    type: check
+    label: {id: Kelompok}
+    help: {id: 'Kelompok menampung pusat biaya lain dan tidak dipakai di dokumen. Pilih pusat biaya di bawahnya saat mencatat.'}
+    default: 'false'
+    in_list: true
+  - {name: notes, type: text, label: {id: Keterangan}}
+rules:
+  - name: outlet_on_leaf
+    on: save
+    check: "!is_group || outlet == ''"
+    message: {id: 'Kelompok tidak dipakai di dokumen, jadi tidak bisa jadi pusat biaya bawaan outlet. Pilih pusat biaya di bawahnya.'}
+views:
+  list:
+    columns: [cost_center_name, code, parent_cost_center, is_group, outlet]
+    sort: cost_center_name
+  form:
+    layout:
+      - section: {id: Pusat biaya}
+        columns:
+          - [cost_center_name, code]
+          - [parent_cost_center, is_group, outlet]
+      - section: {id: Keterangan}
+        fields: [notes]

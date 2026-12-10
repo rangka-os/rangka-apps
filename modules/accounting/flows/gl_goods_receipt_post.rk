@@ -14,6 +14,9 @@ steps:
     sort: -closed_until
     limit: 1
     as: locks
+  - find: cost_center
+    where: "event.outlet != null && event.outlet != '' && outlet == event.outlet"
+    as: occ
   - create: gl_entry
     if: "(event.total_value) != 0"
     set:
@@ -26,6 +29,7 @@ steps:
       line: "'1'"
       outlet: "event.outlet"
       party: "event.vendor"
+      cost_center: "occ != null ? occ.name : ''"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(0 - event.total_value) != 0"
@@ -39,4 +43,5 @@ steps:
       line: "'2'"
       outlet: "event.outlet"
       party: "event.vendor"
+      cost_center: "occ != null ? occ.name : ''"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"

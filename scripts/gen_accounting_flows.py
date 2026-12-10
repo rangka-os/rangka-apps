@@ -9,6 +9,12 @@ flows: gl_<model>_post on submit (one create step per line, skipped when the amo
 cancel (the opposite of each post line the document wrote, on the same date). A flow has no loop, so the reverse flow
 holds REVERSE_SLOTS create steps over the post lines it found. The lines of one document always add up to 0: the
 amounts below are written so that they do (the test tests/day_one_accounting.py checks every voucher).
+Cost centers (rangka-apps#166, docs/cost-centers.md): every line carries gl_entry.cost_center, the document's own
+(`cc`) when it names one, else the cost center whose `outlet` is the document's outlet (`cc_outlet`, by default the
+posting's `outlet`; found right after the period lock, so every posting flow takes its locks in the same order); a
+reverse line copies the line it reverses. `splits` move the share of one posted line that belongs to a row with a
+cost center of its own (an invoice or bill line, a worker's payslip): two lines on the same account per such row, out
+of the document's cost center and into the row's, so the voucher still adds up to 0 and the line numbers above stay.
 Do not edit the generated flows by hand: change this table and run the script again.
 """
 import os
@@ -104,12 +110,35 @@ PPN_OF_ROUNDING = "(event.grand_total != 0 ? round(event.ppn_in_sales * event.ro
 LATE = "(device.event && late != null && late.closed_at != null && event.sold_at <= late.closed_at)"
 LATE_DATE = "late.close_date != null ? late.close_date : event.date"
 
-# model: label, date, outlet, project, party, extra steps (before the lock), after_lock steps, if,
-# lines [(account, amount, {per-line overrides: outlet, project, party, against, bill_left, date})]
+# The share of an invoice's or bill's posted line that belongs to one of its rows: the line's amount in the proportion
+# of the row's amount (the foreign-currency amount on a foreign-currency document, whose rupiah row amounts are not
+# kept). Rounded per row; the two lines of a row cancel out, so the rounding never unbalances the voucher.
+ROW_WEIGHT = "(event.currency != null && event.currency != '' && event.currency != 'IDR' ? {v}.amount_fx : {v}.amount)"
+
+
+def row_share(amount, rows, v):
+    w, total = ROW_WEIGHT.format(v=v), ROW_WEIGHT.format(v="y")
+    W = f"{rows}.map(y, {total}).sum()"
+    return f"(({W}) != 0 ? round(({amount}) * 1.0 * ({w}) / ({W})) : 0)"
+
+
+def own_cc(e):
+    """A row's own cost center, when it has one."""
+    return f"{e} != null && {e} != ''"
+
+
+PL = "({a}).startsWith('4') || ({a}).startsWith('5') || ({a}).startsWith('6')"
+
+# model: label, date, outlet, project, party, cc (the document's cost center), cc_outlet (the outlet whose cost center
+# applies when the document names none; default: outlet), extra steps (before the lock), after_lock
+# steps, if, lines [(account, amount, {per-line overrides: outlet, project, party, cc, against, bill_left, date})],
+# splits [dict(line: the posted line whose share moves, over: the rows, var, cc: the row's cost center, share: the
+# row's part of the line's amount (default: by row amount), key: a row key for the line number, cond: when the line
+# may move at all)]
 POSTINGS = {
     "sales_invoice": dict(
         label="Jurnal faktur penjualan", date="event.posting_date", outlet="event.outlet", project="event.project",
-        party="event.customer",
+        party="event.customer", cc="event.cost_center",
         # Piutang (net bill), retensi and PPh 23 held by the customer, down payment taken back; against revenue
         # (a DP invoice: uang muka pelanggan, a retention invoice: piutang retensi) and PPN.
         lines=[("'11300'", "event.amount_due"),
@@ -118,7 +147,10 @@ POSTINGS = {
                ("'21400'", "event.down_payment"),
                ("event.kind == 'down_payment' ? '21400' : (event.kind == 'retention' ? '11320' : '41100')",
                 "0 - (event.subtotal - event.discount_amount)"),
-               ("'21200'", "0 - event.ppn")]),
+               ("'21200'", "0 - event.ppn")],
+        # rangka-apps#166: a line with its own cost center takes its share of the revenue (line 5, net of the header
+        # discount); a down payment or retention invoice books no revenue, so nothing moves
+        splits=[dict(line=5, over="event.items", var="l", cc="l.cost_center")]),
     "payment": dict(
         label="Jurnal pembayaran", date="event.payment_date", party="event.direction == 'receive' ? event.customer : event.vendor",
         extra=["  - find: sales_return", "    if: event.method == 'sales_return' && event.sales_return != ''",
@@ -142,11 +174,16 @@ POSTINGS = {
                ("v != null && v.vendor_name == 'Saldo awal' ? '31900' : '21150'", "0 - event.total_value")]),
     "vendor_bill": dict(
         label="Jurnal tagihan pemasok", date="event.bill_date", project="event.project", party="event.vendor",
+        cc="event.cost_center",
         # Goods (received before): utang belum ditagih; a project's cost; else the expense account chosen.
         lines=[(BILL_DEBIT, "event.dpp"),
                (BILL_PPN, "event.ppn"),
                ("'21100'", "0 - event.amount_due"),
-               ("'21300'", "0 - event.pph23_amount")]),
+               ("'21300'", "0 - event.pph23_amount")],
+        # rangka-apps#166: a line with its own cost center takes its share of an expense or project cost (line 1);
+        # goods and fixed assets are balance-sheet lines and stay whole. Line 1 itself keeps the bill's whole cost, as a
+        # project expense on the bill reads it.
+        splits=[dict(line=1, over="event.items", var="l", cc="l.cost_center")]),
     "outlet_sales": dict(
         label="Jurnal penjualan outlet", date="event.date", outlet="event.outlet",
         # Takings held at the outlet, revenue net of PPN, final PPh as tax expense, HPP out of stock.
@@ -248,6 +285,7 @@ POSTINGS = {
             "          project: p.project",
             "          party: p.party",
             "          against: p.against",
+            "          cost_center: p.cost_center",
             "          lock_date: " + q(LOCK_DATE)]),
     "outlet_takings": dict(
         label="Jurnal setoran outlet", date="event.date", outlet="event.outlet",
@@ -258,10 +296,11 @@ POSTINGS = {
                ("'11150'", "0 - event.expected_total"),
                ("'61300'", "0 - event.difference_total")]),
     "timesheet": dict(
-        label="Jurnal upah proyek", date="event.work_date", project="event.project",
+        label="Jurnal upah proyek", date="event.work_date", project="event.project", cc="event.cost_center",
         lines=[("'51300'", "event.cost_amount"), ("'21500'", "0 - event.cost_amount")]),
     "project_expense": dict(
         label="Jurnal biaya proyek", date="event.expense_date", project="event.project", party="event.vendor",
+        cc="event.cost_center",
         # Paid from cash. When it points at a vendor bill (always one without a project), the project_ledger counts the
         # expense at its full amount, so the cost moves into the project: out of the account the bill debited (without a
         # project tag), never more than what is left of the bill's cost (BILL_LEFT, refused above it). A bill from before
@@ -276,7 +315,7 @@ POSTINGS = {
                "    where: against == event.vendor_bill && voucher_type == 'project_expense'",
                "    as: prior"],
         lines=[("'51400'", "event.amount"),
-               ("bl != null ? bl.account : '61900'", "0 - (" + MOVED + ")", {"project": "''", "against": "event.vendor_bill", "bill_left": BILL_LEFT}),
+               ("bl != null ? bl.account : '61900'", "0 - (" + MOVED + ")", {"project": "''", "cc": "bl != null ? bl.cost_center : ''", "against": "event.vendor_bill", "bill_left": BILL_LEFT}),
                ("'11100'", "0 - (event.amount - (" + MOVED + "))")]),
     "delivery_note": dict(
         label="Jurnal surat jalan", date="event.delivery_date", outlet="event.outlet", party="event.customer",
@@ -310,6 +349,9 @@ POSTINGS = {
                ("'51300'", "event.labour_cost"), ("'21500'", "0 - event.labour_cost")]),
     "payroll_close": dict(
         label="Jurnal gaji periode", date="event.period_to", project="event.project", party="event.customer",
+        cc="event.cost_center", cc_outlet="event.outlet",
+        extra=["  - find_all: payslip", "    where: payroll_run == event.payroll_run && docstatus == 1", "    sort: name",
+               "    as: slips"],
         # The attendance (timesheet) already booked its cost to Upah langsung against Utang upah. Closing the payroll
         # adds the rest of the employer's cost (extra_cost: BPJS of the employer, allowances, THR; negative in fee_only,
         # where the client funds the wages and the attendance cost leaves the project), turns the accrued wages into
@@ -324,7 +366,12 @@ POSTINGS = {
                ("'21600'", "0 - (event.total_employer_bpjs + event.total_employee_bpjs)"),
                ("'11330'", "0 - event.total_other_deduction"),
                ("'11340'", "event.billing_mode == 'fee_only' ? event.total_employer_cost : 0"),
-               ("'21510'", "event.total_reimbursement")]),
+               ("'21510'", "event.total_reimbursement")],
+        # rangka-apps#166: a worker whose payroll profile names a cost center takes their slip's part of line 1 there:
+        # the employer cost the attendance did not book (fee only: the attendance cost taken back). The parts of the
+        # submitted slips add up to line 1 exactly.
+        splits=[dict(line=1, over="slips", var="s", cc="s.cost_center", key="s.name",
+                     share="event.billing_mode == 'fee_only' ? 0 - s.timesheet_cost : s.employer_cost - s.timesheet_cost")]),
     "cash_advance": dict(
         label="Jurnal kasbon", date="event.advance_date",
         # Kasbon given to a worker: a receivable, repaid from wages by the payroll close (Cr 11330 there).
@@ -332,6 +379,7 @@ POSTINGS = {
                ("event.method == 'cash' ? '11100' : '11200'", "0 - event.amount")]),
     "expense_claim": dict(
         label="Jurnal klaim biaya", date="event.claim_date", outlet="event.outlet", project="event.project",
+        cc="event.cost_center",
         description="Saat klaim biaya karyawan disetujui, biayanya masuk beban dan perusahaan berutang ke karyawan sampai dibayar.",
         # module reimbursement (rangka-apps#117): an approved claim is the business's expense, on the account of its
         # category, owed to the employee until it is paid back in cash or bank (claim_payment) or with the salary
@@ -367,6 +415,7 @@ POSTINGS = {
                ("event.method == 'cash' ? '11100' : '11200'", "0 - event.amount")]),
     "fixed_asset": dict(
         label="Jurnal aset tetap", date="event.book_date", outlet="event.outlet", project="event.project",
+        cc="event.cost_center",
         # module fixed_assets. An asset bought on a vendor bill posts nothing: the bill already debited Aset tetap
         # (posting asset). An old asset brought in (opening): its cost against the depreciation it already had and
         # Ekuitas saldo awal, like the opening balance. Bought without a bill (other): cost against Kas or Bank.
@@ -381,12 +430,12 @@ POSTINGS = {
         # module fixed_assets: per asset line, Beban penyusutan against Akumulasi penyusutan on the last day of the
         # month, with the asset's outlet and project so the profit and loss of each outlet carries its own assets.
         rows=dict(over="event.lines", var="l",
-                  lines=[("'61950'", "l.amount", {"outlet": "l.outlet", "project": "l.project", "party": "l.asset"}),
-                         ("'12900'", "0 - l.amount", {"outlet": "l.outlet", "project": "l.project", "party": "l.asset"})])),
+                  lines=[("'61950'", "l.amount", {"outlet": "l.outlet", "project": "l.project", "party": "l.asset", "cc": "l.cost_center"}),
+                         ("'12900'", "0 - l.amount", {"outlet": "l.outlet", "project": "l.project", "party": "l.asset", "cc": "l.cost_center"})])),
     "asset_disposal": dict(
         label="Jurnal pelepasan aset tetap", date="event.disposal_date",
         description="Saat aset dijual atau dihapus, harga dan penyusutannya keluar dari buku, dan laba atau ruginya tercatat.", outlet="event.outlet", project="event.project",
-        party="event.asset",
+        party="event.asset", cc="event.cost_center",
         # module fixed_assets: the asset's cost and all its depreciation leave the books; what was received (sold) comes
         # in; the difference to the book value is a gain (credit) or a loss (debit) on one signed account 4-9300.
         lines=[("'12900'", "event.accumulated_total"),
@@ -408,6 +457,24 @@ POSTINGS = {
 REVERSE_SLOTS = max(len(p.get("lines", [])) for p in POSTINGS.values())
 
 
+def cc_steps(p):
+    """The find of the outlet's cost center, when the posting has an outlet."""
+    o = p.get("cc_outlet", p.get("outlet"))
+    if not o:
+        return []
+    return ["  - find: cost_center",
+            f"    where: {q(o + ' != null && ' + o + ' != ' + chr(39) * 2 + ' && outlet == ' + o)}",
+            "    as: occ"]
+
+
+def doc_cc(p):
+    """The cost center of the document's lines: its own, else its outlet's (None: neither can apply)."""
+    out = "occ != null ? occ.name : ''" if p.get("cc_outlet", p.get("outlet")) else None
+    if p.get("cc"):
+        return f"{own_cc(p['cc'])} ? {p['cc']} : ({out or chr(39) * 2})"
+    return out
+
+
 def post_flow(model, p):
     out = ["# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json",
            "# Generated by scripts/gen_accounting_flows.py; edit POSTINGS there, not this file.",
@@ -422,6 +489,7 @@ def post_flow(model, p):
     out += p.get("extra", [])
     out += LOCK
     out += p.get("after_lock", [])
+    out += cc_steps(p)
     if p.get("rows"):
         return "\n".join(out + row_steps(p)) + "\n"
     for i, ln in enumerate(p["lines"], 1):
@@ -441,8 +509,48 @@ def post_flow(model, p):
             v = own.get(f, p.get(f))
             if v:
                 out.append(f"      {f}: {q(v)}")
+        v = own.get("cc", doc_cc(p))
+        if v:
+            out.append(f"      cost_center: {q(v)}")
         out.append(f"      lock_date: {q(LOCK_DATE)}")
+    for sp in p.get("splits", []):
+        out += split_steps(p, sp)
     return "\n".join(out) + "\n"
+
+
+def split_steps(p, sp):
+    """Moves the share of posted line sp['line'] that belongs to each row with its own cost center: a for_each over the
+    rows, per such row a line out of the document's cost center and one into the row's, on the same account, keyed
+    '<line>-<row>-out' and '<line>-<row>-in'. Only lines on a profit and loss account move."""
+    base = p["lines"][sp["line"] - 1]
+    acct, amt = base[0], base[1]
+    own = base[2] if len(base) > 2 else {}
+    v = sp["var"]
+    share = sp.get("share") or row_share(amt, sp["over"], v)
+    key = sp.get("key", f"string({v}.idx)")
+    dcc = "(" + (own.get("cc", doc_cc(p)) or "''") + ")"
+    cond = f"({own_cc(sp['cc'])} && {sp['cc']} != {dcc} && ({PL.format(a=acct)}) && ({share}) != 0)"
+    out = [f"  - for_each: {q(sp['over'])}",
+           f"    as: {v}",
+           "    do:"]
+    for side, sign, cc in (("out", "0 - ", dcc), ("in", "", sp["cc"])):
+        out += ["      - create: gl_entry",
+                f"        if: {q(cond)}",
+                "        set:",
+                f"          posting_date: {q(own.get('date', p['date']))}",
+                f"          account: {q(acct)}",
+                f"          amount: {q(sign + '(' + share + ')')}",
+                "          voucher_type: event.model",
+                "          voucher: event.name",
+                "          entry: \"'post'\"",
+                f"          line: {q(chr(39) + str(sp['line']) + '-' + chr(39) + ' + ' + key + ' + ' + chr(39) + '-' + side + chr(39))}"]
+        for f in ("outlet", "project", "party"):
+            val = own.get(f, p.get(f))
+            if val:
+                out.append(f"          {f}: {q(val)}")
+        out.append(f"          cost_center: {q(cc)}")
+        out.append(f"          lock_date: {q(LOCK_DATE)}")
+    return out
 
 
 def row_steps(p):
@@ -469,6 +577,9 @@ def row_steps(p):
             v = own.get(f, p.get(f))
             if v:
                 out.append(f"          {f}: {q(v)}")
+        v = own.get("cc", doc_cc(p))
+        if v:
+            out.append(f"          cost_center: {q(v)}")
         out.append(f"          lock_date: {q(LOCK_DATE)}")
     return out
 
@@ -498,7 +609,7 @@ def reverse_flow(model, p):
                 "    sort: line",
                 "    as: posts"]
     out += LOCK
-    if p.get("rows"):
+    if p.get("rows") or p.get("splits"):
         # one reverse line per post line, however many rows the document had
         out += ["  - for_each: posts",
                 "    as: p",
@@ -510,7 +621,7 @@ def reverse_flow(model, p):
         out += ["          amount: 0 - p.amount", "          voucher_type: p.voucher_type", "          voucher: p.voucher",
                 "          entry: \"'reverse'\"", "          line: p.line", "          reverses: p.name",
                 "          outlet: p.outlet", "          project: p.project", "          party: p.party",
-                "          against: p.against", f"          lock_date: {q(LOCK_DATE)}"]
+                "          against: p.against", "          cost_center: p.cost_center", f"          lock_date: {q(LOCK_DATE)}"]
         return "\n".join(out) + "\n"
     for i in range(REVERSE_SLOTS):
         r = f"posts[{i}]"
@@ -529,6 +640,7 @@ def reverse_flow(model, p):
                 f"      project: {r}.project",
                 f"      party: {r}.party",
                 f"      against: {r}.against",
+                f"      cost_center: {r}.cost_center",
                 f"      lock_date: {q(LOCK_DATE)}"]
     out += p.get("reverse_extra", [])
     return "\n".join(out) + "\n"

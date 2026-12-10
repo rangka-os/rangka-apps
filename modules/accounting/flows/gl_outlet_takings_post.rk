@@ -9,6 +9,9 @@ steps:
     sort: -closed_until
     limit: 1
     as: locks
+  - find: cost_center
+    where: "event.outlet != null && event.outlet != '' && outlet == event.outlet"
+    as: occ
   - create: gl_entry
     if: "(event.lines.filter(l, l.method == 'cash').map(l, l.received).sum()) != 0"
     set:
@@ -20,6 +23,7 @@ steps:
       entry: "'post'"
       line: "'1'"
       outlet: "event.outlet"
+      cost_center: "occ != null ? occ.name : ''"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(event.received_total - (event.lines.filter(l, l.method == 'cash').map(l, l.received).sum())) != 0"
@@ -32,6 +36,7 @@ steps:
       entry: "'post'"
       line: "'2'"
       outlet: "event.outlet"
+      cost_center: "occ != null ? occ.name : ''"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(event.fee_total) != 0"
@@ -44,6 +49,7 @@ steps:
       entry: "'post'"
       line: "'3'"
       outlet: "event.outlet"
+      cost_center: "occ != null ? occ.name : ''"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(0 - event.expected_total) != 0"
@@ -56,6 +62,7 @@ steps:
       entry: "'post'"
       line: "'4'"
       outlet: "event.outlet"
+      cost_center: "occ != null ? occ.name : ''"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(0 - event.difference_total) != 0"
@@ -68,4 +75,5 @@ steps:
       entry: "'post'"
       line: "'5'"
       outlet: "event.outlet"
+      cost_center: "occ != null ? occ.name : ''"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"

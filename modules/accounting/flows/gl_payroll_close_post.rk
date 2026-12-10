@@ -4,11 +4,18 @@ name: gl_payroll_close_post
 label: {id: Jurnal gaji periode}
 on: payroll_close.submitted
 steps:
+  - find_all: payslip
+    where: payroll_run == event.payroll_run && docstatus == 1
+    sort: name
+    as: slips
   - find_all: period_close
     where: docstatus == 1
     sort: -closed_until
     limit: 1
     as: locks
+  - find: cost_center
+    where: "event.outlet != null && event.outlet != '' && outlet == event.outlet"
+    as: occ
   - create: gl_entry
     if: "(event.extra_cost) != 0"
     set:
@@ -21,6 +28,7 @@ steps:
       line: "'1'"
       project: "event.project"
       party: "event.customer"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(event.total_timesheet_cost - event.total_net_pay) != 0"
@@ -34,6 +42,7 @@ steps:
       line: "'2'"
       project: "event.project"
       party: "event.customer"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(0 - event.total_pph21) != 0"
@@ -47,6 +56,7 @@ steps:
       line: "'3'"
       project: "event.project"
       party: "event.customer"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(0 - (event.total_employer_bpjs + event.total_employee_bpjs)) != 0"
@@ -60,6 +70,7 @@ steps:
       line: "'4'"
       project: "event.project"
       party: "event.customer"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(0 - event.total_other_deduction) != 0"
@@ -73,6 +84,7 @@ steps:
       line: "'5'"
       project: "event.project"
       party: "event.customer"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(event.billing_mode == 'fee_only' ? event.total_employer_cost : 0) != 0"
@@ -86,6 +98,7 @@ steps:
       line: "'6'"
       project: "event.project"
       party: "event.customer"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
     if: "(event.total_reimbursement) != 0"
@@ -99,4 +112,36 @@ steps:
       line: "'7'"
       project: "event.project"
       party: "event.customer"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - for_each: "slips"
+    as: s
+    do:
+      - create: gl_entry
+        if: "(s.cost_center != null && s.cost_center != '' && s.cost_center != (event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')) && (('51300').startsWith('4') || ('51300').startsWith('5') || ('51300').startsWith('6')) && (event.billing_mode == 'fee_only' ? 0 - s.timesheet_cost : s.employer_cost - s.timesheet_cost) != 0)"
+        set:
+          posting_date: "event.period_to"
+          account: "'51300'"
+          amount: "0 - (event.billing_mode == 'fee_only' ? 0 - s.timesheet_cost : s.employer_cost - s.timesheet_cost)"
+          voucher_type: event.model
+          voucher: event.name
+          entry: "'post'"
+          line: "'1-' + s.name + '-out'"
+          project: "event.project"
+          party: "event.customer"
+          cost_center: "(event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : ''))"
+          lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+      - create: gl_entry
+        if: "(s.cost_center != null && s.cost_center != '' && s.cost_center != (event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')) && (('51300').startsWith('4') || ('51300').startsWith('5') || ('51300').startsWith('6')) && (event.billing_mode == 'fee_only' ? 0 - s.timesheet_cost : s.employer_cost - s.timesheet_cost) != 0)"
+        set:
+          posting_date: "event.period_to"
+          account: "'51300'"
+          amount: "(event.billing_mode == 'fee_only' ? 0 - s.timesheet_cost : s.employer_cost - s.timesheet_cost)"
+          voucher_type: event.model
+          voucher: event.name
+          entry: "'post'"
+          line: "'1-' + s.name + '-in'"
+          project: "event.project"
+          party: "event.customer"
+          cost_center: "s.cost_center"
+          lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
