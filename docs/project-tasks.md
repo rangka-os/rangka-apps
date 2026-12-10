@@ -44,6 +44,7 @@ person, an import or the API, and refuse it when:
 | `dependant_started` | the task leaves Selesai or Dibatalkan while a task waiting for it is Dikerjakan or Selesai | Tugas yang menunggu tugas ini sudah dimulai; kembalikan dulu status tugas itu ke Belum mulai |
 | `other_project` | a task it waits for belongs to another project | Tugas hanya bisa menunggu tugas dari proyek yang sama |
 | `waits_each_other` | a task it waits for waits for it | Dua tugas tidak bisa saling menunggu: salah satunya harus selesai lebih dulu |
+| `project_has_links` | the task moves to another project while its sub-tasks or the tasks waiting for it stay in the old one | Tugas ini punya sub-tugas atau ditunggu tugas lain di proyeknya; lepaskan dulu sebelum memindahkan tugas ke proyek lain |
 
 Rule `not_own_dependency` refuses a task waiting for itself. A cancelled task counts as finished: dropping a step
 releases the tasks after it. Deleting a task takes it out of every list that waits for it (`on_delete: set_null`).

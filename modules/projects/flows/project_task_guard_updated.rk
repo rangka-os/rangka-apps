@@ -7,7 +7,8 @@ label: {id: Urutan tugas proyek (diubah)}
 #   - waits_each_other: a task it waits for waits for it (a longer loop leaves every task in it unable to start, which
 #     waits_open then says on the first start);
 #   - waits_open: it is started or done while a task it waits for is neither done nor cancelled;
-#   - dependant_started: it leaves done or cancelled while a task that waits for it has started or is done.
+#   - dependant_started: it leaves done or cancelled while a task that waits for it has started or is done;
+#   - project_has_links: it moves to another project while its sub-tasks or the tasks waiting for it stay behind.
 on: project_task.updated
 steps:
   - find: project_task
@@ -44,3 +45,11 @@ steps:
     set:
       reason: "'dependant_started'"
       document: started.name
+  - find: project_task
+    where: event.project != before.project && (parent_task == event.name || depends_on.has(event.name)) && project != event.project
+    as: behind
+  - if: behind != null
+    create: task_guard
+    set:
+      reason: "'project_has_links'"
+      document: behind.name

@@ -19,6 +19,7 @@ fields:
       - {value: dependant_started, label: {id: Tugas sesudahnya sudah dimulai}}
       - {value: other_project, label: {id: Tugas yang ditunggu dari proyek lain}}
       - {value: waits_each_other, label: {id: Dua tugas saling menunggu}}
+      - {value: project_has_links, label: {id: Tugas pindah proyek tanpa sub-tugas dan tugas sesudahnya}}
   # The task that caused the refusal (for the audit of the failed save; the message is fixed).
   - name: document
     type: data
@@ -40,3 +41,7 @@ rules:
     on: save
     check: reason != 'waits_each_other'
     message: {id: 'Dua tugas tidak bisa saling menunggu: salah satunya harus selesai lebih dulu'}
+  - name: project_has_links
+    on: save
+    check: reason != 'project_has_links'
+    message: {id: 'Tugas ini punya sub-tugas atau ditunggu tugas lain di proyeknya; lepaskan dulu sebelum memindahkan tugas ke proyek lain'}

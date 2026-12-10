@@ -4,9 +4,8 @@ label: {id: Urutan tugas proyek (dibuat)}
 # Finish to start, inside the save of a task (a person's, an import's, an API call's; flows' own writes start no flow).
 # Each find that matches creates a task_guard whose rule refuses the whole save with its reason's message:
 #   - other_project: a task it waits for belongs to another project;
-#   - waits_each_other: a task it waits for waits for it (a longer loop leaves every task in it unable to start, which
-#     waits_open then says on the first start);
-#   - waits_open: it is started or done while a task it waits for is neither done nor cancelled;
+#   - waits_open: it is created started or done while a task it waits for is neither done nor cancelled.
+# A new task cannot be waited for yet, so the loop and reopen checks are in project_task_guard_updated only.
 on: project_task.created
 steps:
   - find: project_task

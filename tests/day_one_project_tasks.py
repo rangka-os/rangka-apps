@@ -122,6 +122,8 @@ def scenario_project_tasks(api):
     check("a sub-task of another project's task -> 422 'Tugas induk'", refused(st, resp, "Tugas induk"), (st, resp))
     st, resp = pa.patch("project_task", grp["name"], {"parent_task": a["name"]})
     check("a group under its own sub-task -> 422 tree_cycle", st == 422 and "tree_cycle" in str(resp), (st, resp))
+    st, resp = pa.patch("project_task", a["name"], {"project": other["name"], "parent_task": ""})
+    check("moving Survei atap to another project while tasks wait for it -> 422 'proyek lain'", refused(st, resp, "proyek lain"), (st, resp))
     st, resp = pa.patch("project_task", a["name"], {"progress": 120})
     check("progress over 100% -> 422", refused(st, resp, "antara 0 dan 100"), (st, resp))
     st, resp = pa.patch("project_task", a["name"], {"start_date": d(0), "end_date": d(-1)})
