@@ -33,6 +33,7 @@ title and text without a change to a flow.
 | `app.stock.stock_negative` | stock, `stock_negative_alert` | a stock move leaves a balance below zero; once per balance and day; mail off by default (`in_app` step) | owner, head_office (people limited to other outlets are left out) | high |
 | `app.stock.stock_low` | stock, `stock_low_alert` | 06:30, when a balance newly fell below its item's reorder level | owner, head_office, purchasing_manager (those who may read the reorder row) | warn |
 | `app.procurement.reorder_draft` | procurement, `reorder_draft_po` | 06:40, one per draft purchase order made | owner, purchasing_manager, head_office (those who may read purchase orders) | warn |
+| `app.procurement.po_from_quotation` | procurement, `supplier_quotation_awarded` | a supplier quotation is chosen and its draft purchase order made (in the bell; [purchasing.md](purchasing.md)) | owner, purchasing_manager, head_office (those who may read purchase orders) | info |
 | `app.payroll.payroll_ready` | payroll, `payroll_reminder` | 07:15, once per run: cut-off over, recaps submitted, slips to check | owner, finance_manager | info |
 | `app.payroll.payroll_due` | payroll, `payroll_reminder` | 07:15, each day from three days before the pay date while the run is open | owner, finance_manager | warn |
 | `app.users.daily_summary`, `weekly_summary`, `monthly_summary` | users, `summary_daily`, `summary_weekly`, `summary_monthly` | 07:00 daily, 07:05 Monday, 07:10 on the 1st | owner | info |

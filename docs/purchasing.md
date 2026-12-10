@@ -94,7 +94,7 @@ Cancelling the return puts the same units back into the layers they left.
 the bill's outstanding and the supplier's payable drop by `return_total` (the bill's *Sudah dibayar* includes it). The
 kernel's `payments.allocate` and `payments.unallocate` do this from one allocation row that flow
 `purchase_return_allocation` keeps equal to the return total on every save of the draft
-([kernel-hooks.md](kernel-hooks.md#purchase_return-stockpost_moves--paymentsallocate-on-submit-stockreverse_moves--paymentsunallocate-on-cancel-procurement-17-rangka-apps170)).
+([kernel-hooks.md](kernel-hooks.md#procurement), section `purchase_return`).
 The bill must be submitted, of the same supplier, for this receipt or its purchase order, in rupiah, and owe at least
 the return total. When the goods were not billed yet, nothing is applied: the supplier bills the rest.
 
