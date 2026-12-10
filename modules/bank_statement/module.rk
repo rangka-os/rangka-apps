@@ -2,7 +2,7 @@
 # Bank statement lines (mutasi rekening) imported from the bank's export, matched to sales invoices and turned into
 # payments. A payment stays the only thing that settles an invoice: a statement line never pays one by itself.
 name: bank_statement
-version: 1.0.0
+version: 1.1.0
 title: {id: Mutasi bank, en: Bank statement}
 summary:
   id: Impor mutasi rekening bank dan cocokkan uang masuk dengan tagihan.
@@ -10,3 +10,14 @@ summary:
 category: finance
 icon: bank-line
 requires: {rangka: '>=0.5', users: ^1.0, contacts: ^1.0, invoicing: ^1.0, payments: ^1.0}
+# 1.1 (rangka-connectors#23): statement lines pulled from BCA's SNAP API (connector bca, flow bank_transaction_from_bca)
+# become lines here (source bca, bank_ref), go through the same suggestion as an imported line
+# (bank_transaction_match), and a line with a fraction of a rupiah is not booked: the owner is told (notice
+# bca_unbooked).
+notices:
+  - name: bca_unbooked
+    label: {id: Mutasi BCA tidak dicatat otomatis, en: BCA line not recorded}
+    description: {id: 'Satu baris mutasi BCA punya pecahan rupiah (sen) atau nomor rekeningnya tidak terbaca, jadi tidak dicatat otomatis. Catat sendiri di Mutasi bank kalau perlu.'}
+    severity: warn
+    to: [owner, finance_manager]
+    can: {model: bank_transaction, action: read}

@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/test.json
+# A typed or imported statement line still gets its suggestion after the steps moved into bank_transaction_match
+# (which the BCA flow runs too): money in naming an open invoice is suggested to it; the line is source import, and
+# its source cannot be set by hand. Lines pulled from BCA (connector events) are in tests/day_one_payouts.py.
+name: usulan_mutasi
+label: {id: Usulan cocok mutasi bank}
+needs: [invoicing]
+today: '2026-12-10'
+records:
+  uom:
+    - {name: UOM-BT1, uom_name: Paket}
+  customer:
+    - {name: CUST-BT1, customer_name: CV Uji Mutasi, payment_days: 30}
+  item:
+    - {name: BRG-BT1, item_name: Jasa uji mutasi, kind: service, stock_uom: UOM-BT1, sales_uom: UOM-BT1, rate: 2000000}
+cases:
+  - name: uang masuk yang menyebut nomor faktur diusulkan ke faktur itu
+    steps:
+      - create: sales_invoice
+        as: inv
+        submit: true
+        set: {customer: CUST-BT1, posting_date: $today, tax_rate: 0, tax_rate_reason: not_taxable, items: [{item: BRG-BT1, qty: 1, rate: 2000000}]}
+      - create: bank_transaction
+        as: line
+        # the file's own database: its first invoice of 2026 is INV/CIN/26/0001 (numbering of pt_contoh_inspeksi)
+        set: {account: '1234567890', date: '2026-12-09', seq: 1, description: 'TRSF E-BANKING CR inv cin 26 0001 CV UJI', credit: 2000000}
+      - check: inv
+        fields: {name: INV/CIN/26/0001}
+      - check: line
+        fields: {source: import, status: suggested, suggested_invoice: $inv}
+  - name: uang masuk tanpa nomor faktur tidak diusulkan dari nilainya saja
+    steps:
+      - create: bank_transaction
+        as: plain
+        set: {account: '1234567890', date: '2026-12-09', seq: 2, description: 'SETORAN TUNAI', credit: 2000000}
+      - check: plain
+        fields: {status: unmatched, suggested_invoice: null}
+  - name: sumber mutasi tidak bisa diisi tangan
+    steps:
+      - create: bank_transaction
+        as: typed
+        set: {account: '1234567890', date: '2026-12-09', seq: 3, description: 'BIAYA ADM', debit: 15000, source: bca}
+      - check: typed
+        fields: {source: import}

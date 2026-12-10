@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# A statement line pulled from BCA's SNAP API (connector bca, trigger statement_line, every 15 minutes) becomes a
+# bank_transaction (rangka-connectors#23 part 1), so the line no longer waits for a CSV export.
+# - Equal lines: a SNAP line has no id. Two equal lines of one day (same time, amount, type and remark) arrive as ONE
+#   event whose occurrences says how many there are, and a third one later arrives again with the count raised (the
+#   kernel drops an event it has seen). So the flow keeps occurrences lines per line_key (bank_ref) and day: it adds
+#   only what is missing, each with seq = that day's lines of the account so far + 1 (the order they reached Rangka;
+#   SNAP gives no line number), at most 50 per event.
+# - Money in goes through the same suggestion as an imported line (bank_transaction_match): this create starts no
+#   record flow, so bank_transaction_suggest would not run.
+# - A fraction of a rupiah (amount null; never rounded) or an account the connector could not read is not booked:
+#   the owner is told (notice bca_unbooked) and records it by hand.
+# Do not also import BCA's CSV for an account this connector pulls: the import does not know these lines (its key is
+# the file's own columns), so the same transfer would be there twice.
+name: bank_transaction_from_bca
+label: {id: Mutasi BCA jadi baris mutasi bank, en: BCA statement line to bank transaction}
+description: {id: 'Saat mutasi rekening BCA terbaca lewat SNAP, tiap baris masuk ke Mutasi bank dan uang masuk langsung dicarikan fakturnya. Baris yang ada pecahan sennya tidak dicatat; pemilik diberi tahu.'}
+on: bca.statement_line
+idempotency: "event.line_key + ':' + string(event.occurrences)"
+steps:
+  - notify: owner
+    if: "event.amount == null || event.account == null || event.account == '' || event.occurrences > 50"
+    notice: bca_unbooked
+    channel: in_app
+    id: "'bca:' + event.line_key + ':' + string(event.occurrences)"
+    title: 'Mutasi BCA {event.date} tidak dicatat otomatis'
+    template: >-
+      Mutasi BCA {event.posted_at} ({event.type}, Rp {event.amount_raw}): {event.description}. Ada pecahan rupiah,
+      nomor rekeningnya tidak terbaca, atau lebih dari 50 baris yang sama; tidak dicatat otomatis. Catat sendiri di
+      Mutasi bank kalau perlu.
+  - return:
+    if: "event.amount == null || event.account == null || event.account == '' || event.occurrences > 50"
+  - find_all: bank_transaction
+    where: "account == event.account && date == event.date && bank_ref == event.line_key"
+    as: have
+  - for_each: "[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50].filter(i, i > size(have) && i <= event.occurrences)"
+    as: slot
+    do:
+      - find_all: bank_transaction
+        where: "account == event.account && date == event.date"
+        as: day
+      - create: bank_transaction
+        set:
+          account: event.account
+          date: event.date
+          seq: size(day) + 1
+          description: event.description
+          credit: event.credit
+          debit: event.debit
+          source: "'bca'"
+          bank_ref: event.line_key
+        as: line
+      - run_flow: bank_transaction_match
+        if: event.credit > 0
+        with: {name: line.name, amount: line.amount, description: line.description}

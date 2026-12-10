@@ -55,6 +55,24 @@ fields:
     type: currency
     label: {id: Saldo}
     help: {id: 'Salin dari mutasi bank kalau ada. Kalau kosong, Urutan harus nomor baris di seluruh hari itu, bukan nomor di potongan yang ditempel.'}
+  # rangka-connectors#23 part 1: lines pulled from BCA's SNAP statement (connector bca, flow bank_transaction_from_bca)
+  # carry source bca and bank_ref, the connector's line_key: a hash of the line's time, type, amount and remark. Equal
+  # lines of one day share it; the flow keeps as many lines per bank_ref and day as BCA reports. Typed or imported
+  # lines are source import and have no bank_ref.
+  - name: source
+    type: select
+    label: {id: Sumber, en: Source}
+    default: "'import'"
+    read_only: true
+    in_filter: true
+    options:
+      - {value: import, label: {id: Impor atau ketik, en: Import or typed}}
+      - {value: bca, label: {id: BCA (SNAP)}}
+  - name: bank_ref
+    type: data
+    label: {id: Kunci mutasi bank, en: Bank line key}
+    read_only: true
+    hidden: true
   - name: status
     type: select
     label: {id: Status cocok}
@@ -140,7 +158,7 @@ views:
       - section: {id: Mutasi}
         columns:
           - [date, seq, account, description]
-          - [credit, debit, amount, balance]
+          - [credit, debit, amount, balance, source]
       - section: {id: Pencocokan}
         columns:
           - [status, suggested_invoice, booked_payment]
