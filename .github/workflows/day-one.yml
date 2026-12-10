@@ -161,3 +161,9 @@ jobs:
       - name: month_one demo-sembako
         working-directory: rangka-apps
         run: python tests/month_one.py
+      # Action calls (rangka-os contract 0139): Cek ongkir and Pesan kurir against a local Biteship (tests/biteship_mock.py)
+      # and the account check of payout lines against rangka-connectors flip/mock, both over TLS on 127.0.0.1, on a copy
+      # of the connectors whose base URLs point there. Needs openssl.
+      - name: day_one action calls (Biteship, Flip)
+        working-directory: rangka-apps
+        run: python tests/day_one_action_calls.py
