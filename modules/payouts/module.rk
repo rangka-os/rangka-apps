@@ -1,0 +1,38 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
+name: payouts
+version: 1.0.0
+title: {id: Transfer keluar, en: Payouts}
+summary:
+  id: Kirim gaji dan bayar pemasok lewat Flip setelah pemilik menyetujui, dengan status tiap transfer.
+  en: Pay staff and suppliers through Flip after the owner approves, with each transfer's outcome.
+category: finance
+icon: bank-card-line
+# rangka-connectors#23 part 2 (docs/payouts.md). A payout batch (payout_batch, workflow draft -> submitted -> approved ->
+# sent -> reconciled) holds the transfers of one payroll run (rows filled from the submitted payslips, the same rows
+# the dashboard transfer_gaji lists) or of supplier bills. Submitting it makes one payout_line per row, named
+# <batch>-<nn> (Flip's idempotency key, so a transfer is never made twice), and asks the owner to approve (flow
+# payout_batch_send); once approved each line goes out as one flip.create_disbursement. Flip's callback
+# (flip.disbursement_done) closes its line (paid or failed, flow payout_line_done) and the batch is reconciled when no
+# line is still open. The books (module accounting, gl_payout_line_post): a paid payroll line clears 2-1500 Utang upah
+# against 1-1200 Bank, and every paid line books Flip's fee on 6-1200; a paid supplier line drafts the payment of the
+# bill, which settles the bill and clears Utang usaha when finance submits it, as every payment does.
+requires: {rangka: '>=0.5', users: ^1.0}
+optional: {contacts: ^1.0, procurement: ^1.7, payments: ^1.8, payroll: ^2.8, workforce: ^1.0, accounting: ^1.11}
+notices:
+  - name: payout_failed
+    label: {id: Transfer payout gagal, en: Payout transfer failed}
+    description: {id: 'Flip membatalkan satu transfer (rekening salah, ditutup, atau ditolak bank). Uang dan biayanya kembali ke deposit Flip; bayar lagi lewat batch baru setelah rekeningnya dibetulkan.'}
+    severity: warn
+    to: [owner, finance_manager]
+    can: {model: payout_line, action: read}
+  - name: payout_reconciled
+    label: {id: Batch payout selesai, en: Payout batch reconciled}
+    description: {id: 'Semua transfer satu batch payout sudah ada hasilnya dari Flip (diterima atau gagal).'}
+    severity: info
+    to: [owner, finance_manager]
+    can: {model: payout_batch, action: read}
+  - name: payout_unknown
+    label: {id: Transfer Flip tidak dikenal, en: Unknown Flip transfer}
+    description: {id: 'Flip mengabarkan transfer yang tidak ada di batch payout mana pun, mis. transfer dari dashboard Flip. Catat manual kalau perlu.'}
+    severity: warn
+    to: [owner, finance_manager]

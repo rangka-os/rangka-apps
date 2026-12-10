@@ -1,0 +1,59 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# One transfer of a payout batch, as finance prepares it. Submitting the batch copies each row into a payout_line, which
+# then carries what Flip did with it. bank_code is Flip's bank code (bca, bni, bri, mandiri, bsm for BSI, cimb, permata,
+# danamon, ...; https://docs.flip.id/docs/money-transfer/destination-bank/); a payroll fill guesses it from the bank
+# name on the payslip and finance corrects what it could not read.
+name: payout_batch_row
+is_child: true
+fields:
+  - name: payee
+    type: data
+    label: {id: Penerima, en: Payee}
+  - name: worker
+    type: link
+    to: worker
+    label: {id: Pekerja}
+    depends_on: app_installed('workforce')
+  - name: payslip
+    type: link
+    to: payslip
+    label: {id: Slip gaji}
+    depends_on: app_installed('payroll')
+  - name: vendor
+    type: link
+    to: vendor
+    label: {id: Pemasok}
+    depends_on: app_installed('contacts')
+  - name: vendor_bill
+    type: link
+    to: vendor_bill
+    label: {id: Tagihan pemasok}
+    depends_on: app_installed('procurement')
+  - name: bill_outstanding
+    type: currency
+    label: {id: Sisa tagihan}
+    read_only: true
+    compute: "app_installed('procurement') && vendor_bill != '' ? vendor_bill.outstanding : 0"
+    depends_on: app_installed('procurement')
+  - name: bank_code
+    type: data
+    label: {id: Kode bank Flip, en: Flip bank code}
+    help: {id: 'Huruf kecil: bca, bni, bri, mandiri, bsm (BSI), cimb, permata, danamon, ...'}
+  - name: account_number
+    type: data
+    label: {id: No. rekening, en: Account number}
+  - name: account_holder
+    type: data
+    label: {id: Nama pemilik rekening, en: Account holder}
+  - name: amount
+    type: currency
+    label: {id: Nilai transfer, en: Amount}
+    default: "app_installed('procurement') && vendor_bill != '' ? vendor_bill.outstanding : 0"
+  - name: remark
+    type: data
+    label: {id: Berita transfer, en: Transfer note}
+  - name: cost_center
+    type: link
+    to: cost_center
+    label: {id: Pusat biaya}
+    depends_on: app_installed('accounting')

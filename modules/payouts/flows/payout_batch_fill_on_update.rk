@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# A draft payroll batch saved again with "Isi dari slip gaji" ticked: its rows are filled again from the run's
+# submitted payslips (payout_batch_fill holds the steps).
+name: payout_batch_fill_on_update
+label: {id: Isi ulang batch gaji dari slip gaji}
+description: {id: 'Saat draft batch transfer gaji disimpan dengan centang "Isi dari slip gaji", barisnya diganti dengan slip gaji periode itu yang belum dibayar.'}
+on: payout_batch.updated
+if: "event.docstatus == 0 && event.kind == 'payroll' && event.fill_from_payslips && event.payroll_run != ''"
+steps:
+  - run_flow: payout_batch_fill
+    with: {name: event.name}

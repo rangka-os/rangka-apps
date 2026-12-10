@@ -1,0 +1,95 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Finance submits a payout batch ("Ajukan ke pemilik"); the submit gave it its number (TRF-2026-00012). In that submit:
+# 1. Nothing is paid twice: a payslip already in a live line of another batch (waiting, sent or paid), a supplier bill
+#    in a line still waiting or sent, or a bill paid through Flip whose payment is still a draft refuses the submit
+#    (payout_guard; the rows' own checks are rules of payout_batch).
+# 2. One payout_line per row, in row order, named <batch>-<nn> (TRF-2026-00012-01): Flip's idempotency-key.
+# 3. Flip is asked for each account's holder (flip.bank_account_inquiry, inquiry_key INQ-<line>). The answer is in the
+#    Flip connector's log: a flow's call does not write its answer back yet (rangka-os contract 0110, proposed), so the
+#    line keeps the expected holder from the payslip or the row.
+# 4. The owner is asked to approve (Persetujuan). Until then nothing is sent; "Tolak" on the batch cancels its lines.
+# After the approval, as long as the batch is still waiting (not rejected meanwhile): the batch is Disetujui, each
+# waiting line goes out as one flip.create_disbursement (payout_ref = the line's name, the whole rupiah amount, the
+# note) and is Dikirim ke Flip, and the batch is Dikirim ke Flip. A send that failed or timed out is never retried by
+# the kernel (connector flip); the owner sends it again from the job log, and Flip answers the same key with the
+# first transfer. Flip's callbacks close the lines (payout_line_done).
+name: payout_batch_send
+label: {id: 'Batch transfer keluar: setujui lalu kirim lewat Flip', en: 'Payout batch: approve, then send through Flip'}
+description: {id: 'Saat batch transfer keluar diajukan, tiap barisnya jadi satu transfer dan pemilik diminta menyetujui. Setelah pemilik setuju, tiap transfer dikirim lewat Flip satu per satu. Slip gaji atau tagihan yang sudah dibayar lewat batch lain menolak pengajuan.'}
+on: payout_batch.transitioned
+if: "event.to == 'submitted'"
+steps:
+  - find_all: payout_line
+    where: "payslip != '' && payslip in event.rows.map(r, r.payslip) && status in ['pending', 'sent', 'paid']"
+    as: slips_taken
+  - create: payout_guard
+    if: size(slips_taken) > 0
+    set: {reason: "'payslip_in_batch'", document: "slips_taken[0].payslip + ' (' + slips_taken[0].name + ')'"}
+  - find_all: payout_line
+    where: "vendor_bill != '' && vendor_bill in event.rows.map(r, r.vendor_bill) && status in ['pending', 'sent']"
+    as: bills_open
+  - create: payout_guard
+    if: size(bills_open) > 0
+    set: {reason: "'bill_in_batch'", document: "bills_open[0].vendor_bill + ' (' + bills_open[0].name + ')'"}
+  - if: "app_installed('payments')"
+    then:
+      - find_all: payout_line
+        where: "vendor_bill != '' && vendor_bill in event.rows.map(r, r.vendor_bill) && status == 'paid' && payment != ''"
+        as: bills_paid
+      - find_all: payment
+        where: "docstatus == 0 && name in bills_paid.map(l, l.payment)"
+        as: bill_drafts
+      - create: payout_guard
+        if: size(bill_drafts) > 0
+        set: {reason: "'bill_payment_draft'", document: "bill_drafts[0].name"}
+  - for_each: event.rows
+    as: r
+    do:
+      - create: payout_line
+        set:
+          batch: event.name
+          kind: event.kind
+          payee: r.payee
+          worker: r.worker
+          payslip: r.payslip
+          vendor: r.vendor
+          vendor_bill: r.vendor_bill
+          bank_code: r.bank_code
+          account_number: r.account_number
+          account_holder: r.account_holder
+          amount: r.amount
+          remark: "r.remark != null && r.remark != '' ? r.remark : event.remark"
+          cost_center: "r.cost_center != null && r.cost_center != '' ? r.cost_center : event.cost_center"
+          status: "'pending'"
+  - find_all: payout_line
+    where: batch == event.name
+    sort: name
+    as: lines
+  - for_each: lines
+    as: l
+    do:
+      - call: flip.bank_account_inquiry
+        with: {account_number: l.account_number, bank_code: l.bank_code, inquiry_key: "'INQ-' + l.name"}
+  - approve:
+      approvers: [owner]
+      label: {id: Kirim transfer batch payout lewat Flip, en: Send the payout batch through Flip}
+    as: ok
+  - find: payout_batch
+    where: name == event.name
+    as: b
+  # rejected (Tolak) while the approval waited: nothing goes out
+  - return:
+    if: "b == null || b.state != 'submitted'"
+  - transition: {model: payout_batch, name: event.name, to: approved}
+  - find_all: payout_line
+    where: "batch == event.name && status == 'pending'"
+    sort: name
+    as: todo
+  - for_each: todo
+    as: l
+    do:
+      - call: flip.create_disbursement
+        with: {payout_ref: l.name, account_number: l.account_number, bank_code: l.bank_code, amount: int(l.amount), remark: l.remark}
+      - update: l
+        set: {status: "'sent'"}
+  - transition: {model: payout_batch, name: event.name, to: sent}

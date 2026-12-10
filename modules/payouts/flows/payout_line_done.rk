@@ -1,0 +1,93 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Flip's callback for one transfer (connector flip, trigger disbursement_done; the kernel checked Flip's validation
+# token before this runs). external_id is the line's name (the idempotency-key it was sent with).
+# - DONE (paid_out): the line is Diterima, with Flip's id, fee, time and receipt. A supplier line drafts the payment
+#   of its bill (direction pay, method transfer, reference the line, allocated to the bill up to what it still owes);
+#   finance submits it, which settles the bill and clears Utang usaha. The books of a paid line (fee; a payroll line's
+#   net pay off Utang upah) are module accounting's gl_payout_line_post, on the same callback.
+# - CANCELLED (failed): the line is Gagal with Flip's reason (a paid line stays paid), and finance is told; amount and
+#   fee are back in the Flip deposit. Paying it again is a new batch (a payroll batch of the same run picks up only
+#   the slips not paid).
+# When no line of the batch is waiting or sent any more, the batch is Selesai (auto transition selesai) and finance is
+# told. A callback for a transfer no batch made (sent from Flip's dashboard) tells the owner and changes nothing.
+name: payout_line_done
+label: {id: Hasil transfer Flip ke batch transfer keluar, en: Flip transfer outcome to the payout line}
+description: {id: 'Saat Flip mengabarkan hasil satu transfer, transfernya ditandai diterima atau gagal. Transfer ke pemasok yang diterima membuat draft pembayaran tagihannya. Batch selesai saat semua transfernya sudah ada hasilnya.'}
+on: flip.disbursement_done
+idempotency: "string(event.payout_ref) + ':' + string(event.status)"
+steps:
+  - find: payout_line
+    where: "event.external_id != null && name == event.external_id"
+    as: l
+  - notify: owner
+    if: l == null
+    notice: payout_unknown
+    channel: in_app
+    id: "'flip:' + string(event.payout_ref)"
+    title: 'Transfer Flip {event.payout_ref} tidak ada di batch mana pun'
+    template: >-
+      Flip mengabarkan transfer {event.payout_ref} ({event.status}) sebesar Rp {event.amount} ke {event.bank_code}
+      {event.account_number}, kunci {event.external_id}, yang tidak dibuat dari batch transfer keluar. Catat manual kalau perlu.
+  - return:
+    if: l == null
+  - update: l
+    if: event.paid_out == true
+    set:
+      status: "'paid'"
+      gateway_ref: event.payout_ref
+      fee: "event.fee != null ? event.fee : 0"
+      failure_reason: "''"
+      done_at: "event.done_at != null ? event.done_at : ''"
+      receipt: "event.receipt != null ? event.receipt : ''"
+  - update: l
+    if: "event.failed == true && l.status != 'paid'"
+    set:
+      status: "'failed'"
+      gateway_ref: event.payout_ref
+      fee: '0'
+      failure_reason: "event.reason != null && event.reason != '' ? event.reason : 'CANCELLED'"
+  - notify: finance_manager
+    if: "event.failed == true && l.status == 'failed'"
+    notice: payout_failed
+    channel: in_app
+    record: l
+    id: "'payout_failed:' + l.name + ':' + string(event.payout_ref)"
+    title: 'Transfer {l.name} ke {l.payee} gagal'
+    template: >-
+      Flip membatalkan transfer {l.name} ke {l.payee} ({l.bank_code} {l.account_number}) sebesar Rp {l.amount}:
+      {l.failure_reason}. Uang dan biayanya kembali ke deposit Flip. Betulkan rekeningnya lalu bayar lewat batch baru.
+  - if: "event.paid_out == true && l.kind == 'supplier' && l.vendor != '' && l.payment == '' && app_installed('payments')"
+    then:
+      - find: vendor_bill
+        if: "app_installed('procurement') && l.vendor_bill != ''"
+        where: "name == l.vendor_bill && docstatus == 1"
+        as: bill
+      - create: payment
+        set:
+          direction: "'pay'"
+          vendor: l.vendor
+          payment_date: today()
+          method: "'transfer'"
+          reference: l.name
+          amount: l.amount
+          allocations: "bill != null && min(l.amount, bill.outstanding) > 0 ? [{'vendor_bill': bill.name, 'amount': min(l.amount, bill.outstanding)}] : []"
+          notes: "'Dibayar lewat Flip ' + string(event.payout_ref) + ' (' + l.name + ')'"
+        as: pay
+      - update: l
+        set: {payment: pay.name}
+  - find_all: payout_line
+    where: "batch == l.batch && status in ['pending', 'sent']"
+    as: open
+  - find: payout_batch
+    where: name == l.batch
+    as: b
+  - transition: {model: payout_batch, name: l.batch, to: reconciled}
+    if: "b != null && b.state == 'sent' && size(open) == 0"
+  - notify: finance_manager
+    if: "b != null && b.state == 'sent' && size(open) == 0"
+    notice: payout_reconciled
+    channel: in_app
+    record: b
+    id: "'payout_reconciled:' + b.name"
+    title: 'Batch {b.name} selesai'
+    template: 'Semua transfer batch {b.name} sudah ada hasilnya dari Flip. Lihat yang gagal di daftar Transfer keluar.'

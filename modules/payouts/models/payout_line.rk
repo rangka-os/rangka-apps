@@ -1,0 +1,77 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# One transfer through Flip, made from a row of a submitted payout batch (flow payout_batch_send) and named
+# <batch>-<nn> (TRF-2026-00012-03): that name is Flip's idempotency-key, so a repeated send pays nothing more, and
+# Flip's callback brings it back with the batch it belongs to (batch_ref, the name up to its last hyphen).
+# Status: pending (waits for the owner's approval) -> sent (handed to flip.create_disbursement) -> paid (Flip DONE) or
+# failed (Flip CANCELLED: amount and fee are back in the deposit; reason says why). cancelled: the batch was rejected.
+# Only flows write it: every field is read only, so a line cannot be made or changed by hand (the flows run as the
+# person submitting the batch, hence create and write for finance).
+name: payout_line
+label: {id: Transfer keluar, en: Payout line}
+icon: bank-card
+naming: '{batch}-{##}'
+title_field: payee
+permissions:
+  - {role: finance_manager, read: true, create: true, write: true, export: true}
+fields:
+  - {name: batch, type: link, to: payout_batch, label: {id: Batch}, required: true, read_only: true, in_list: true, in_filter: true}
+  - name: kind
+    type: select
+    label: {id: Jenis}
+    read_only: true
+    in_filter: true
+    options:
+      - {value: payroll, label: {id: Gaji karyawan}}
+      - {value: supplier, label: {id: Bayar pemasok}}
+  - {name: payee, type: data, label: {id: Penerima}, required: true, read_only: true, in_list: true}
+  - {name: worker, type: link, to: worker, label: {id: Pekerja}, read_only: true, depends_on: app_installed('workforce')}
+  - {name: payslip, type: link, to: payslip, label: {id: Slip gaji}, read_only: true, depends_on: app_installed('payroll')}
+  - {name: vendor, type: link, to: vendor, label: {id: Pemasok}, read_only: true, depends_on: app_installed('contacts')}
+  - {name: vendor_bill, type: link, to: vendor_bill, label: {id: Tagihan pemasok}, read_only: true, depends_on: app_installed('procurement')}
+  - {name: bank_code, type: data, label: {id: Kode bank Flip}, required: true, read_only: true}
+  - {name: account_number, type: data, label: {id: No. rekening}, required: true, read_only: true, in_list: true}
+  - name: account_holder
+    type: data
+    label: {id: Nama pemilik rekening}
+    help: {id: 'Nama yang diharapkan (dari slip gaji atau baris batch). Hasil cek rekening Flip ada di log integrasi Flip'}
+    read_only: true
+  - {name: amount, type: currency, label: {id: Nilai transfer}, required: true, read_only: true, in_list: true}
+  - {name: remark, type: data, label: {id: Berita transfer}, read_only: true}
+  - {name: cost_center, type: link, to: cost_center, label: {id: Pusat biaya}, read_only: true, depends_on: app_installed('accounting')}
+  - name: status
+    type: select
+    label: {id: Status}
+    default: "'pending'"
+    required: true
+    read_only: true
+    chip: true
+    in_list: true
+    in_filter: true
+    options:
+      - {value: pending, label: {id: Menunggu persetujuan}}
+      - {value: sent, label: {id: Dikirim ke Flip}}
+      - {value: paid, label: {id: Diterima, en: Paid}}
+      - {value: failed, label: {id: Gagal, en: Failed}}
+      - {value: cancelled, label: {id: Dibatalkan}}
+  - {name: gateway_ref, type: data, label: {id: ID transaksi Flip}, read_only: true}
+  - {name: fee, type: currency, label: {id: Biaya Flip}, default: '0', read_only: true}
+  - {name: failure_reason, type: data, label: {id: Alasan gagal}, read_only: true}
+  - {name: done_at, type: data, label: {id: Selesai di Flip (WIB)}, read_only: true}
+  - {name: receipt, type: data, label: {id: Bukti transfer Flip}, read_only: true}
+  # a paid supplier line drafts the payment of its bill (flow payout_line_done); finance submits it
+  - {name: payment, type: link, to: payment, label: {id: Pembayaran pemasok}, read_only: true, depends_on: app_installed('payments')}
+views:
+  list:
+    columns: [name, batch, payee, account_number, amount, status]
+    filters: [batch, status, kind]
+    sort: -name
+  form:
+    layout:
+      - section: {id: Transfer}
+        columns:
+          - [batch, kind, payee, worker, payslip, vendor, vendor_bill]
+          - [bank_code, account_number, account_holder, amount, remark, cost_center]
+      - section: {id: Hasil dari Flip}
+        columns:
+          - [status, gateway_ref, fee, failure_reason]
+          - [done_at, receipt, payment]

@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Never stored: flow payout_batch_send creates one with a reason when the batch being submitted would pay something a
+# second time, and the matching rule fails with that reason's message, which rolls the submit back (the flow runs
+# inside it), like procurement_guard. Create is granted to the roles that submit a batch.
+name: payout_guard
+label: {id: Penjaga transfer keluar, en: Payout guard}
+icon: check
+naming: PYG-{######}
+title_field: reason
+permissions:
+  - {role: finance_manager, create: true}
+fields:
+  - name: reason
+    type: select
+    label: {id: Alasan}
+    required: true
+    options:
+      - {value: payslip_in_batch, label: {id: Slip gaji sudah ada di batch lain}}
+      - {value: bill_in_batch, label: {id: Tagihan sudah ada di batch lain}}
+      - {value: bill_payment_draft, label: {id: Pembayaran tagihan masih draft}}
+  - name: document
+    type: data
+    label: {id: Dokumen}
+rules:
+  - name: payslip_in_batch
+    on: save
+    check: reason != 'payslip_in_batch'
+    message: {id: 'Slip gaji ini sudah dibayar atau sedang dikirim lewat batch lain; hapus barisnya atau isi ulang dari slip gaji'}
+  - name: bill_in_batch
+    on: save
+    check: reason != 'bill_in_batch'
+    message: {id: 'Tagihan pemasok ini sedang menunggu persetujuan atau dikirim lewat batch lain'}
+  - name: bill_payment_draft
+    on: save
+    check: reason != 'bill_payment_draft'
+    message: {id: 'Tagihan ini sudah dibayar lewat Flip tapi pembayarannya masih draft; ajukan pembayaran itu dulu'}

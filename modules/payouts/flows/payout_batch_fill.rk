@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# The rows of a draft payroll batch from its run's payslips, run by payout_batch_fill_on_create and
+# payout_batch_fill_on_update (a flow has one trigger). The slips are the ones the dashboard transfer_gaji lists:
+# submitted, with an account number and a net pay above 0. A slip already in a live line of another batch (waiting,
+# sent or paid) is left out, so a second batch of the same run pays only what the first did not (a failed transfer, a
+# slip submitted later). Each row: the net pay, the account frozen on the slip, its holder (the worker's name), the
+# transfer note and the worker's cost center; the Flip bank code is read from the bank name (BCA, BNI, BRI, Mandiri,
+# BSI, CIMB, Permata, Danamon) and left empty otherwise, for finance to type. The rows are replaced; the tick is
+# cleared and fill_note says what was done.
+name: payout_batch_fill
+label: {id: Isi batch gaji dari slip gaji, en: Fill a payroll batch from payslips}
+if: "'name' in event && event.name != ''"
+steps:
+  - find: payout_batch
+    where: name == event.name
+    as: b
+  - return:
+    if: "b == null || b.docstatus != 0 || b.kind != 'payroll' || b.payroll_run == '' || !app_installed('payroll')"
+  - find_all: payslip
+    where: "payroll_run == b.payroll_run && docstatus == 1 && net_pay > 0"
+    sort: name
+    as: run_slips
+  - find_all: payout_line
+    where: "payslip != '' && payslip in run_slips.map(s, s.name) && status in ['pending', 'sent', 'paid']"
+    as: taken
+  - set:
+      slips: "run_slips.filter(s, s.bank_account != '' && !(s.name in taken.map(t, t.payslip)))"
+      no_account: "run_slips.filter(s, s.bank_account == '').size()"
+  - set:
+      rows: "slips.map(s, {'payee': s.account_holder, 'worker': s.worker, 'payslip': s.name, 'bank_code': (['bsi', 'syariahindonesia', 'bsm'].exists(w, s.bank_name.lowerAscii().replace(' ', '').replace('.', '').contains(w)) ? 'bsm' : (['bca', 'centralasia'].exists(w, s.bank_name.lowerAscii().replace(' ', '').replace('.', '').contains(w)) ? 'bca' : (['bni', 'negaraindonesia'].exists(w, s.bank_name.lowerAscii().replace(' ', '').replace('.', '').contains(w)) ? 'bni' : (['bri', 'rakyatindonesia'].exists(w, s.bank_name.lowerAscii().replace(' ', '').replace('.', '').contains(w)) ? 'bri' : (['mandiri'].exists(w, s.bank_name.lowerAscii().replace(' ', '').replace('.', '').contains(w)) ? 'mandiri' : (['cimb'].exists(w, s.bank_name.lowerAscii().replace(' ', '').replace('.', '').contains(w)) ? 'cimb' : (['permata'].exists(w, s.bank_name.lowerAscii().replace(' ', '').replace('.', '').contains(w)) ? 'permata' : (['danamon'].exists(w, s.bank_name.lowerAscii().replace(' ', '').replace('.', '').contains(w)) ? 'danamon' : '')))))))), 'account_number': s.bank_account.replace(' ', '').replace('-', '').replace('.', ''), 'account_holder': s.account_holder, 'amount': s.net_pay, 'remark': s.transfer_note, 'cost_center': app_installed('accounting') && s.cost_center != null ? s.cost_center : ''})"
+  - update: b
+    set:
+      rows: rows
+      fill_from_payslips: 'false'
+      fill_note: >-
+        'Diisi dari ' + string(size(rows)) + ' slip gaji ' + b.payroll_run
+        + (no_account > 0 ? '; ' + string(no_account) + ' slip tanpa nomor rekening tidak ikut' : '')
+        + (size(taken) > 0 ? '; ' + string(size(taken)) + ' slip sudah ada di batch lain' : '')
+        + (rows.filter(r, r.bank_code == '').size() > 0 ? '; isi kode bank yang kosong' : '')

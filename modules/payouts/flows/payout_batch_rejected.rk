@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# The owner or finance rejects a batch that waits for approval ("Tolak"): its waiting lines are cancelled and nothing
+# is sent. An approval request still open for it does nothing once approved (payout_batch_send checks the stage).
+name: payout_batch_rejected
+label: {id: Batch transfer keluar ditolak}
+description: {id: 'Saat batch transfer keluar ditolak sebelum disetujui pemilik, semua transfernya dibatalkan dan tidak ada yang dikirim.'}
+on: payout_batch.transitioned
+if: "event.to == 'rejected'"
+steps:
+  - find_all: payout_line
+    where: "batch == event.name && status == 'pending'"
+    as: lines
+  - for_each: lines
+    as: l
+    do:
+      - update: l
+        set: {status: "'cancelled'"}

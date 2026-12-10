@@ -1,0 +1,122 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/test.json
+# Payout batches up to the owner's approval (module payouts, docs/payouts.md): a payroll batch fills itself from the
+# run's submitted payslips, submitting makes one line per row named <batch>-<nn> and asks the owner, rejecting cancels
+# the lines; a supplier batch is refused above what the bill owes and for a bill already in a live batch. The approval
+# itself and Flip's callbacks (connector events) are in tests/day_one_payouts.py.
+name: batch_transfer
+label: {id: Batch transfer keluar}
+needs: [payroll, procurement]
+today: '2026-12-10'
+records:
+  uom:
+    - {name: UOM-PT1, uom_name: Paket}
+  item:
+    - {name: BRG-PT1, item_name: Seragam kerja, kind: service, stock_uom: UOM-PT1, sales_uom: UOM-PT1, rate: 300000}
+  vendor:
+    - {name: VND-PT1, vendor_name: CV Uji Seragam}
+  worker:
+    - {name: WRK-PT1, worker_name: Ani Uji, employee_no: UJI-1, active: true}
+    - {name: WRK-PT2, worker_name: Budi Uji, employee_no: UJI-2, active: true}
+  payroll_profile:
+    - {name: PGJ-PT1, worker: WRK-PT1, ptkp_status: tk0, pay_basis: monthly, monthly_salary: 6000000, bank_name: BCA, bank_account: '123 456 7890', active: true}
+    - {name: PGJ-PT2, worker: WRK-PT2, ptkp_status: tk0, pay_basis: monthly, monthly_salary: 6500000, bank_name: '', bank_account: '', active: true}
+cases:
+  - name: batch gaji terisi dari slip gaji yang punya rekening
+    steps:
+      - create: payroll_run
+        as: run
+        set: {run_kind: internal, period_from: '2026-11-01', period_to: '2026-11-30', tax_year: 2026, tax_month: 11, pay_date: '2026-11-30',
+              umk: 5600000, jkk_rate: 0.24, jp_wage_cap: 11086300, kes_wage_cap: 12000000, workdays_per_week: 6}
+      - create: payslip
+        as: s1
+        submit: true
+        force: true
+        set: {payroll_run: $run, profile: PGJ-PT1, days: 25}
+      - create: payslip
+        as: s2
+        submit: true
+        force: true
+        set: {payroll_run: $run, profile: PGJ-PT2, days: 25}
+      - create: payout_batch
+        as: b
+        set: {kind: payroll, payroll_run: $run}
+      - check: b
+        fields:
+          line_count: 1
+          fill_from_payslips: false
+          rows: [{payslip: $s1, bank_code: bca, account_number: '1234567890', account_holder: Ani Uji, amount: $s1.net_pay}]
+  - name: ajukan membuat satu transfer per baris dan meminta persetujuan pemilik
+    steps:
+      - transition: ajukan
+        on: b
+        user: keuangan@uji.test
+      - check: b
+        fields: {state: submitted, docstatus: 1}
+      - count: payout_line
+        match: {batch: $b, status: pending, payslip: $s1, kind: payroll}
+        equals: 1
+      - notice: kernel.approval.requested
+        to: owner
+  - name: slip yang sedang dikirim tidak bisa masuk batch lain
+    steps:
+      - create: payout_batch
+        as: dup
+        set:
+          kind: payroll
+          payroll_run: $run
+          fill_from_payslips: false
+          rows: [{payee: Ani Uji, payslip: $s1, bank_code: bca, account_number: '1234567890', amount: 1000}]
+      - transition: ajukan
+        on: dup
+        error: payslip_in_batch
+  - name: tolak membatalkan transfernya
+    steps:
+      - transition: tolak
+        on: b
+      - check: b
+        fields: {state: rejected, docstatus: 2}
+      - count: payout_line
+        match: {batch: $b, status: cancelled}
+        equals: 1
+      - count: payout_line
+        match: {batch: $b, status: pending}
+        equals: 0
+  - name: batch pemasok tidak melebihi sisa tagihan dan satu tagihan satu batch
+    steps:
+      - create: vendor_bill
+        as: bill
+        submit: true
+        force: true
+        set: {vendor: VND-PT1, bill_no: UJI-001, bill_date: '2026-12-08', items: [{item: BRG-PT1, qty: 10, rate: 300000}]}
+      - create: payout_batch
+        as: sup
+        set:
+          kind: supplier
+          rows: [{payee: CV Uji Seragam, vendor: VND-PT1, vendor_bill: $bill, bank_code: mandiri, account_number: '1230009876543', amount: 999999999}]
+      - transition: ajukan
+        on: sup
+        error: bill_within_outstanding
+      - update: sup
+        set:
+          rows: [{payee: CV Uji Seragam, vendor: VND-PT1, vendor_bill: $bill, bank_code: mandiri, account_number: '1230009876543', amount: 1000000}]
+      - transition: ajukan
+        on: sup
+      - count: payout_line
+        match: {batch: $sup, vendor_bill: $bill, status: pending, kind: supplier}
+        equals: 1
+      - create: payout_batch
+        as: sup2
+        set:
+          kind: supplier
+          rows: [{payee: CV Uji Seragam, vendor: VND-PT1, vendor_bill: $bill, bank_code: mandiri, account_number: '1230009876543', amount: 1000}]
+      - transition: ajukan
+        on: sup2
+        error: bill_in_batch
+  - name: baris transfer tidak bisa dibuat tangan
+    steps:
+      - create: payout_line
+        user: keuangan@uji.test
+        error: true
+        set: {batch: $sup, payee: Siapa saja, bank_code: bca, account_number: '1111111111', amount: 5000000}
+members:
+  - {email: keuangan@uji.test, role: finance_manager}

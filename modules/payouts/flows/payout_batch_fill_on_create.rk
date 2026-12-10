@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# A payroll batch saved with "Isi dari slip gaji" ticked: its rows come from the run's submitted payslips
+# (payout_batch_fill holds the steps).
+name: payout_batch_fill_on_create
+label: {id: Isi batch gaji dari slip gaji saat dibuat}
+description: {id: 'Saat batch transfer gaji dibuat dengan centang "Isi dari slip gaji", barisnya diisi dari slip gaji periode itu yang sudah diajukan dan punya nomor rekening.'}
+on: payout_batch.created
+if: "event.kind == 'payroll' && event.fill_from_payslips && event.payroll_run != ''"
+steps:
+  - run_flow: payout_batch_fill
+    with: {name: event.name}

@@ -1,0 +1,182 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Batch payout: the transfers of one payroll run or of supplier bills, sent through Flip (connector flip) only after the
+# owner approves. Workflow:
+#   draft (finance fills the rows; a payroll batch fills them from the run's submitted payslips, flow
+#   payout_batch_fill) -> submitted ("Ajukan": submit gives the batch its number, flow payout_batch_send makes one
+#   payout_line per row and asks the owner) -> approved (the owner approved; auto) -> sent (every line handed to
+#   flip.create_disbursement; auto) -> reconciled (Flip answered for every line; auto, flow payout_line_done).
+#   rejected: "Tolak" while the owner has not approved yet; its lines are cancelled and nothing is sent.
+# The rows are frozen at submit (docstatus 1); what happened to each transfer is on its payout_line, never here.
+# Finance and the owner only: net pay and bank accounts stay as private as on the payroll profile (hidden from head
+# office there).
+name: payout_batch
+label: {id: Batch transfer keluar, en: Payout batch}
+icon: bank-card
+is_submittable: true
+naming: TRF-{YYYY}-{#####}
+title_field: title
+permissions:
+  - {role: finance_manager, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true}
+fields:
+  - name: kind
+    type: select
+    label: {id: Jenis, en: Kind}
+    required: true
+    default: "app_installed('payroll') ? 'payroll' : 'supplier'"
+    in_list: true
+    in_filter: true
+    chip: true
+    options:
+      - {value: payroll, label: {id: Gaji karyawan, en: Payroll}}
+      - {value: supplier, label: {id: Bayar pemasok, en: Supplier}}
+  - name: payroll_run
+    type: link
+    to: payroll_run
+    label: {id: Periode gaji, en: Payroll run}
+    help: {id: 'Baris diisi dari slip gaji periode ini yang sudah diajukan dan punya nomor rekening, seperti di dasbor Transfer gaji'}
+    depends_on: "kind == 'payroll' && app_installed('payroll')"
+    in_list: true
+  - name: fill_from_payslips
+    type: check
+    label: {id: Isi dari slip gaji, en: Fill from payslips}
+    help: {id: 'Centang lalu simpan: baris diganti dengan slip gaji periode ini yang belum dibayar lewat batch lain'}
+    default: 'true'
+    depends_on: "kind == 'payroll' && app_installed('payroll')"
+  - name: fill_note
+    type: data
+    label: {id: Hasil isi otomatis}
+    read_only: true
+    depends_on: "kind == 'payroll'"
+  - name: pay_date
+    type: date
+    label: {id: Tanggal transfer, en: Transfer date}
+    required: true
+    default: today()
+    in_list: true
+  - name: remark
+    type: data
+    label: {id: Berita transfer, en: Transfer note}
+    help: {id: 'Dipakai untuk baris yang beritanya kosong. Pendek saja (BCA memotong di 15 karakter)'}
+    default: "'Pembayaran'"
+  # module accounting (docs/cost-centers.md): the cost center of the transfers whose row names none (a worker's own
+  # cost center comes from the payslip)
+  - name: cost_center
+    type: link
+    to: cost_center
+    label: {id: Pusat biaya, en: Cost center}
+    depends_on: app_installed('accounting')
+  - name: rows
+    type: table
+    of: payout_batch_row
+    label: {id: Transfer, en: Transfers}
+  - name: total
+    type: currency
+    label: {id: Total transfer, en: Total}
+    compute: rows.map(r, r.amount).sum()
+    in_list: true
+  - name: line_count
+    type: int
+    label: {id: Jumlah transfer, en: Transfers}
+    compute: size(rows)
+    in_list: true
+  - name: title
+    type: data
+    label: {id: Judul}
+    hidden: true
+    compute: "(kind == 'payroll' ? 'Gaji ' + payroll_run : 'Pemasok') + ' ' + pay_date"
+  - name: state
+    type: select
+    label: {id: Tahap, en: Stage}
+    default: "'draft'"
+    in_list: true
+    in_filter: true
+    chip: true
+    options:
+      - {value: draft, label: {id: Draft}}
+      - {value: submitted, label: {id: Menunggu persetujuan pemilik}}
+      - {value: approved, label: {id: Disetujui}}
+      - {value: sent, label: {id: Dikirim ke Flip}}
+      - {value: reconciled, label: {id: Selesai}}
+      - {value: rejected, label: {id: Ditolak}}
+  - name: notes
+    type: text
+    label: {id: Catatan internal}
+rules:
+  - name: payroll_needs_run
+    on: save
+    check: "kind != 'payroll' || (app_installed('payroll') && payroll_run != '')"
+    message: {id: 'Batch gaji butuh periode gaji (modul penggajian)'}
+  - name: supplier_needs_contacts
+    on: save
+    check: "kind != 'supplier' || app_installed('contacts')"
+    message: {id: 'Batch pemasok butuh modul kontak (data pemasok)'}
+  - name: has_rows
+    on: submit
+    check: line_count > 0
+    message: {id: 'Batch belum punya baris transfer'}
+  # Flip moves whole rupiah only (connector flip: amount is an int)
+  - name: amounts_whole
+    on: save
+    check: "rows.filter(r, r.amount <= 0 || r.amount != round(r.amount)).size() == 0"
+    message: {id: 'Nilai transfer harus rupiah bulat lebih dari 0'}
+  - name: accounts_complete
+    on: submit
+    check: >-
+      rows.filter(r, r.payee == '' || !r.bank_code.matches('^[a-z0-9_]{2,30}$')
+        || !r.account_number.matches('^[0-9]{5,20}$')).size() == 0
+    message: {id: 'Setiap baris butuh nama penerima, kode bank Flip (huruf kecil, mis. bca) dan nomor rekening berupa angka'}
+  - name: supplier_rows_have_vendor
+    on: submit
+    check: "kind != 'supplier' || rows.filter(r, r.vendor == '').size() == 0"
+    message: {id: 'Setiap baris batch pemasok butuh pemasoknya'}
+  - name: payroll_rows_have_slip
+    on: submit
+    check: "kind != 'payroll' || rows.filter(r, r.payslip == '').size() == 0"
+    message: {id: 'Setiap baris batch gaji berasal dari slip gaji; isi ulang dari slip gaji'}
+  # a bill is paid once per batch, and never above what it still owes (other live payouts are checked at submit by
+  # flow payout_batch_send)
+  - name: bill_once
+    on: save
+    check: "rows.filter(r, r.vendor_bill != '' && rows.filter(x, x.vendor_bill == r.vendor_bill).size() > 1).size() == 0"
+    message: {id: 'Satu tagihan pemasok cukup satu baris'}
+  - name: bill_within_outstanding
+    on: submit
+    check: "rows.filter(r, r.vendor_bill != '' && r.amount > r.bill_outstanding).size() == 0"
+    message: {id: 'Nilai transfer melebihi sisa tagihan pemasoknya'}
+  - name: slip_once
+    on: save
+    check: "rows.filter(r, r.payslip != '' && rows.filter(x, x.payslip == r.payslip).size() > 1).size() == 0"
+    message: {id: 'Satu slip gaji cukup satu baris'}
+workflow:
+  field: state
+  initial: draft
+  states:
+    - {name: draft, label: Draft, docstatus: 0}
+    - {name: submitted, label: Menunggu persetujuan pemilik, docstatus: 1}
+    - {name: approved, label: Disetujui, docstatus: 1}
+    - {name: sent, label: Dikirim ke Flip, docstatus: 1}
+    - {name: reconciled, label: Selesai, docstatus: 1}
+    - {name: rejected, label: Ditolak, docstatus: 2}
+  transitions:
+    - {name: ajukan, label: Ajukan ke pemilik, from: [draft], to: submitted, roles: [owner, finance_manager]}
+    # run only by flow payout_batch_send, after the owner approved its approve step
+    - {name: setujui, label: Disetujui pemilik, from: [submitted], to: approved, auto: true}
+    - {name: kirim, label: Dikirim ke Flip, from: [approved], to: sent, auto: true}
+    # run only by flow payout_line_done, when Flip has answered for every line
+    - {name: selesai, label: Selesai, from: [sent], to: reconciled, auto: true}
+    # before the owner approves: nothing has gone out; the lines are cancelled (flow payout_batch_rejected)
+    - {name: tolak, label: Tolak, from: [submitted], to: rejected, roles: [owner, finance_manager]}
+views:
+  list:
+    columns: [name, kind, payroll_run, pay_date, line_count, total, state]
+    sort: -pay_date
+  form:
+    layout:
+      - section: {id: Batch}
+        columns:
+          - [kind, payroll_run, fill_from_payslips, fill_note]
+          - [pay_date, remark, cost_center, state]
+      - section: {id: Transfer}
+        fields: [rows, total, line_count]
+      - section: {id: Catatan}
+        fields: [notes]
