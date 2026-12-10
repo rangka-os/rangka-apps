@@ -58,3 +58,16 @@ landlord a withholding slip (bukti potong). The same path as PPh 23 on services 
 | The monthly figure | query report `pph_dipotong` (procurement): every bill of the period that withheld PPh 23 or PPh 4(2), with object, base, rate and tax; its totals per kind are the deposits. |
 | The deposit | Kas dan bank lain-lain, purpose **Setor PPh 4(2) yang dipotong** (`pay_pph42`): 2-1340 against Bank, with the tax period and the NTPN. A bank statement line books against it like any entry. |
 | The slip | the Coretax BPPU file of the tax period (`coretax_bupot`, coretax 1.4): one `<Bpu>` per bill, PPh 23 bills with their 24-1xx-xx object, PPh 4(2) bills with their 28-4xx-xx object, base and rate. |
+
+## PPN of the month: input recap and settlement
+
+A PKP business reports its PPN monthly (SPT Masa PPN, by the end of the next month) and pays what is left after the
+input VAT it may credit:
+
+| Figure | Where |
+| --- | --- |
+| PPN keluaran with a faktur pajak | the sales invoices: print **Rekap PPN keluaran** of the tax period (`rekap_ppn`) and the Coretax XML (`coretax_faktur`) |
+| PPN keluaran digunggung | the cashier's receipts and days of outlet sales (PPN inside the price, no buyer's identity) |
+| PPN masukan | query report **Rekap PPN masukan** (`ppn_masukan`, coretax 1.5): every submitted vendor bill of the period with PPN, its supplier's NPWP, number, DPP and PPN; an opening bill carries none. The faktur pajak masukan themselves are confirmed (dikreditkan) in Coretax, where the supplier uploaded them. |
+| The return | query report **Rekap SPT Masa PPN** (`rekap_spt_ppn`, coretax 1.5), from the journal lines of 2-1200 and 1-1500 dated in the period (leaving out the deposit itself and Saldo awal): PPN keluaran of the invoices, of retail sales, less sales returns; PPN masukan of the bills, less purchase returns; PPN kurang bayar (a negative figure is lebih bayar, carried to the next period). |
+| The settlement | Kas dan bank lain-lain, purpose **Setor PPN** (`pay_ppn`) with the tax period: *PPN masukan yang dikreditkan* (`ppn_input`) = the PPN masukan line, *Jumlah uang* = the kurang bayar line. The journal takes the whole output off 2-1200, the input off 1-1500 and the rest from the bank, so after it both accounts hold only the next period's PPN. When the input covers the output, `amount` is 0 and only the credit moves (lebih bayar is not refunded here). |

@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/report.json
+# Rekap PPN masukan (month one, docs/taxes.md): every submitted vendor bill dated in the period that carries PPN (input
+# VAT), with the supplier's tax identity, the bill number (the supplier's faktur pajak) and its DPP and PPN; an opening
+# bill (the balance of a bill of the old books) carries none. Its total is the PPN masukan the business credits in its
+# SPT Masa PPN (the faktur pajak masukan themselves are confirmed in Coretax, where the supplier uploaded them), and the
+# figure Setor PPN (Kas dan bank lain-lain, ppn_input) offsets against the PPN keluaran.
+name: ppn_masukan
+label: {id: Rekap PPN masukan, en: Input VAT recap}
+description: {id: 'PPN masukan dari tagihan pemasok di masa pajak: pemasok, NPWP, nomor tagihan, DPP dan PPN yang dikreditkan.'}
+type: query
+models: [vendor_bill, vendor]
+roles: [finance_manager, head_office]
+params:
+  - {name: dari, label: {id: Dari tanggal}, type: date, required: true, default: month_start}
+  - {name: sampai, label: {id: Sampai tanggal}, type: date, required: true, default: today}
+query: |
+  select b.name as tagihan, b.bill_date as tanggal, b.bill_no as no_tagihan, coalesce(v.vendor_name, b.vendor) as pemasok,
+         coalesce(v.npwp, '') as npwp, b.dpp, b.ppn
+  from vendor_bill b left join vendor v on v.name = b.vendor
+  where b.docstatus = 1 and coalesce(b.ppn, 0) > 0 and coalesce(b.posting, '') <> 'opening'
+    and b.bill_date >= :dari and b.bill_date <= :sampai
+  order by b.bill_date, b.name
+columns:
+  - {name: tagihan, label: {id: Tagihan}}
+  - {name: tanggal, label: {id: Tanggal}, format: date}
+  - {name: no_tagihan, label: {id: No. tagihan pemasok}}
+  - {name: pemasok, label: {id: Pemasok}}
+  - {name: npwp, label: {id: NPWP pemasok}}
+  - {name: dpp, label: {id: DPP}, format: currency, total: true}
+  - {name: ppn, label: {id: PPN masukan}, format: currency, total: true}

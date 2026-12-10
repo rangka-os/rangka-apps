@@ -724,6 +724,7 @@ def freezer(api, day):
     b = make(api, "vendor_bill", {"vendor": PENDINGIN, "bill_no": "CP-118", "bill_date": day, "posting": "asset",
                                             "items": [{"item": FREEZER, "description": "Freezer box 300 liter", "qty": 1, "rate": 9_000_000}]}, "freezer bill", sub=False)
     b = submit(lina, "vendor_bill", b["name"], "freezer bill: finance submits")
+    CTX["bill_freezer"] = b["name"]
     books("freezer bill (Aset tetap)", api, b["name"], {"12100": 9_000_000, "11500": 990_000, "21100": -9_990_000}, day)
     drafts = lina.find("fixed_asset", f"vendor_bill == '{b['name']}'")
     must("freezer: one draft asset from the bill", len(drafts) == 1, drafts)
@@ -888,6 +889,26 @@ def tax_period(api, day):
           and "<DocumentNumber>SEWA-2026-11</DocumentNumber>" in xml, (st, ct, xml[:1500]))
 
 
+def ppn_month(api, day):
+    """2 December: the PPN of November for the SPT Masa PPN: the input VAT bill by bill, and the return's figures from
+    the books (output of the invoices and of the shop's receipts, input of the bills, what is left to pay)."""
+    lina = CTX["lina"]
+    st, rows, tot = report_rows(lina, "ppn_masukan", dari="2026-11-01", sampai="2026-11-30")
+    eq("Rekap PPN masukan of November: the two principals' bills and the freezer's, with their NPWP (the opening bill has none)",
+       (st, [(r["tagihan"], r["npwp"], r["dpp"], r["ppn"]) for r in rows], tot.get("dpp"), tot.get("ppn")),
+       (200, [(CTX["bill1"], "0000000000000101", 190_000_000, 20_900_000), (CTX["bill2"], "0000000000000102", 57_000_000, 6_270_000),
+              (CTX["bill_freezer"], "0000000000000104", 9_000_000, 990_000)], 256_000_000, 28_160_000))
+    st, rows, tot = report_rows(lina, "rekap_spt_ppn", dari="2026-11-01", sampai="2026-11-30")
+    out_inv = sum(ppn(x) for x in (63_800_000, 85_600_000, 115_400_000, 71_250_000))
+    out_retail = 25 * (ppn_inside(1_554_000) + ppn_inside(843_600))
+    eq("Rekap SPT Masa PPN of November: output 36.965.500 (invoices) + 5.940.000 (the shop's receipts, digunggung), input "
+       "28.160.000, kurang bayar 14.745.500", (st, [(r["urut"], r["jumlah"]) for r in rows]),
+       (200, [(1, out_inv), (2, out_retail), (3, 0), (4, out_inv + out_retail), (5, 28_160_000), (6, 0), (7, 28_160_000),
+              (8, out_inv + out_retail - 28_160_000)]))
+    eq("the return's figures by hand", (out_inv, out_retail, out_inv + out_retail - 28_160_000), (36_965_500, 5_940_000, 14_745_500))
+    CTX["ppn_nov"] = (out_inv + out_retail, 28_160_000)
+
+
 def pph_final_month(api, day):
     """2 December: the PPh final of November (PP 55) from the report, which finance deposits by the 15th."""
     lina = CTX["lina"]
@@ -977,7 +998,16 @@ def after_close(api, day):
     st, r = lina.create("opening_balance", {"opening_date": "2026-11-15", "cash": 1})
     st, r = lina.verb("opening_balance", rec(r).get("name", "x"), "submit") if st == 201 else (st, r)
     check("nor a second Saldo awal inside November", st in (409, 422), (st, str(r)[:300]))
-    # December goes on: November's PPh final deposited, and a receipt at the shop today posts on 2 December
+    # December goes on: November's PPN settled (the input credited against the output, the rest paid), its PPh final
+    # deposited, and a receipt at the shop today posts on 2 December
+    out, inp = CTX["ppn_nov"]
+    e = cash(api, day, "pay_ppn", out - inp, "November PPN kurang bayar deposited", "21200", tax_period="2026-11", ppn_input=inp)
+    books("November PPN settled (December): output off 2-1200, input off 1-1500, the rest from the bank", api, e["name"],
+          {"21200": out, "11500": -inp, "11200": -(out - inp)}, day)
+    st, tb, _ = report_rows(lina, "neraca_saldo", dari="2026-12-01", sampai=day)
+    led = {r["akun"]: r["saldo_akhir"] for r in tb}
+    eq("after the settlement PPN keluaran (2-1200) and PPN masukan (1-1500) are both 0, in the books and by hand",
+       (led.get("21200", 0), led.get("11500", 0), EXP.acc["21200"], EXP.acc["11500"]), (0, 0, 0, 0))
     e = cash(api, day, "pay_pph_final", CTX["pph_final_nov"], "November PPh final deposited", "21310", tax_period="2026-11")
     books("November PPh final deposited (December)", api, e["name"], {"21310": CTX["pph_final_nov"], "11200": -CTX["pph_final_nov"]}, day)
     pos_day(26, [[(MI, 1)]], 0)(api, day)
@@ -1028,6 +1058,7 @@ def main():
         k.on("2026-12-02")
         bank_statement(api, "2026-12-02")
         tax_period(api, "2026-12-02")
+        ppn_month(api, "2026-12-02")
         pph_final_month(api, "2026-12-02")
         close_month(api, "2026-12-02")
         after_close(api, "2026-12-02")

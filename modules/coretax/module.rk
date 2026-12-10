@@ -3,7 +3,7 @@
 # (TaxInvoiceBulk) and the unified withholding slips the firm issues (BPPU, BpuBulk), checked before download.
 # Decisions and sources: reports/keputusan-riset/09-pajak-coretax.md in the project folder.
 name: coretax
-version: 1.4.0
+version: 1.5.0
 title: {id: Lapor pajak Coretax, en: Coretax tax filing}
 summary:
   id: Siapkan masa pajak dan berkas unduhan untuk lapor di Coretax.
@@ -13,3 +13,6 @@ icon: file-list-3-line
 requires: {rangka: '>=0.5', users: ^1.0, contacts: ^1.2, catalogue: ^1.2, invoicing: ^1.9, procurement: ^1.9, payments: ^1.4}
 # 1.4 (month one, docs/taxes.md): the BPPU file carries the PPh 4(2) final withheld on vendor bills (procurement 1.9,
 # rent 28-403-01) next to PPh 23.
+# 1.5 (month one, docs/taxes.md): query reports ppn_masukan (the period's input VAT, bill by bill, with the supplier's
+# NPWP) and rekap_spt_ppn (PPN keluaran of invoices and of retail sales, PPN masukan, kurang or lebih bayar, from the
+# books), what Setor PPN offsets and pays.

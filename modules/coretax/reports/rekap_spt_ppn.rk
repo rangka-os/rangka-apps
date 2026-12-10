@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/report.json
+# Rekap SPT Masa PPN (month one, docs/taxes.md): the period's PPN as the books hold it, in the order the return adds it
+# up: PPN keluaran of the sales invoices (faktur pajak), of the cashier and daily outlet sales (digunggung), less the
+# PPN of sales returns credited (Potong retur); PPN masukan of the vendor bills, less the purchase returns; and what is
+# left to pay (kurang bayar; a negative figure is lebih bayar, carried to the next period). Read from the journal lines
+# of 2-1200 PPN keluaran and 1-1500 PPN masukan dated in the period, leaving out the deposit itself (Kas dan bank
+# lain-lain) and Saldo awal. Settle it with Kas dan bank lain-lain, purpose Setor PPN: PPN masukan dikreditkan = the
+# PPN masukan line, the amount = the kurang bayar line.
+name: rekap_spt_ppn
+label: {id: Rekap SPT Masa PPN, en: VAT return recap}
+description: {id: 'PPN keluaran, PPN masukan dan PPN kurang (lebih) bayar di masa pajak, dari pembukuan.'}
+type: query
+models: [gl_entry]
+roles: [finance_manager, head_office]
+params:
+  - {name: dari, label: {id: Dari tanggal}, type: date, required: true, default: month_start}
+  - {name: sampai, label: {id: Sampai tanggal}, type: date, required: true, default: today}
+query: |
+  with g as (
+    select voucher_type, account, sum(amount) as amount
+    from gl_entry
+    where account in ('21200', '11500') and posting_date >= :dari and posting_date <= :sampai
+      and voucher_type not in ('cash_entry', 'opening_balance')
+    group by voucher_type, account
+  ),
+  v as (
+    select
+      coalesce((select 0 - sum(amount) from g where account = '21200' and voucher_type = 'sales_invoice'), 0) as faktur,
+      coalesce((select 0 - sum(amount) from g where account = '21200' and voucher_type in ('pos_sale', 'outlet_sales')), 0) as eceran,
+      coalesce((select 0 - sum(amount) from g where account = '21200' and voucher_type not in ('sales_invoice', 'pos_sale', 'outlet_sales')), 0) as retur,
+      coalesce((select sum(amount) from g where account = '11500' and voucher_type = 'vendor_bill'), 0) as masukan,
+      coalesce((select sum(amount) from g where account = '11500' and voucher_type <> 'vendor_bill'), 0) as retur_beli
+  )
+  select urut, baris, jumlah from (
+    select 1 as urut, 'PPN keluaran faktur pajak (faktur penjualan)' as baris, faktur as jumlah from v
+    union all select 2, 'PPN keluaran penjualan eceran (kasir, penjualan harian; digunggung)', eceran from v
+    union all select 3, 'Pengurangan PPN keluaran (retur penjualan)', retur from v
+    union all select 4, 'Jumlah PPN keluaran', faktur + eceran + retur from v
+    union all select 5, 'PPN masukan (tagihan pemasok)', masukan from v
+    union all select 6, 'Pengurangan PPN masukan (retur pembelian)', retur_beli from v
+    union all select 7, 'Jumlah PPN masukan yang dikreditkan', masukan + retur_beli from v
+    union all select 8, 'PPN kurang bayar (minus: lebih bayar)', faktur + eceran + retur - masukan - retur_beli from v
+  ) r
+  order by urut
+columns:
+  - {name: urut, label: {id: Urut}, format: int}
+  - {name: baris, label: {id: Baris}}
+  - {name: jumlah, label: {id: Jumlah}, format: currency}
