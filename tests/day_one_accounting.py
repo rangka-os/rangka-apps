@@ -46,6 +46,16 @@ def docs(api, model, where="docstatus == 1"):
     return rows(api, model, where) if has(api, model) else []
 
 
+def fifo_rows(api):
+    """rangka-apps#168: the FIFO value of each move of an item valued FIFO, by stock move, and the FIFO difference of
+    each document ((voucher_type, voucher) -> sum of fifo_value - move_value). The journals book these items at FIFO."""
+    vals = rows(api, "stock_valuation") if has(api, "stock_valuation") else []
+    diff = defaultdict(int)
+    for r in vals:
+        diff[(r["voucher_type"], r["voucher"])] += r["difference"]
+    return {r["stock_move"]: r["fifo_value"] for r in vals}, diff
+
+
 def month_of(rows_):
     """(first, last) day of the month with the most journal lines."""
     per = defaultdict(int)
@@ -67,10 +77,11 @@ def expected_pl(api, d0, d1):
     """The month's profit and loss from the documents (what an accountant would add up by hand)."""
     inm = lambda d: d0 <= (d or "") <= d1
     e = defaultdict(int)
+    fifo, fdiff = fifo_rows(api)
     for s in docs(api, "outlet_sales"):
         if inm(s["date"]):
             e["revenue"] += s["net_total"] - s["ppn_in_sales"]
-            e["cogs"] += s["cogs_total"]
+            e["cogs"] += s["cogs_total"] - fdiff[("outlet_sales", s["name"])]
             e["tax_expense"] += s["pph_final"]
     for s in docs(api, "pos_sale"):                     # a cashier receipt (module pos) books like a day of outlet_sales
         if inm(s["date"]):
@@ -78,7 +89,7 @@ def expected_pl(api, d0, d1):
             por = _ppn_share(s["ppn_in_sales"], s["rounding"], s["grand_total"])
             e["revenue"] += s["grand_total"] - s["ppn_in_sales"] - s["pbjt"] - s["rounding"] + por
             e["other_income"] += s["rounding"] - por
-            e["cogs"] += s["cogs_total"]
+            e["cogs"] += s["cogs_total"] - fdiff[("pos_sale", s["name"])]
             e["tax_expense"] += s["pph_final"]
     for sh in docs(api, "pos_shift_close"):             # a shift's counted drawer: selisih kas (6-1300)
         if inm(sh["close_date"]):
@@ -99,7 +110,7 @@ def expected_pl(api, d0, d1):
             e["sales_returns"] += round(p["amount"] * r["return_value"] / r["return_total"])   # its PPN is not revenue
     for d in docs(api, "delivery_note"):
         if inm(d["delivery_date"]):
-            e["cogs"] += d["cogs_total"]
+            e["cogs"] += d["cogs_total"] - fdiff[("delivery_note", d["name"])]
     moves = rows(api, "stock_move") if has(api, "stock_move") else []
     live = {(t, x["name"]) for t in STOCK_VOUCHERS for x in docs(api, t)}
     adj_reason = {a["name"]: a["reason"] for a in docs(api, "stock_adjustment")}
@@ -108,11 +119,12 @@ def expected_pl(api, d0, d1):
         if key not in live or not inm(mv["posting_date"]):
             continue
         # goods back in stock (grosir sales_return, a cashier's Retur ke stok): their cost leaves HPP
+        value = fifo.get(mv["name"], mv["value"])
         if mv["voucher_type"] in ("sales_return", "outlet_return"):
-            e["cogs"] -= mv["value"]
+            e["cogs"] -= value
         elif mv["voucher_type"] in ("stock_count", "production_batch") or (
                 mv["voucher_type"] == "stock_adjustment" and adj_reason.get(mv["voucher"]) != "consignment_return"):
-            e["stock_loss"] -= mv["value"]
+            e["stock_loss"] -= value
     for t in docs(api, "timesheet"):
         if inm(t["work_date"]):
             e["direct_labour"] += t["cost_amount"] or 0
@@ -198,11 +210,13 @@ def expected_balances(api, d1):
     live = {(t, x["name"]) for t in STOCK_VOUCHERS for x in docs(api, t)}
     adj_reason = {a["name"]: a["reason"] for a in docs(api, "stock_adjustment")}
     inv, consign_back = 0, 0
+    fifo, _ = fifo_rows(api)
     for mv in (rows(api, "stock_move") if has(api, "stock_move") else []):
         if (mv["voucher_type"], mv["voucher"]) in live and upto(mv["posting_date"]):
-            inv += mv["value"]
+            value = fifo.get(mv["name"], mv["value"])   # an item valued FIFO is booked at its FIFO value
+            inv += value
             if mv["voucher_type"] == "stock_adjustment" and adj_reason.get(mv["voucher"]) == "consignment_return":
-                consign_back += mv["value"]
+                consign_back += value
     recv = 0
     for i in docs(api, "sales_invoice"):
         if upto(i["posting_date"]):

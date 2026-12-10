@@ -6089,6 +6089,7 @@ import day_one_shifts  # noqa: E402
 import day_one_appointments  # noqa: E402
 import day_one_offline  # noqa: E402
 import day_one_lots  # noqa: E402
+import day_one_fifo  # noqa: E402
 day_one_grosir.bind(sys.modules[__name__])
 day_one_produksi.bind(sys.modules[__name__])
 day_one_accounting.bind(sys.modules[__name__])
@@ -6128,6 +6129,7 @@ day_one_shifts.bind(sys.modules[__name__])   # after day_one_staff_attendance (i
 day_one_appointments.bind(sys.modules[__name__])   # also registers demo-salon (orgs, members, kernel env, setup)
 day_one_offline.bind(sys.modules[__name__])   # after day_one_pos (CTX kernel and org)
 day_one_lots.bind(sys.modules[__name__])
+day_one_fifo.bind(sys.modules[__name__])
 day_one_approval_presets.bind(sys.modules[__name__])
 
 SCENARIOS = {
@@ -6187,6 +6189,10 @@ for _site, _extra in day_one_warehouses.SCENARIOS.items():
 for _site, _extra in day_one_lots.SCENARIOS.items():
     _i = SCENARIOS[_site].index(scenario_permissions)
     SCENARIOS[_site][_i:_i] = _extra
+# FIFO valuation (rangka-apps#168): after lots, before the permission matrix and the books
+for _site, _extra in day_one_fifo.SCENARIOS.items():
+    _i = SCENARIOS[_site].index(scenario_permissions)
+    SCENARIOS[_site][_i:_i] = _extra
 # fixed assets (module fixed_assets, rangka-apps#113): before the permission matrix and the books
 for _site, _extra in (("demo-sewa", day_one_fixed_assets.SCENARIOS_SEWA), ("demo-kepingan-keuangan", [day_one_fixed_assets.scenario_fixed_assets_from_bill]),
                       ("demo-jasa", [day_one_fixed_assets.scenario_fixed_assets_from_bill])):
@@ -6195,6 +6201,9 @@ for _site, _extra in (("demo-sewa", day_one_fixed_assets.SCENARIOS_SEWA), ("demo
 # accounting last: it checks the books against every document the scenarios above submitted
 for _site in ("demo-jasa", "demo-fnb", "demo-ritel", "demo-grosir", "demo-produksi", "demo-manpower", "demo-sewa", "demo-karyawan"):
     SCENARIOS[_site].append(day_one_accounting.scenario_accounting)
+# the business switched to FIFO (rangka-apps#168): after the books, as it turns every item of the business FIFO
+for _site, _extra in day_one_fifo.SCENARIOS_LAST.items():
+    SCENARIOS[_site] += _extra
 
 
 def main():
