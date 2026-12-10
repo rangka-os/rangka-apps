@@ -1,0 +1,64 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/report.json
+# Rekonsiliasi bank (month one, rangka-os#330): the statement's closing balance at a date set against Bank (1-1200) in
+# the books. Rows, in order: the balance of the last statement line on or before the date (its Saldo column; the sum of
+# the lines when the statement carries no balance); each statement line not yet on the books (Belum cocok, Ada usulan,
+# Dikonfirmasi or Abaikan: subtracted); each journal of Bank since the statement's first line that no statement line
+# holds yet (a payment, a cash entry, a takings or shift close not cleared by the bank: added); the book balance; and
+# the difference, which is 0 when the bank is reconciled. Journals dated before the statement's first line are in its
+# opening balance. A line holds a journal through its payment (matched), booked_payment or booked_entry.
+name: rekonsiliasi_bank
+label: {id: Rekonsiliasi bank, en: Bank reconciliation}
+description: {id: 'Saldo akhir menurut mutasi bank dibandingkan saldo Bank di pembukuan, dengan mutasi yang belum dicatat dan catatan yang belum muncul di mutasi.'}
+type: query
+models: [bank_transaction, gl_entry]
+roles: [finance_manager, head_office]
+params:
+  - {name: per_tanggal, label: {id: Per tanggal}, type: date, required: true, default: today}
+  - {name: rekening, label: {id: Rekening}, type: text}
+query: |
+  with st as (
+    select name, date, seq, description, amount, balance, status, payment, booked_payment, booked_entry
+    from bank_transaction
+    where date <= :per_tanggal and (:rekening = '' or :rekening is null or account = :rekening)
+  ),
+  closing as (
+    select coalesce((select balance from st order by date desc, seq desc limit 1), (select sum(amount) from st), 0) as amount
+  ),
+  first_day as (select min(date) as d from st),
+  held as (
+    select payment as v from st where payment is not null and payment <> ''
+    union select booked_payment from st where booked_payment is not null and booked_payment <> ''
+    union select booked_entry from st where booked_entry is not null and booked_entry <> ''
+  ),
+  book as (
+    select voucher_type, voucher, min(posting_date) as posting_date, sum(amount) as amount
+    from gl_entry
+    where account = '11200' and posting_date <= :per_tanggal
+    group by voucher_type, voucher
+  ),
+  unbooked as (
+    select 2 as urut, 'Mutasi belum dicatat' as baris, date as tanggal, name as dokumen, description as keterangan, 0 - amount as jumlah
+    from st where status not in ('matched', 'booked')
+  ),
+  in_transit as (
+    select 3 as urut, 'Dicatat, belum ada di mutasi' as baris, b.posting_date as tanggal, b.voucher as dokumen, b.voucher_type as keterangan, b.amount as jumlah
+    from book b, first_day f
+    where b.amount <> 0 and f.d is not null and b.posting_date >= f.d and b.voucher not in (select v from held)
+  ),
+  books as (select coalesce(sum(amount), 0) as amount from gl_entry where account = '11200' and posting_date <= :per_tanggal)
+  select urut, baris, tanggal, dokumen, keterangan, jumlah from (
+    select 1 as urut, 'Saldo akhir menurut mutasi bank' as baris, cast(null as date) as tanggal, '' as dokumen, '' as keterangan, (select amount from closing) as jumlah
+    union all select * from unbooked
+    union all select * from in_transit
+    union all select 4, 'Saldo Bank di pembukuan (1-1200)', cast(null as date), '', '', (select amount from books)
+    union all select 5, 'Selisih', cast(null as date), '', '',
+      (select amount from closing) + coalesce((select sum(jumlah) from unbooked), 0) + coalesce((select sum(jumlah) from in_transit), 0) - (select amount from books)
+  ) r
+  order by urut, tanggal, dokumen
+columns:
+  - {name: urut, label: {id: Urut}, format: int}
+  - {name: baris, label: {id: Baris}}
+  - {name: tanggal, label: {id: Tanggal}, format: date}
+  - {name: dokumen, label: {id: Dokumen}}
+  - {name: keterangan, label: {id: Keterangan}}
+  - {name: jumlah, label: {id: Jumlah}, format: currency}

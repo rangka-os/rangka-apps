@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Month one (rangka-os#330): a statement line booked against a Kas dan bank lain-lain entry goes back to "Belum cocok"
+# when that entry is cancelled (its journal is reversed), as bank_transaction_booked_released does for a payment.
+name: bank_transaction_booked_entry_released
+label: {id: Mutasi kembali belum cocok saat kas dan bank tercatatnya dibatalkan}
+on: cash_entry.cancelled
+steps:
+  - {find: bank_transaction, where: booked_entry == event.name, as: line}
+  - update: line
+    if: line != null
+    set: {status: "'unmatched'", booked_entry: "''"}

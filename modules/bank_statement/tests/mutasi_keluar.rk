@@ -1,0 +1,74 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/test.json
+# Money out on the statement (month one, rangka-os#330): a line is booked against the supplier payment that paid it
+# (booked_payment, direction pay, the line minus its amount) or a Kas dan bank lain-lain entry (booked_entry); one of
+# the two, of the right amount and direction; cancelling the entry sends the line back to Belum cocok.
+name: mutasi_keluar
+label: {id: Mutasi keluar dicocokkan}
+needs: [accounting, procurement]
+today: '2026-11-30'
+records:
+  uom:
+    - {name: UOM-MK1, uom_name: Bulan uji mutasi}
+  vendor:
+    - {name: VND-MK1, vendor_name: Perumda Uji Listrik, pkp: false, payment_days: 0}
+  item:
+    - {name: BRG-MK1, item_name: Listrik, kind: service, stock_uom: UOM-MK1, sales_uom: UOM-MK1, rate: 0}
+cases:
+  - name: transfer ke pemasok dicocokkan ke pembayarannya
+    steps:
+      - create: vendor_bill
+        as: bill
+        submit: true
+        force: true
+        set: {vendor: VND-MK1, bill_no: REK-11, bill_date: $today, posting: expense, expense_account: '61500', items: [{item: BRG-MK1, qty: 1, rate: 2400000}]}
+      - create: payment
+        as: pay
+        submit: true
+        set: {direction: pay, vendor: VND-MK1, method: transfer, amount: 2400000, allocations: [{vendor_bill: $bill, amount: 2400000}]}
+      - create: bank_transaction
+        as: out
+        set: {account: '0123456789', date: $today, seq: 1, description: 'TRSF DB PERUMDA', debit: 2400000}
+      - update: out
+        set: {booked_payment: $pay, status: confirmed}
+      - check: out
+        fields: {status: booked, booked_payment: $pay}
+  - name: biaya admin dicocokkan ke kas dan bank lain-lain, dengan jumlah dan arah yang benar
+    steps:
+      - create: cash_entry
+        as: fee
+        submit: true
+        set: {entry_date: $today, purpose: bank_fee, amount: 25000}
+      - create: bank_transaction
+        as: adm
+        set: {account: '0123456789', date: $today, seq: 2, description: 'BIAYA ADM', debit: 25000}
+      - create: bank_transaction
+        as: wrong
+        set: {account: '0123456789', date: $today, seq: 3, description: 'BIAYA LAIN', debit: 30000}
+      - update: wrong
+        set: {booked_entry: $fee, status: confirmed}
+        error: booked_entry_fits
+      - update: adm
+        set: {booked_entry: $fee, booked_payment: $pay, status: confirmed}
+        error: invoice_or_booked
+      - update: adm
+        set: {booked_entry: $fee, status: confirmed}
+      - check: adm
+        fields: {status: booked, booked_entry: $fee}
+  - name: setoran kas ke bank adalah uang masuk di mutasi
+    steps:
+      - create: cash_entry
+        as: setor
+        submit: true
+        set: {entry_date: $today, purpose: to_bank, cash_account: '11100', amount: 3000000}
+      - create: bank_transaction
+        as: dep
+        set: {account: '0123456789', date: $today, seq: 4, description: 'SETORAN TUNAI', credit: 3000000}
+      - update: dep
+        set: {booked_entry: $setor, status: confirmed}
+      - check: dep
+        fields: {status: booked}
+  - name: kas dan bank yang dibatalkan melepas barisnya
+    steps:
+      - cancel: fee
+      - check: adm
+        fields: {status: unmatched, booked_entry: null}

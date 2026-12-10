@@ -3,6 +3,8 @@
 #   unmatched -> suggested (flow bank_transaction_suggest found exactly one invoice) -> confirmed (the owner agrees,
 #   flow bank_transaction_confirm drafts the payment into draft_payment) -> matched (that very draft is submitted;
 #   flow bank_transaction_matched sets payment). ignored = not a sale.
+#   booked = money already on the books before it shows on the statement (a payment in or out, or a Kas dan bank
+#   lain-lain entry, module accounting): flow bank_transaction_booked when the owner confirms it.
 # payment is only ever a submitted payment and only flows write it, so "Cocok" cannot be set by hand. The payment
 # names the line in payment.bank_transaction, and bank_transaction_claim allows one live payment per line, whatever
 # path made it. draft_payment points at the line's open draft, which confirming again reuses; a deleted draft is
@@ -116,6 +118,18 @@ fields:
     help: {id: 'Uang yang sudah dicatat sebelum muncul di mutasi (giro, QRIS, VA, gateway). Baris ini tidak membuat pembayaran baru.'}
     unique: true
     peek: [customer, method, reference, amount]
+  # month one (rangka-os#330): money out is booked too, so a whole statement reconciles. booked_payment may also be a
+  # supplier payment (direction pay, the line is minus its amount); booked_entry is a submitted Kas dan bank lain-lain
+  # (module accounting): a tax or BPJS deposit, the salary transfers, the bank fee, interest, capital, a cash deposit.
+  # One or the other, never both; unique: one entry is on one statement line only.
+  - name: booked_entry
+    type: link
+    to: cash_entry
+    label: {id: Kas dan bank lain-lain yang sudah tercatat}
+    help: {id: 'Setoran pajak, BPJS, transfer gaji, biaya admin, bunga atau setoran kas yang sudah dicatat di Kas dan bank lain-lain.'}
+    unique: true
+    depends_on: app_installed('accounting')
+    peek: [purpose, amount, reference]
 rules:
   - name: one_side_only
     on: save
@@ -123,23 +137,29 @@ rules:
     message: {id: 'Isi Masuk atau Keluar saja, tidak boleh negatif'}
   - name: confirm_needs_invoice
     on: save
-    check: status != 'confirmed' || suggested_invoice != '' || booked_payment != ''
-    message: {id: Pilih faktur (atau pembayaran yang sudah tercatat) sebelum konfirmasi}
+    check: status != 'confirmed' || suggested_invoice != '' || booked_payment != '' || booked_entry != ''
+    message: {id: Pilih faktur (atau pembayaran atau kas dan bank yang sudah tercatat) sebelum konfirmasi}
   - name: invoice_or_booked
     on: save
-    check: suggested_invoice == '' || booked_payment == ''
-    message: {id: 'Pilih salah satu: faktur yang dibayar, atau pembayaran yang sudah tercatat'}
+    check: (suggested_invoice == '' || (booked_payment == '' && booked_entry == '')) && (booked_payment == '' || booked_entry == '')
+    message: {id: 'Pilih salah satu: faktur yang dibayar, pembayaran yang sudah tercatat, atau kas dan bank yang sudah tercatat'}
   - name: booked_needs_payment
     on: save
-    check: status != 'booked' || booked_payment != ''
-    message: {id: Pilih pembayaran yang sudah tercatat}
+    check: status != 'booked' || booked_payment != '' || booked_entry != ''
+    message: {id: Pilih pembayaran atau kas dan bank yang sudah tercatat}
   - name: booked_payment_fits
     on: save
-    check: "booked_payment == '' || (booked_payment.docstatus == 1 && booked_payment.direction == 'receive' && booked_payment.method != 'cash' && booked_payment.method != 'sales_return' && booked_payment.amount == amount && booked_payment.bank_transaction == '')"
-    message: {id: 'Pembayaran yang sudah tercatat harus pembayaran masuk non-tunai yang diajukan, sebesar baris ini, dan belum dicocokkan ke mutasi lain'}
+    check: "booked_payment == '' || (booked_payment.docstatus == 1 && booked_payment.method != 'cash' && booked_payment.method != 'sales_return' && booked_payment.bank_transaction == '' && (booked_payment.direction == 'receive' ? booked_payment.amount == amount : booked_payment.amount == 0 - amount))"
+    message: {id: 'Pembayaran tercatat harus non-tunai, diajukan, searah dan sebesar baris ini, dan belum dicocokkan ke mutasi lain'}
+  # a submitted entry that moved the bank by exactly this line: money in (capital, a loan, interest, other income, cash
+  # deposited) or money out of the bank (taxes, BPJS, salaries, the fee, a loan instalment, cash drawn)
+  - name: booked_entry_fits
+    on: save
+    check: "booked_entry == '' || (booked_entry.docstatus == 1 && ((booked_entry.purpose == 'to_bank' && booked_entry.amount == amount) || (booked_entry.cash_account == '11200' && (booked_entry.direction == 'in' ? booked_entry.amount == amount : booked_entry.amount == 0 - amount))))"
+    message: {id: 'Kas dan bank tercatat harus diajukan, lewat Bank, searah dan sebesar baris ini'}
   - name: confirm_only_money_in
     on: save
-    check: status != 'confirmed' || amount > 0
+    check: status != 'confirmed' || amount > 0 || booked_payment != '' || booked_entry != ''
     message: {id: Hanya uang masuk yang bisa dicocokkan ke faktur penjualan}
   - name: matched_needs_payment
     on: save
@@ -161,5 +181,5 @@ views:
           - [credit, debit, amount, balance, source]
       - section: {id: Pencocokan}
         columns:
-          - [status, suggested_invoice, booked_payment]
+          - [status, suggested_invoice, booked_payment, booked_entry]
           - [draft_payment, payment]

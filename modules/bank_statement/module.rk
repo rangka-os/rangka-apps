@@ -2,14 +2,18 @@
 # Bank statement lines (mutasi rekening) imported from the bank's export, matched to sales invoices and turned into
 # payments. A payment stays the only thing that settles an invoice: a statement line never pays one by itself.
 name: bank_statement
-version: 1.1.0
+version: 1.2.0
 title: {id: Mutasi bank, en: Bank statement}
 summary:
   id: Impor mutasi rekening bank dan cocokkan uang masuk dengan tagihan.
   en: Import bank statements and match money in with invoices.
 category: finance
 icon: bank-line
+# 1.2 (rangka-os#330, month one): money out reconciles too: a line is booked against a supplier payment
+# (booked_payment, direction pay) or a Kas dan bank lain-lain entry (booked_entry, module accounting 1.12), and the
+# query report rekonsiliasi_bank sets the statement's closing balance against Bank (1-1200) in the books.
 requires: {rangka: '>=0.5', users: ^1.0, contacts: ^1.0, invoicing: ^1.0, payments: ^1.0}
+optional: {accounting: ^1.12}
 # 1.1 (rangka-connectors#23): statement lines pulled from BCA's SNAP API (connector bca, flow bank_transaction_from_bca)
 # become lines here (source bca, bank_ref), go through the same suggestion as an imported line
 # (bank_transaction_match), and a line with a fraction of a rupiah is not booked: the owner is told (notice
