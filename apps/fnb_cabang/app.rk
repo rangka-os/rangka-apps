@@ -30,7 +30,7 @@ menu:
   - group: {id: Stok}
     items: [stock_balance, stock_move, stock_layer, stock_valuation, stock_request, stock_transfer, stock_transfer_receipt, stock_count, stock_adjustment, recipe, stock_setting, item_valuation]
   - group: {id: Pembelian}
-    items: [purchase_request, purchase_order, goods_receipt, vendor_bill, payment, vendor]
+    items: [purchase_request, supplier_rfq, supplier_quotation, purchase_order, goods_receipt, purchase_return, vendor_bill, payment, vendor]
   - group: {id: Pembukuan}
     items: [financial_report, gl_entry, cost_center, opening_balance, period_close]
   - group: {id: Pengaturan}

@@ -38,7 +38,7 @@ menu:
   - group: {id: Stok}
     items: [stock_balance, stock_lot_balance, stock_expiry, stock_move, stock_layer, stock_valuation, stock_request, stock_transfer, stock_transfer_receipt, stock_count, stock_adjustment, stock_setting, item_valuation]
   - group: {id: Pembelian}
-    items: [purchase_request, purchase_order, goods_receipt, vendor_bill, payment]
+    items: [purchase_request, supplier_rfq, supplier_quotation, purchase_order, goods_receipt, purchase_return, vendor_bill, payment]
   - group: {id: Bank}
     items: [bank_transaction, bank_account]
   - group: {id: Titipan}

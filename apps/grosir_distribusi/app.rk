@@ -40,7 +40,7 @@ menu:
   - group: {id: Gudang}
     items: [stock_balance, stock_lot_balance, stock_expiry, serial_no, stock_move, stock_layer, stock_valuation, stock_request, stock_transfer, stock_transfer_receipt, stock_count, stock_adjustment, stock_setting, item_valuation]
   - group: {id: Pembelian}
-    items: [purchase_order, goods_receipt, vendor_bill]
+    items: [supplier_rfq, supplier_quotation, purchase_order, goods_receipt, purchase_return, vendor_bill]
   - group: {id: Pembukuan}
     items: [financial_report, gl_entry, cost_center, opening_balance, period_close]
   - group: {id: Pajak}

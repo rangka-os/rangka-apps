@@ -18,7 +18,7 @@ modules:
 roles: [head_office, outlet_staff]
 menu:
   - group: {id: Pembelian}
-    items: [purchase_request, purchase_order, goods_receipt, vendor_bill]
+    items: [purchase_request, supplier_rfq, supplier_quotation, purchase_order, goods_receipt, vendor_bill]
   - group: {id: Pemasok}
     items: [vendor]
 onboarding:

@@ -49,7 +49,7 @@ menu:
   - group: {id: Keuangan}
     items: [payment, bank_transaction, invoice_reminder, withholding, vendor_bill, bank_account]
   - group: {id: Pembelian}
-    items: [purchase_request, purchase_order]
+    items: [purchase_request, supplier_rfq, supplier_quotation, purchase_order]
   - group: {id: Pembukuan}
     items: [financial_report, gl_entry, cost_center, opening_balance, period_close]
   - group: {id: Aset tetap}
