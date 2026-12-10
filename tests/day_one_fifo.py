@@ -479,6 +479,9 @@ def scenario_fifo_production(api):
         return
     before_meat = layers(api, PRODUKSI, MEAT)
     before_out = layers(api, JADI, BAKSO)
+    if not before_out:   # the batch is the bakso's first FIFO move there: its stock so far becomes the opening layer
+        bq, bv = balance(api, JADI, BAKSO)
+        before_out = [(bq, bv)] if (bq or bv) else []
     check("fifo: the meat's older stock is its first layer", len(before_meat) >= 2 and before_meat[-1] == (10, 4000000), before_meat)
     st, wo = submit(api, "work_order", {"item": BAKSO, "qty": 50, "outlet": PRODUKSI})
     if not check("fifo: work order for 50 bakso -> 200", st == 200, (st, wo)):
@@ -499,7 +502,7 @@ def scenario_fifo_production(api):
     st, r = hq.verb("production_batch", pb, "cancel")
     if check("fifo: the batch is cancelled -> 200", st == 200, (st, r)):
         eq("fifo: the meat's layers are back", layers(api, PRODUKSI, MEAT), before_meat)
-        eq("fifo: the bakso's layers are as before the batch", layers(api, JADI, BAKSO), before_out)
+        eq("fifo: the bakso's layers are as before the batch (with its stock from before as the opening layer)", layers(api, JADI, BAKSO), before_out)
     invariants(api, MEAT, (PRODUKSI,), "fifo produksi meat")
     invariants(api, BAKSO, (JADI,), "fifo produksi bakso")
 
