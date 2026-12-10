@@ -6092,6 +6092,7 @@ import day_one_offline  # noqa: E402
 import day_one_lots  # noqa: E402
 import day_one_fifo  # noqa: E402
 import day_one_purchasing  # noqa: E402
+import day_one_project_tasks  # noqa: E402
 day_one_grosir.bind(sys.modules[__name__])
 day_one_produksi.bind(sys.modules[__name__])
 day_one_accounting.bind(sys.modules[__name__])
@@ -6133,6 +6134,7 @@ day_one_offline.bind(sys.modules[__name__])   # after day_one_pos (CTX kernel an
 day_one_lots.bind(sys.modules[__name__])
 day_one_fifo.bind(sys.modules[__name__])
 day_one_purchasing.bind(sys.modules[__name__])
+day_one_project_tasks.bind(sys.modules[__name__])
 day_one_approval_presets.bind(sys.modules[__name__])
 
 SCENARIOS = {
@@ -6200,6 +6202,9 @@ for _site, _extra in day_one_fifo.SCENARIOS.items():
 for _site, _extra in day_one_purchasing.SCENARIOS.items():
     _i = SCENARIOS[_site].index(scenario_permissions)
     SCENARIOS[_site][_i:_i] = _extra
+# project tasks with dependencies and the Gantt (rangka-apps#172): after the project scenarios, before the permission matrix
+_i = SCENARIOS["demo-jasa"].index(scenario_permissions)
+SCENARIOS["demo-jasa"][_i:_i] = [day_one_project_tasks.scenario_project_tasks]
 # fixed assets (module fixed_assets, rangka-apps#113): before the permission matrix and the books
 for _site, _extra in (("demo-sewa", day_one_fixed_assets.SCENARIOS_SEWA), ("demo-kepingan-keuangan", [day_one_fixed_assets.scenario_fixed_assets_from_bill]),
                       ("demo-jasa", [day_one_fixed_assets.scenario_fixed_assets_from_bill])):
