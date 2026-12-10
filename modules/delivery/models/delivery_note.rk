@@ -2,6 +2,8 @@
 # Surat jalan: goods leave a warehouse (or the canvas van) for a customer order, all or part of it. Submit takes the
 # stock out at the outlet's moving average and records the cost of goods per line (contract 0021, K-o); cancel puts
 # it back (stock.reverse_moves). A line may not deliver more than the order still has open (order_fulfilment).
+# With module shipping, a note sent by courier (ship_by courier) books Biteship on submit; its shipment record follows
+# the parcel to delivered.
 name: delivery_note
 label: {id: Surat jalan, en: Delivery note}
 icon: stock
@@ -25,6 +27,23 @@ fields:
   - {name: driver, type: data, label: {id: Sopir}}
   - {name: vehicle_no, type: data, label: {id: No. kendaraan}}
   - {name: ship_to, type: text, label: {id: Alamat kirim}, default: customer_order.customer.address}
+  # Sent by courier through Biteship (module shipping): submit books the courier (flow shipment_on_delivery_submitted,
+  # one shipment record per booking, state and waybill from Biteship's webhooks). The parcel goes as one package of
+  # this weight; the courier and service are Biteship's codes (jne + reg, sicepat + reg, gojek + instant ...).
+  - name: ship_by
+    type: select
+    label: {id: Cara kirim, en: Shipped by}
+    default: "'own'"
+    depends_on: app_installed('shipping')
+    options:
+      - {value: own, label: {id: Diantar sendiri, en: Own driver}}
+      - {value: courier, label: {id: Kurir lewat Biteship, en: Courier through Biteship}}
+  - {name: courier_company, type: data, label: {id: Kurir}, help: {id: 'Kode kurir Biteship, misalnya jne, jnt, sicepat, anteraja, gojek, grab'}, depends_on: "app_installed('shipping') && ship_by == 'courier'"}
+  - {name: courier_service, type: data, label: {id: Layanan kurir}, help: {id: 'Kode layanan Biteship, misalnya reg, yes, instant, same_day'}, depends_on: "app_installed('shipping') && ship_by == 'courier'"}
+  - {name: parcel_weight, type: int, label: {id: Berat paket (gram)}, depends_on: "app_installed('shipping') && ship_by == 'courier'"}
+  - {name: recipient_phone, type: phone, label: {id: No. HP penerima}, default: customer_order.customer.phone, depends_on: "app_installed('shipping') && ship_by == 'courier'"}
+  - {name: destination_postal_code, type: data, label: {id: Kode pos tujuan}, depends_on: "app_installed('shipping') && ship_by == 'courier'"}
+  - {name: insure, type: check, label: {id: Asuransikan senilai kiriman}, help: {id: 'Biteship menanggung kiriman senilai Nilai kiriman (dengan PPN); ongkirnya bertambah'}, depends_on: "app_installed('shipping') && ship_by == 'courier'"}
   - {name: items, type: table, of: delivery_note_item, label: {id: Barang}, min_rows: 1}
   - {name: delivery_value, type: currency, label: {id: Nilai kiriman (harga pesanan)}, compute: "items.map(l, round(l.qty * fulfilment.items.map(b, b.item == l.item ? b.rate : 0).sum())).sum()"}
   - {name: delivery_total, type: currency, label: {id: Nilai kiriman (dengan PPN)}, compute: "tax.pkp ? round(delivery_value * (100 * tax.dpp_den + tax.ppn_rate * tax.dpp_num) / (100 * tax.dpp_den)) : delivery_value"}
@@ -83,6 +102,19 @@ rules:
     on: save
     check: "items.map(l, fulfilment.items.map(b, b.item == l.item ? 1 : 0).sum() > 0 ? 0 : 1).sum() == 0"
     message: {id: Ada barang yang tidak ada di pesanan}
+  # module shipping: what Biteship needs to book the courier, checked before the goods leave
+  - name: courier_chosen
+    on: save
+    check: "ship_by != 'courier' || (app_installed('shipping') && courier_company.trim() != '' && courier_service.trim() != '')"
+    message: {id: 'Isi kode kurir dan layanannya (misalnya jne dan reg) untuk kirim lewat Biteship; modul Kirim lewat kurir harus terpasang'}
+  - name: courier_parcel
+    on: save
+    check: "ship_by != 'courier' || (parcel_weight >= 1 && parcel_weight <= 150000)"
+    message: {id: 'Isi berat paket dalam gram, 1 sampai 150.000'}
+  - name: courier_destination
+    on: save
+    check: "ship_by != 'courier' || (destination_postal_code.matches('^[1-9][0-9]{4}$') && recipient_phone.trim() != '' && ship_to.trim() != '')"
+    message: {id: 'Isi alamat kirim, kode pos tujuan (5 angka) dan nomor HP penerima untuk kirim lewat Biteship'}
   - name: within_open_qty
     on: save
     check: "items.map(l, items.map(x, x.item == l.item ? x.qty : 0).sum() <= fulfilment.items.map(b, b.item == l.item ? b.ordered_qty - b.delivered_qty : 0).sum() + 0.0005 ? 0 : 1).sum() == 0"
@@ -98,6 +130,10 @@ views:
         columns:
           - [customer_order, customer, salesman, ship_to]
           - [outlet, delivery_date, driver, vehicle_no]
+      - section: {id: Kirim lewat kurir}
+        columns:
+          - [ship_by, courier_company, courier_service, insure]
+          - [parcel_weight, destination_postal_code, recipient_phone]
       - section: {id: Barang}
         fields: [items]
       - section: {id: Ringkasan}
