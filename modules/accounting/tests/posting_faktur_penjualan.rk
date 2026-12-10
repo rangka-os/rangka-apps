@@ -1,0 +1,47 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/test.json
+# A submitted sales invoice posts receivable, revenue and output VAT (12% on DPP 11/12) through gl_sales_invoice_post;
+# a cancel writes the opposite of each line on the same date; journal lines are never written by hand (contract 0026).
+name: posting_faktur_penjualan
+label: {id: Jurnal faktur penjualan}
+needs: [invoicing]
+today: '2026-03-16'
+records:
+  uom:
+    - {name: UOM-T1, uom_name: Paket}
+  customer:
+    - {name: CUST-T1, customer_name: PT Uji Jurnal, payment_days: 30}
+  item:
+    - {name: BRG-T1, item_name: Jasa uji jurnal, kind: service, stock_uom: UOM-T1, sales_uom: UOM-T1, rate: 10000000}
+cases:
+  - name: faktur menulis piutang, pendapatan dan PPN keluaran
+    steps:
+      - create: sales_invoice
+        as: inv
+        submit: true
+        set:
+          customer: CUST-T1
+          posting_date: $today
+          items: [{item: BRG-T1, qty: 1, rate: 10000000}]
+      - check: inv
+        fields: {docstatus: 1, dpp: 10000000, ppn: 1100000, grand_total: 11100000}
+      - ledger: gl_entry
+        match: {voucher: $inv, entry: post}
+        by: account
+        sum: amount
+        equals: {'11300': 11100000, '41100': -10000000, '21200': -1100000}
+  - name: batal membalik setiap baris pada tanggal faktur
+    steps:
+      - cancel: inv
+      - count: gl_entry
+        match: {voucher: $inv, entry: reverse, posting_date: '2026-03-16'}
+        equals: 3
+      - ledger: gl_entry
+        match: {voucher: $inv}
+        by: account
+        sum: amount
+        equals: {}
+  - name: baris jurnal tidak bisa ditulis tangan
+    steps:
+      - create: gl_entry
+        error: append_only
+        set: {posting_date: '2026-03-16', account: '11300', amount: 1000, voucher_type: manual, voucher: X-1, entry: post, line: '1'}

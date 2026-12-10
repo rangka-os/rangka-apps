@@ -6,3 +6,4 @@ __pycache__/
 build/
 .superpowers/
 .validate-presets/
+rangka-test.xml

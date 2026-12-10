@@ -67,6 +67,17 @@ jobs:
             echo "this rangka-os has no rangka skills command yet; skipped"
           fi
 
+      # App tests (rangka-os contract 0137): <unit>/tests/*.rk run by `rangka test` on a throwaway database. Skipped by a
+      # kernel that has no `rangka test` yet.
+      - name: App tests (rangka test)
+        working-directory: rangka-apps
+        run: |
+          if ../rangka-os/kernel/bin/rangka 2>&1 | grep -q 'rangka test'; then
+            ../rangka-os/kernel/bin/rangka test --apps apps --site examples/sites/demo-jasa --org pt_contoh_inspeksi --junit rangka-test.xml
+          else
+            echo "this rangka-os has no rangka test command yet; skipped"
+          fi
+
       # A paired cashier device computes pos_sale with rangka-os web/app/engine.js and its totals are binding (rangka-os
       # contract 0058 §10): the models of rangka-os's parity fixture must be these. A change to pos_sale's computes lands
       # in rangka-os first (tools/pos_parity_models.py, then its kernel test with -update), then here. Skipped by a
