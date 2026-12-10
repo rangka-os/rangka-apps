@@ -22,5 +22,9 @@ auth:
       public: true
       scopes: [openid, profile, email, rangka.mcp]
 secrets: {driver: env}
+# Flip's callback token only (module payouts, rangka-connectors#23): without secret_key and private_key no transfer is
+# ever sent from this demo; tests/day_one_payouts.py posts Flip's callbacks with this token.
+connector_auth:
+  flip: {validation_token: '${FLIP_VALIDATION_TOKEN}'}
 audit: {enabled: true, retention_days: 365}
 observability: {log_level: info, metrics: true}

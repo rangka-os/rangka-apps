@@ -186,6 +186,13 @@ def expected_pl(api, d0, d1):
     for x in docs(api, "expense_claim"):                # module reimbursement: an approved claim, on its category's account
         if inm(x["claim_date"]):
             e["project_costs" if x["expense_account"] == "51400" else "operating_expenses"] += x["amount"]
+    # module payouts (rangka-connectors#23): Flip's fee of every transfer Flip reported done is Biaya admin pembayaran
+    # (6-1200), on the day Flip finished it (the day the callback came when Flip sends no time)
+    for x in rows(api, "payout_line", "status == 'paid'") if has(api, "payout_line") else []:
+        done = x.get("done_at") or ""
+        day = done[:10] if done[:4].isdigit() and not done.startswith("0000") else datetime.date.today().isoformat()
+        if inm(day):
+            e["operating_expenses"] += x["fee"] or 0
     e["net_revenue"] = e["revenue"] - e["sales_returns"]
     e["net_profit"] = (e["net_revenue"] - e["cogs"] - e["stock_loss"] - e["direct_labour"] - e["project_costs"]
                        - e["operating_expenses"] - e["tax_expense"] + e["other_income"])

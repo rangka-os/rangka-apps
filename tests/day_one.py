@@ -3238,6 +3238,11 @@ MATRIX = {
                                "head_office": {"read", "create", "write"}},
     "bank_transaction": {"finance_manager": {"read", "create", "write", "delete", "export", "import"}, "sales_manager": {"read", "create", "write", "export", "import"},
                          "head_office": {"read", "create", "write", "export", "import"}},
+    # payouts through Flip (rangka-connectors#23): finance prepares and submits, the owner approves (a flow step); lines
+    # are written by the flows of whoever submits (every field read only), so finance may create and write them
+    "payout_batch": {"finance_manager": _ALL - {"print"}},
+    "payout_line": {"finance_manager": {"read", "create", "write", "export"}},
+    "payout_guard": {"finance_manager": {"create"}},   # never stored (a flow's refusal of a submit)
     "payment": {"finance_manager": _ALL, "sales_manager": _ALL, "head_office": {"read", "create", "write", "submit", "print"},
                 "field_sales": _RP},   # head_office: if direction == 'pay'
     "purchase_request": {"purchasing_manager": _ALL, "project_admin": _RCWS, "head_office": _ALL, "outlet_staff": _RCWS},
@@ -6094,6 +6099,7 @@ import day_one_fifo  # noqa: E402
 import day_one_purchasing  # noqa: E402
 import day_one_project_tasks  # noqa: E402
 import day_one_shipping  # noqa: E402
+import day_one_payouts  # noqa: E402
 day_one_grosir.bind(sys.modules[__name__])
 day_one_produksi.bind(sys.modules[__name__])
 day_one_accounting.bind(sys.modules[__name__])
@@ -6137,6 +6143,7 @@ day_one_fifo.bind(sys.modules[__name__])
 day_one_purchasing.bind(sys.modules[__name__])
 day_one_project_tasks.bind(sys.modules[__name__])
 day_one_shipping.bind(sys.modules[__name__])
+day_one_payouts.bind(sys.modules[__name__])
 day_one_approval_presets.bind(sys.modules[__name__])
 
 SCENARIOS = {
@@ -6212,6 +6219,9 @@ for _site, _extra in (("demo-sewa", day_one_fixed_assets.SCENARIOS_SEWA), ("demo
                       ("demo-jasa", [day_one_fixed_assets.scenario_fixed_assets_from_bill])):
     _i = SCENARIOS[_site].index(scenario_permissions)
     SCENARIOS[_site][_i:_i] = _extra
+# bank statements from BCA and payouts through Flip (rangka-connectors#23): before the permission matrix and the books
+_i = SCENARIOS["demo-manpower"].index(scenario_permissions)
+SCENARIOS["demo-manpower"][_i:_i] = day_one_payouts.SCENARIOS
 # accounting last: it checks the books against every document the scenarios above submitted
 for _site in ("demo-jasa", "demo-fnb", "demo-ritel", "demo-grosir", "demo-produksi", "demo-manpower", "demo-sewa", "demo-karyawan"):
     SCENARIOS[_site].append(day_one_accounting.scenario_accounting)
