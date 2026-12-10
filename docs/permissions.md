@@ -62,6 +62,9 @@ outlet_supervisor): their flows create guard records only those roles are grante
 | gateway_entry (gateway ledger, `append_only`, contract 0026: rows come only from the gateway's signed events, so nobody creates, edits or deletes one; the owner reads all) | | r e | | | r e | | |
 | pay_link (a payment page for a submitted invoice; write: its flow notes attempt and request_job as the person who saves it) | r c w e | r c w e | | | r | | |
 | bank_transaction_claim (written by the bank_statement flows) | r c w e | r c w e | | | r c w | | |
+| payout_batch (module payouts; workflow: Ajukan ke pemilik and Tolak by finance and the owner, the owner approves in Persetujuan, the rest by flows; net pay and accounts: not for head office, as on the payroll profile) | | r c w d s x a e | | | | | |
+| payout_line (made and closed by the payout flows only: every field is read only, so finance cannot make or change one by hand) | | r c w e | | | | | |
+| payout_guard (never stored; a flow's refusal of a batch submit that would pay a slip or bill twice) | | c | | | | | |
 | purchase_request | | | all | r c w s | all | r c w s | |
 | purchase_order | | r p | all | | all | | |
 | vendor_bill (finance exports it for the Coretax BPPU file) | | r s e p | all | | all | | |

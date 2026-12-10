@@ -36,6 +36,10 @@ title and text without a change to a flow.
 | `app.procurement.po_from_quotation` | procurement, `supplier_quotation_awarded` | a supplier quotation is chosen and its draft purchase order made (in the bell; [purchasing.md](purchasing.md)) | owner, purchasing_manager, head_office (those who may read purchase orders) | info |
 | `app.shipping.shipment_problem` | shipping, `shipment_apply_biteship` | Biteship reports a courier shipment failed, on hold, coming back, or cancelled when nobody here asked ([shipping.md](shipping.md)); once per shipment and state | sales_manager, head_office | high |
 | `app.shipping.shipment_price_changed` | shipping, `shipment_apply_biteship` | the courier re-weighed a parcel and Biteship's cost changed; once per new cost | head_office | warn |
+| `app.bank_statement.bca_unbooked` | bank_statement, `bank_transaction_from_bca` | a BCA statement line with a fraction of a rupiah or an unreadable account is not recorded ([payouts.md](payouts.md)) | owner, finance_manager | warn |
+| `app.payouts.payout_failed` | payouts, `payout_line_done` | Flip cancelled a transfer (money and fee back in the deposit) | owner, finance_manager | warn |
+| `app.payouts.payout_reconciled` | payouts, `payout_line_done` | Flip answered for every transfer of a batch | owner, finance_manager | info |
+| `app.payouts.payout_unknown` | payouts, `payout_line_done` | Flip reported a transfer no batch made | owner, finance_manager | warn |
 | `app.payroll.payroll_ready` | payroll, `payroll_reminder` | 07:15, once per run: cut-off over, recaps submitted, slips to check | owner, finance_manager | info |
 | `app.payroll.payroll_due` | payroll, `payroll_reminder` | 07:15, each day from three days before the pay date while the run is open | owner, finance_manager | warn |
 | `app.users.daily_summary`, `weekly_summary`, `monthly_summary` | users, `summary_daily`, `summary_weekly`, `summary_monthly` | 07:00 daily, 07:05 Monday, 07:10 on the 1st | owner | info |
