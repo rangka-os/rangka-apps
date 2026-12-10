@@ -6093,6 +6093,7 @@ import day_one_lots  # noqa: E402
 import day_one_fifo  # noqa: E402
 import day_one_purchasing  # noqa: E402
 import day_one_project_tasks  # noqa: E402
+import day_one_shipping  # noqa: E402
 day_one_grosir.bind(sys.modules[__name__])
 day_one_produksi.bind(sys.modules[__name__])
 day_one_accounting.bind(sys.modules[__name__])
@@ -6135,6 +6136,7 @@ day_one_lots.bind(sys.modules[__name__])
 day_one_fifo.bind(sys.modules[__name__])
 day_one_purchasing.bind(sys.modules[__name__])
 day_one_project_tasks.bind(sys.modules[__name__])
+day_one_shipping.bind(sys.modules[__name__])
 day_one_approval_presets.bind(sys.modules[__name__])
 
 SCENARIOS = {
@@ -6145,7 +6147,7 @@ SCENARIOS = {
     "demo-ritel": [scenario_ritel_fixtures, scenario_ritel_item_master, scenario_ritel_opening_stock, scenario_ritel_consignment_in, scenario_ritel_sales, scenario_ritel_loyverse,
                    scenario_ritel_purchase, scenario_ritel_transfer_count, scenario_ritel_settlement, scenario_ritel_takings, scenario_dashboards_ritel, scenario_ritel_access,
                    scenario_permissions, scenario_payment_methods] + day_one_returns.SCENARIOS_RITEL + [scenario_bank_takings],
-    "demo-grosir": day_one_grosir.SCENARIOS + [scenario_payment_instruction, scenario_permissions, scenario_payment_methods],
+    "demo-grosir": day_one_grosir.SCENARIOS + day_one_shipping.SCENARIOS + [scenario_payment_instruction, scenario_permissions, scenario_payment_methods],
     "demo-produksi": day_one_produksi.SCENARIOS + [scenario_permissions, scenario_payment_methods],
     "demo-manpower": day_one_payroll.SCENARIOS + day_one_ebupot21.SCENARIOS + day_one_payroll_opening.SCENARIOS + day_one_attendance.SCENARIOS + [scenario_permissions],
     "demo-sewa": day_one_rental.SCENARIOS + [scenario_permissions],
