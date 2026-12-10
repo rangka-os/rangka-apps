@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# One change of one FIFO layer (rangka-apps#168): the layer's first stock at the switch (opening), a layer opened by an
+# incoming move (open), goods taken out by an outgoing move (take), a negative layer filled by an incoming move
+# (settle), a cancellation putting back exactly what the cancelled move did (restore), and the value correction of a
+# cancelled move that was made before its item was FIFO (adjust). Signed: + into the layer, - out of it. A move's FIFO
+# value is the sum of its rows. append_only (contract 0026): written only by flow stock_fifo_move; a correction is the
+# restore row of a cancellation.
+name: stock_layer_use
+label: {id: Pemakaian lapisan FIFO, en: FIFO layer use}
+icon: stack-line
+naming: SLU-{########}
+append_only: true
+permissions:
+  - {role: head_office, read: true, create: true, export: true}
+  - {role: finance_manager, read: true, export: true}
+  - {role: purchasing_manager, read: true, create: true}
+  - {role: sales_manager, read: true, create: true}
+  - {role: outlet_staff, read: true, create: true}
+  - {role: warehouse_staff, read: true, create: true}
+  - {role: cashier, read: true, create: true}
+fields:
+  - {name: layer, type: link, to: stock_layer, label: {id: Lapisan}, required: true, read_only: true, in_list: true}
+  - {name: stock_move, type: link, to: stock_move, label: {id: Mutasi stok}, read_only: true, in_list: true}
+  - name: kind
+    type: select
+    label: {id: Jenis}
+    required: true
+    read_only: true
+    in_list: true
+    options:
+      - {value: opening, label: {id: Stok sebelum FIFO}}
+      - {value: open, label: {id: Lapisan baru}}
+      - {value: take, label: {id: Diambil}}
+      - {value: settle, label: {id: Menutup stok minus}}
+      - {value: restore, label: {id: Dikembalikan (pembatalan)}}
+      - {value: adjust, label: {id: Koreksi nilai pembatalan}}
+  - {name: outlet, type: link, to: outlet, label: {id: Lokasi}, required: true, read_only: true}
+  - {name: item, type: link, to: item, label: {id: Barang}, required: true, read_only: true}
+  - {name: posting_date, type: date, label: {id: Tanggal}, read_only: true, in_list: true}
+  - {name: qty, type: float, label: {id: 'Qty (+ masuk, - keluar)'}, read_only: true, in_list: true}
+  - {name: value, type: currency, label: {id: Nilai}, read_only: true, in_list: true, hidden_for: [outlet_staff, cashier, warehouse_staff]}
+views:
+  list:
+    columns: [name, layer, stock_move, kind, posting_date, qty, value]
+    filters: [layer, stock_move, kind]
+    sort: -name

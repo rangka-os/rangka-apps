@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# The FIFO value of one stock move of an item valued FIFO (rangka-apps#168, docs/stock-valuation.md), next to the
+# moving-average value the kernel gave it: one row per move, written by flow stock_fifo_move inside the move's
+# document. difference = fifo_value - move_value; the journals of the stock documents (accounting) add the differences
+# of their moves to the moving-average amounts, so Persediaan and HPP follow FIFO for these items. Items valued at
+# moving average have no rows. append_only (contract 0026): a cancellation writes the reversing row (reverses), which
+# puts back exactly what the cancelled move took or added. source: the document whose FIFO cost an incoming move took
+# (the transfer of a transfer receipt, the delivery note of a sales return, the sales of a return to stock); to_outlet:
+# where a transfer's goods go, so the receiving location reads the cost they left at.
+name: stock_valuation
+label: {id: Nilai FIFO mutasi, en: FIFO move value}
+icon: stock
+naming: SV-{########}
+title_field: stock_move
+append_only: true
+permissions:
+  - {role: head_office, read: true, create: true, export: true}
+  - {role: finance_manager, read: true, export: true}
+  - {role: purchasing_manager, read: true, create: true}
+  - {role: sales_manager, read: true, create: true}
+  - {role: outlet_staff, read: true, create: true}
+  - {role: warehouse_staff, read: true, create: true}
+  - {role: cashier, read: true, create: true}
+fields:
+  - {name: stock_move, type: link, to: stock_move, label: {id: Mutasi stok}, required: true, unique: true, read_only: true, in_list: true}
+  - {name: posting_date, type: date, label: {id: Tanggal}, required: true, read_only: true, in_list: true}
+  - {name: outlet, type: link, to: outlet, label: {id: Lokasi}, required: true, read_only: true, in_list: true}
+  - {name: to_outlet, type: link, to: outlet, label: {id: Lokasi tujuan}, read_only: true}
+  - {name: item, type: link, to: item, label: {id: Barang}, required: true, read_only: true, in_list: true}
+  - {name: voucher_type, type: data, label: {id: Jenis dokumen}, read_only: true, in_list: true}
+  - {name: voucher, type: data, label: {id: Dokumen}, read_only: true, in_list: true}
+  - {name: reason, type: data, label: {id: Sebab}, read_only: true, in_list: true}
+  - {name: qty, type: float, label: {id: 'Qty (+ masuk, - keluar)'}, read_only: true, in_list: true}
+  - {name: move_value, type: currency, label: {id: Nilai rata-rata}, read_only: true, in_list: true, hidden_for: [outlet_staff, cashier, warehouse_staff]}
+  - {name: fifo_value, type: currency, label: {id: Nilai FIFO}, read_only: true, in_list: true, hidden_for: [outlet_staff, cashier, warehouse_staff]}
+  - {name: difference, type: currency, label: {id: Selisih ke rata-rata}, compute: fifo_value - move_value, in_list: true, hidden_for: [outlet_staff, cashier, warehouse_staff]}
+  - {name: source, type: data, label: {id: Asal harga pokok}, read_only: true}
+  - {name: reverses, type: data, label: {id: Membatalkan}, read_only: true}
+  - name: via
+    type: select
+    label: {id: FIFO karena}
+    read_only: true
+    options:
+      - {value: item, label: {id: Pilihan di data barang}}
+      - {value: business, label: {id: Pengaturan usaha}}
+views:
+  list:
+    columns: [name, posting_date, outlet, item, voucher_type, voucher, reason, qty, move_value, fifo_value, difference]
+    filters: [outlet, item, voucher_type, reason]
+    sort: -name

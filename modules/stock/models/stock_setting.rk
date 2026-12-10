@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# One record per business (`key` is unique and always 'usaha'), made by head office or finance when the business wants
+# another valuation than moving average (rangka-apps#168). No record = moving average, as before. An item whose
+# valuation_method is "business" (the default) follows it; an item can also choose its own. Switching to FIFO is
+# allowed at any time: each item's stock at each location becomes its first FIFO layer, at its moving-average value, on
+# its next move. Switching back is refused once a move was valued FIFO through this setting (flow stock_setting_lock).
+# The flows of every stock move read it, so every role that moves stock reads it (docs/stock-valuation.md).
+name: stock_setting
+label: {id: Pengaturan stok, en: Stock settings}
+icon: settings-3-line
+naming: STK-SET-{##}
+title_field: title
+permissions:
+  - {role: head_office, read: true, create: true, write: true}
+  - {role: finance_manager, read: true, create: true, write: true}
+  - {role: purchasing_manager, read: true}
+  - {role: sales_manager, read: true}
+  - {role: outlet_staff, read: true}
+  - {role: warehouse_staff, read: true}
+  - {role: cashier, read: true}
+fields:
+  - {name: key, type: data, label: {id: Kunci}, default: "'usaha'", required: true, unique: true, read_only: true}
+  - {name: title, type: data, label: {id: Nama}, compute: "'Pengaturan stok'"}
+  - name: valuation_method
+    type: select
+    label: {id: Metode nilai stok, en: Stock valuation}
+    help: {id: 'Untuk barang yang ikut pengaturan usaha. FIFO: yang masuk lebih dulu keluar lebih dulu. Setelah dipakai, tidak bisa kembali ke rata-rata'}
+    default: "'moving_average'"
+    required: true
+    options:
+      - {value: moving_average, label: {id: Rata-rata bergerak}}
+      - {value: fifo, label: {id: FIFO (masuk pertama keluar pertama)}}
+views:
+  form:
+    layout:
+      - section: {id: Nilai stok}
+        fields: [valuation_method]

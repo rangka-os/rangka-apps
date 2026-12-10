@@ -1,0 +1,45 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# A FIFO layer (rangka-apps#168, docs/stock-valuation.md): what is left of one batch of an item at one location, with
+# its own value. Opened by an incoming move of an item valued FIFO (or, at the item's first FIFO move there, by the
+# stock it already had, at its moving-average value); outgoing moves take from the oldest layers first (by name, which
+# is the order layers were opened). A layer below zero holds goods that went out before they came in (negative stock);
+# the next incoming move fills it first. Every change is a stock_layer_use row, so qty and value are always the sum of
+# the layer's uses. Written only by flow stock_fifo_move inside the move's document (every field is read_only, so a
+# client create or write keeps none of its values); the roles that move stock hold create and write for that flow.
+name: stock_layer
+label: {id: Lapisan stok FIFO, en: FIFO stock layer}
+icon: stack-line
+naming: SL-{########}
+permissions:
+  - {role: head_office, read: true, create: true, write: true, export: true}
+  - {role: finance_manager, read: true, export: true}
+  - {role: purchasing_manager, read: true, create: true, write: true}
+  - {role: sales_manager, read: true, create: true, write: true}
+  - {role: outlet_staff, read: true, create: true, write: true}
+  - {role: warehouse_staff, read: true, create: true, write: true}
+  - {role: cashier, read: true, create: true, write: true}
+fields:
+  - {name: outlet, type: link, to: outlet, label: {id: Lokasi}, required: true, read_only: true, in_list: true}
+  - {name: item, type: link, to: item, label: {id: Barang}, required: true, read_only: true, in_list: true}
+  - {name: posting_date, type: date, label: {id: Tanggal masuk}, read_only: true, in_list: true}
+  - name: origin
+    type: select
+    label: {id: Asal}
+    read_only: true
+    in_list: true
+    options:
+      - {value: opening, label: {id: Stok sebelum FIFO}}
+      - {value: in, label: {id: Barang masuk}}
+      - {value: shortfall, label: {id: Keluar sebelum masuk (stok minus)}}
+  - {name: opened_by, type: link, to: stock_move, label: {id: Dibuka oleh mutasi}, read_only: true}
+  - {name: in_qty, type: float, label: {id: Qty awal}, read_only: true}
+  - {name: in_value, type: currency, label: {id: Nilai awal}, read_only: true, hidden_for: [outlet_staff, cashier, warehouse_staff]}
+  - {name: qty, type: float, label: {id: Sisa qty}, read_only: true, in_list: true}
+  - {name: value, type: currency, label: {id: Sisa nilai}, read_only: true, in_list: true, hidden_for: [outlet_staff, cashier, warehouse_staff]}
+  - {name: unit_cost, type: currency, label: {id: Biaya per satuan}, compute: "qty > 0 ? round(value / qty) : 0", hidden_for: [outlet_staff, cashier, warehouse_staff]}
+  - {name: open, type: check, label: {id: Masih ada sisa}, compute: "qty != 0 || value != 0", in_list: true}
+views:
+  list:
+    columns: [name, outlet, item, posting_date, origin, qty, value, unit_cost, open]
+    filters: [outlet, item, open, origin]
+    sort: name

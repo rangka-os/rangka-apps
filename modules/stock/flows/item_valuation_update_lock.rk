@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Inside a change of an item's valuation method (rangka-apps#168): the item it names, and the item it named before when
+# that changed, may not leave FIFO once a move of theirs was valued FIFO (see flow item_valuation_lock). The old item
+# falls back to the business's setting.
+name: item_valuation_update_lock
+label: {id: Metode FIFO barang tidak kembali ke rata-rata (diubah)}
+on: item_valuation.updated
+if: "event.before != null && event.before.valuation_method == 'fifo' && (event.valuation_method != 'fifo' || event.before.item != event.item)"
+steps:
+  - {find: stock_setting, as: cfg}
+  - find: stock_valuation
+    if: "event.valuation_method != 'fifo'"
+    where: item == event.item
+    as: here
+  - find: stock_valuation
+    if: "event.before.item != event.item && !(cfg != null && cfg.valuation_method == 'fifo')"
+    where: item == event.before.item
+    as: gone
+  - if: "(event.valuation_method != 'fifo' && here != null) || (event.before.item != event.item && !(cfg != null && cfg.valuation_method == 'fifo') && gone != null)"
+    create: stock_guard
+    set: {reason: "'valuation_locked'", document: event.name}

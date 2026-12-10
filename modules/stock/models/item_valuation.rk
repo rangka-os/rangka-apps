@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# The valuation method of one item, when it should not follow the business's setting (rangka-apps#168,
+# docs/stock-valuation.md). No record = the item follows stock_setting (moving average when there is none). A record of
+# its own and not a field on item: item is a model of the pos parity fixture (rangka-os contract 0058 §10), whose
+# models a paired cashier device computes with, and a new item field would put it out of step. One record per item
+# (item is unique). Once a move of the item was valued FIFO, no create, change or delete may leave it at moving
+# average (flows item_valuation_lock, item_valuation_delete_lock). The flows of every stock move read it, so every role
+# that moves stock reads it.
+name: item_valuation
+label: {id: Metode nilai stok per barang, en: Item valuation method}
+icon: settings-3-line
+naming: IVM-{######}
+title_field: item
+permissions:
+  - {role: head_office, read: true, create: true, write: true, delete: true, export: true}
+  - {role: finance_manager, read: true, create: true, write: true, delete: true, export: true}
+  - {role: purchasing_manager, read: true}
+  - {role: sales_manager, read: true}
+  - {role: outlet_staff, read: true}
+  - {role: warehouse_staff, read: true}
+  - {role: cashier, read: true}
+fields:
+  - {name: item, type: link, to: item, label: {id: Barang}, required: true, unique: true, in_list: true}
+  - name: valuation_method
+    type: select
+    label: {id: Metode nilai stok, en: Stock valuation}
+    help: {id: 'FIFO: yang masuk lebih dulu keluar lebih dulu, dengan harga belinya sendiri. Setelah dinilai FIFO, tidak bisa kembali ke rata-rata'}
+    default: "'fifo'"
+    required: true
+    in_list: true
+    options:
+      - {value: moving_average, label: {id: Rata-rata bergerak}}
+      - {value: fifo, label: {id: FIFO (masuk pertama keluar pertama)}}
+  - {name: notes, type: text, label: {id: Catatan}}
+views:
+  list:
+    columns: [item, valuation_method]
+    filters: [valuation_method]
+    sort: item

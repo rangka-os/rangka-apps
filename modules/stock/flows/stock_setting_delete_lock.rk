@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Deleting a FIFO stock setting would put the business back on moving average: refused once a move was valued FIFO
+# through it, as flow stock_setting_lock refuses the switch.
+name: stock_setting_delete_lock
+label: {id: Pengaturan FIFO usaha tidak dihapus}
+on: stock_setting.deleted
+if: "event.valuation_method == 'fifo'"
+steps:
+  - {find: stock_valuation, where: "via == 'business'", as: used}
+  - if: used != null
+    create: stock_guard
+    set: {reason: "'business_valuation_locked'", document: event.name}

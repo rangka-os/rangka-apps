@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Inside a create or change of an item's valuation method (rangka-apps#168): an item whose stock was valued FIFO (it
+# has stock_valuation rows) keeps FIFO. Going back to moving average would leave the books (Persediaan at the FIFO
+# layers) apart from the kernel's average value, and a later switch to FIFO again would start without the stock it has.
+# A new record replaces the business's setting for the item; a changed one its old method (or, when its item was
+# changed, its old item falls back to the business, so the old item is checked too). Flow item_valuation_update_lock
+# does the change; flow item_valuation_delete_lock the delete.
+name: item_valuation_lock
+label: {id: Metode FIFO barang tidak kembali ke rata-rata}
+on: item_valuation.created
+if: "event.valuation_method != 'fifo'"
+steps:
+  - {find: stock_setting, as: cfg}
+  - find: stock_valuation
+    if: "cfg != null && cfg.valuation_method == 'fifo'"
+    where: item == event.item
+    as: used
+  - if: "cfg != null && cfg.valuation_method == 'fifo' && used != null"
+    create: stock_guard
+    set: {reason: "'valuation_locked'", document: event.name}
