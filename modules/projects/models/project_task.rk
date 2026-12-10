@@ -1,0 +1,163 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# The plan of a project (rangka-apps#172, docs/project-tasks.md): tasks under tasks (a tree, rangka-os contract 0112),
+# each with its planned dates, the tasks it waits for (depends_on, a multilink to this model, contract 0115), progress
+# and the worker who does it. The list opens as a Gantt (contract 0118): a lane per project, a bar per task, an arrow
+# from each task it waits for. Timesheets may name a task; their submit adds their days and hours to it.
+#
+# Dependencies are finish to start and enforced: a task cannot be started (Dikerjakan) or finished (Selesai) while a
+# task it waits for is neither Selesai nor Dibatalkan, a task cannot wait for a task of another project or for one that
+# waits for it, and a finished task cannot be reopened while a task waiting for it has started (flows
+# project_task_guard_*, model task_guard). When the last task a task waits for is done, its worker and the project's
+# manager are told (flow project_task_ready); a task still open the day after its planned end is told too
+# (project_task_late).
+#
+# Handing a task to a member is the kernel's assignment (contract 0113: Tugas on the form, Tugas saya): every task
+# takes one without a field here. `worker` is the labour plan: the person from workforce whose timesheets and pay the
+# project books, who may have no account at all.
+name: project_task
+label: {id: Tugas proyek, en: Project task}
+icon: check
+naming: TSK-{#####}
+title_field: task_name
+tree: {parent: parent_task}
+permissions:
+  - {role: project_admin, read: true, create: true, write: true, delete: true, export: true, print: true}
+  - {role: finance_manager, read: true, export: true}
+  # A worker reads the tasks given to them (row scope employee, roles/field_worker.rk), so the task's notices reach them.
+  - {role: field_worker, read: true}
+fields:
+  - name: task_name
+    type: data
+    label: {id: Tugas}
+    required: true
+    in_list: true
+  - name: project
+    type: link
+    to: project
+    label: {id: Proyek}
+    required: true
+    in_list: true
+    in_filter: true
+  # The tree (contract 0112): a task may hold sub-tasks. Without leaf_field every task may have children and take
+  # timesheets, so a small job is one task and a large one is broken down only as far as it needs.
+  - name: parent_task
+    type: link
+    to: project_task
+    label: {id: Bagian dari}
+    help: {id: 'Tugas induknya, bila tugas ini bagian dari pekerjaan yang lebih besar'}
+  # Finish to start: this task starts after every task listed here is done (Selesai) or dropped (Dibatalkan).
+  # Deleting a task takes it out of the lists that name it (set_null), so a dependant never waits for a task that is gone.
+  - name: depends_on
+    type: multilink
+    to: project_task
+    label: {id: Menunggu tugas}
+    help: {id: 'Tugas yang harus selesai dulu sebelum tugas ini boleh dimulai'}
+    on_delete: set_null
+  - name: worker
+    type: link
+    to: worker
+    label: {id: Dikerjakan oleh}
+    in_list: true
+    peek: [role_title]
+  # The worker's employee record (rangka-os contract 0056): the field worker's row scope and the member the notices
+  # name. Copied from the worker on every save (the notices read the worker record itself, so they follow a worker linked
+  # to a member later).
+  - {name: employee, type: link, to: user, label: {id: Karyawan}, read_only: true, hidden: true, compute: "worker != '' ? worker.employee : ''"}
+  - name: start_date
+    type: date
+    label: {id: Rencana mulai}
+    in_list: true
+  - name: end_date
+    type: date
+    label: {id: Rencana selesai}
+    in_list: true
+  - name: state
+    type: select
+    label: {id: Status tugas}
+    default: "'todo'"
+    in_list: true
+    in_filter: true
+    chip: true
+    options:
+      - {value: todo, label: {id: Belum mulai}, tone: neutral}
+      - {value: in_progress, label: {id: Dikerjakan}, tone: info}
+      - {value: done, label: {id: Selesai}, tone: ok}
+      - {value: cancelled, label: {id: Dibatalkan}, tone: muted}
+  # What the person in charge reports while the task runs; done_pct is what the Gantt and the list show.
+  - name: progress
+    type: percent
+    label: {id: Perkiraan kemajuan}
+    help: {id: 'Diisi selama dikerjakan. Tugas yang selesai dihitung 100%'}
+    default: '0'
+  - name: done_pct
+    type: percent
+    label: {id: Kemajuan}
+    read_only: true
+    in_list: true
+    compute: "state == 'done' ? 100 : (state == 'cancelled' ? 0 : progress)"
+  # module accounting (rangka-apps#166): the cost center of this task's timesheets; the project's when empty.
+  - name: cost_center
+    type: link
+    to: cost_center
+    label: {id: Pusat biaya}
+    help: {id: 'Pusat biaya jurnal absensi tugas ini. Kosong: pusat biaya proyeknya'}
+    default: project.cost_center
+    depends_on: app_installed('accounting')
+  # The work booked against the task: the days and hours of its submitted timesheets, kept by flows
+  # timesheet_task_on_submit and timesheet_task_on_cancel (an hourly timesheet adds hours, a daily one days).
+  - name: days_logged
+    type: float
+    label: {id: Hari tercatat}
+    read_only: true
+    default: '0'
+  - name: hours_logged
+    type: float
+    label: {id: Jam tercatat}
+    read_only: true
+    default: '0'
+  - name: notes
+    type: text
+    label: {id: Catatan}
+rules:
+  - name: end_after_start
+    on: save
+    check: start_date == '' || end_date == '' || end_date >= start_date
+    message: {id: Rencana selesai tidak boleh sebelum rencana mulai}
+  - name: progress_range
+    on: save
+    check: progress >= 0 && progress <= 100
+    message: {id: Perkiraan kemajuan harus antara 0 dan 100%}
+  - name: parent_same_project
+    on: save
+    check: parent_task == '' || parent_task.project == project
+    message: {id: Tugas induk harus dari proyek yang sama}
+  - name: not_own_dependency
+    on: save
+    check: "!depends_on.has(name)"
+    message: {id: Tugas tidak bisa menunggu dirinya sendiri}
+views:
+  default: gantt
+  gantt: {start: start_date, end: end_date, title: task_name, progress: done_pct, depends_on: depends_on, group_by: project}
+  list:
+    columns: [name, task_name, project, worker, start_date, end_date, state, done_pct]
+    sort: start_date
+  kanban:
+    group_by: state
+    title: task_name
+    card: [project, worker, end_date, done_pct]
+  form:
+    layout:
+      - section: {id: Tugas}
+        columns:
+          - [task_name, project, parent_task, worker]
+          - [state, progress, done_pct, cost_center]
+      - section: {id: Jadwal}
+        columns:
+          - [start_date, end_date]
+          - [depends_on]
+      - section: {id: Kerja tercatat}
+        columns:
+          - [days_logged]
+          - [hours_logged]
+      - section: {id: Catatan}
+        fields: [notes]

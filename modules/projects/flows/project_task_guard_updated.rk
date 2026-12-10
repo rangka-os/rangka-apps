@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: project_task_guard_updated
+label: {id: Urutan tugas proyek (diubah)}
+# Finish to start, inside the save of a task (a person's, an import's, an API call's; flows' own writes start no flow).
+# Each find that matches creates a task_guard whose rule refuses the whole save with its reason's message:
+#   - other_project: a task it waits for belongs to another project;
+#   - waits_each_other: a task it waits for waits for it (a longer loop leaves every task in it unable to start, which
+#     waits_open then says on the first start);
+#   - waits_open: it is started or done while a task it waits for is neither done nor cancelled;
+#   - dependant_started: it leaves done or cancelled while a task that waits for it has started or is done.
+on: project_task.updated
+steps:
+  - find: project_task
+    where: event.depends_on.has(name) && project != event.project
+    as: foreign
+  - if: foreign != null
+    create: task_guard
+    set:
+      reason: "'other_project'"
+      document: foreign.name
+  - find: project_task
+    where: event.depends_on.has(name) && depends_on.has(event.name)
+    as: mutual
+  - if: mutual != null
+    create: task_guard
+    set:
+      reason: "'waits_each_other'"
+      document: mutual.name
+  - find: project_task
+    where: (event.state == 'in_progress' || event.state == 'done') && event.depends_on.has(name) && state != 'done' && state != 'cancelled'
+    as: open
+  - if: open != null
+    create: task_guard
+    set:
+      reason: "'waits_open'"
+      document: open.name
+  - find: project_task
+    where: >-
+      (before.state == 'done' || before.state == 'cancelled') && event.state != 'done' && event.state != 'cancelled'
+      && depends_on.has(event.name) && (state == 'in_progress' || state == 'done')
+    as: started
+  - if: started != null
+    create: task_guard
+    set:
+      reason: "'dependant_started'"
+      document: started.name

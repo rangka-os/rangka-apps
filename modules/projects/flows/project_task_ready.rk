@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: project_task_ready
+label: {id: Kabar tugas proyek siap dimulai}
+description: {id: 'Saat tugas terakhir yang ditunggu selesai, yang mengerjakan tugas berikutnya dan penanggung jawab proyek dikabari.'}
+# rangka-os contract 0116 (on: <model>.changed): when a task becomes done or cancelled, each task of the same project
+# that waits for it and has not started is checked; one whose every other task it waits for is done or cancelled too is
+# ready, and its worker (the member of worker.employee) and the project's manager are told in the bell, once per task
+# (the notice id). Runs as the person who closed the task, who reads the tasks of the project (project_admin).
+on: project_task.changed
+fields: [state]
+if: (event.state == 'done' || event.state == 'cancelled') && before.state != 'done' && before.state != 'cancelled'
+steps:
+  - find_all: project_task
+    where: depends_on.has(event.name) && state == 'todo'
+    as: next
+  - for_each: next
+    as: nt
+    do:
+      - find_all: project_task
+        where: nt.depends_on.has(name) && name != event.name && state != 'done' && state != 'cancelled'
+        as: waiting
+      # the worker's member as the worker record has it now (task.employee is refreshed only when the task is saved)
+      - find: worker
+        where: nt.worker != '' && name == nt.worker
+        as: w
+      - notify: w.employee
+        if: size(waiting) == 0 && w != null && w.employee != ''
+        notice: task_ready
+        message: project_task_ready
+        record: nt
+        id: "'ready:' + nt.name + ':worker'"
+      - notify: project.manager
+        if: size(waiting) == 0
+        notice: task_ready
+        message: project_task_ready
+        record: nt
+        id: "'ready:' + nt.name + ':manager'"

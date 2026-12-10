@@ -16,8 +16,8 @@ fields:
     label: {id: Proyek}
     required: true
     in_list: true
-  # module accounting (rangka-apps#166): the project's cost center, carried by this document's journal lines
-  - {name: cost_center, type: link, to: cost_center, label: {id: Pusat biaya}, hidden: true, compute: project.cost_center, depends_on: app_installed('accounting')}
+  # module accounting (rangka-apps#166): the task's cost center, else the project's, carried by this document's journal lines
+  - {name: cost_center, type: link, to: cost_center, label: {id: Pusat biaya}, hidden: true, compute: "task != '' && task.cost_center != '' ? task.cost_center : project.cost_center", depends_on: app_installed('accounting')}
   - name: worker
     type: link
     to: worker
@@ -28,6 +28,13 @@ fields:
     type: link
     to: assignment
     label: {id: Penugasan}
+  # The project task the work was for (rangka-apps#172): its submit adds the days or hours to the task
+  # (timesheet_task_on_submit), its cancel takes them off again.
+  - name: task
+    type: link
+    to: project_task
+    label: {id: Tugas proyek}
+    in_list: true
   - name: work_date
     type: date
     label: {id: Tanggal kerja}
@@ -121,6 +128,15 @@ fields:
     label: {id: Jumlah dapat ditagih}
     compute: "billable ? amount : 0"
 rules:
+  - name: task_same_project
+    on: save
+    check: task == '' || task.project == project
+    message: {id: Tugas harus dari proyek yang sama}
+  # Work is booked on a task that has started (its dependencies done) or is done; not on one still waiting or dropped.
+  - name: task_started
+    on: save
+    check: task == '' || docstatus == 2 || task.state == 'in_progress' || task.state == 'done'
+    message: {id: 'Tugas proyek ini belum dimulai atau sudah dibatalkan: ubah statusnya ke Dikerjakan dulu'}
   - name: rates_not_negative
     on: save
     check: day_rate >= 0 && hour_rate >= 0 && cost_rate >= 0 && overtime_rate >= 0 && overtime_cost_rate >= 0
@@ -161,7 +177,7 @@ views:
     layout:
       - section: {id: Timesheet}
         columns:
-          - [project, worker, assignment]
+          - [project, worker, assignment, task]
           - [work_date, period_to, days, hours, overtime_hours]
       - section: {id: Pekerjaan}
         columns:

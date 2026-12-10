@@ -1,0 +1,42 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+name: task_guard
+label: {id: Penjaga tugas proyek, en: Project task guard}
+icon: check
+naming: TGD-{######}
+title_field: reason
+# Never stored (the pattern of project_guard and attendance_guard): a flow that must refuse the save it runs in creates
+# one, and the rule of its reason fails with that message, which rolls the whole save back. Create is granted to the
+# role whose task saves run those flows.
+permissions:
+  - {role: project_admin, create: true}
+fields:
+  - name: reason
+    type: select
+    label: {id: Alasan}
+    required: true
+    options:
+      - {value: waits_open, label: {id: Tugas yang ditunggu belum selesai}}
+      - {value: dependant_started, label: {id: Tugas sesudahnya sudah dimulai}}
+      - {value: other_project, label: {id: Tugas yang ditunggu dari proyek lain}}
+      - {value: waits_each_other, label: {id: Dua tugas saling menunggu}}
+  # The task that caused the refusal (for the audit of the failed save; the message is fixed).
+  - name: document
+    type: data
+    label: {id: Dokumen}
+rules:
+  - name: waits_open
+    on: save
+    check: reason != 'waits_open'
+    message: {id: 'Tugas yang ditunggu belum selesai: selesaikan atau batalkan dulu tugas di kolom Menunggu tugas'}
+  - name: dependant_started
+    on: save
+    check: reason != 'dependant_started'
+    message: {id: 'Tugas yang menunggu tugas ini sudah dimulai; kembalikan dulu status tugas itu ke Belum mulai'}
+  - name: other_project
+    on: save
+    check: reason != 'other_project'
+    message: {id: Tugas hanya bisa menunggu tugas dari proyek yang sama}
+  - name: waits_each_other
+    on: save
+    check: reason != 'waits_each_other'
+    message: {id: 'Dua tugas tidak bisa saling menunggu: salah satunya harus selesai lebih dulu'}

@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/message.json
+name: project_task_ready
+label: {id: Tugas proyek siap dimulai, en: Project task ready to start}
+description: {id: 'Semua tugas yang ditunggu sebuah tugas proyek sudah selesai atau dibatalkan.'}
+model: project_task
+channel: in_app
+subject: {id: 'Tugas {record.task_name} bisa dimulai'}
+body: {id: 'Semua tugas yang ditunggu sudah selesai. Rencana mulai {record.start_date}.'}

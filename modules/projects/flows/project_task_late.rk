@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: project_task_late
+label: {id: Kabar tugas proyek lewat rencana}
+description: {id: 'Sehari setelah rencana selesai sebuah tugas proyek yang belum selesai, yang mengerjakannya dan penanggung jawab proyek dikabari.'}
+# rangka-os contract 0116 (on: <model>.date): once a day at 07:00 the kernel runs this for each task whose planned end
+# was yesterday, as the system, once per task and day. A task that is done or cancelled by then is left alone.
+on: project_task.date
+field: end_date
+offset_days: 1
+if: event.state == 'todo' || event.state == 'in_progress'
+steps:
+  # the task as a record variable: the notice links to it and checks that each recipient may read it
+  - {find: project_task, where: name == event.name, as: t}
+  - notify: worker.employee
+    notice: task_late
+    message: project_task_late
+    record: t
+    id: "'late:' + event.name + ':' + event.end_date + ':worker'"
+  - notify: project.manager
+    notice: task_late
+    message: project_task_late
+    record: t
+    id: "'late:' + event.name + ':' + event.end_date + ':manager'"

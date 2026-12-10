@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: timesheet_task_on_cancel
+label: {id: Kerja tercatat dikurangi saat absensi dibatalkan}
+# The reverse of timesheet_task_on_submit: a cancelled timesheet takes its days or hours off its task.
+on: timesheet.cancelled
+if: event.task != ''
+steps:
+  - {find: project_task, where: name == event.task, as: t}
+  - if: t != null
+    update: t
+    set:
+      days_logged: "t.days_logged - (event.rate_basis == 'hour' ? 0.0 : double(event.days))"
+      hours_logged: "t.hours_logged - (event.rate_basis == 'hour' ? double(event.hours) : 0.0)"

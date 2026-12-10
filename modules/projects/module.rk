@@ -1,11 +1,24 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: projects
-version: 1.4.0
+version: 1.5.0
 title: {id: Proyek, en: Projects}
 summary:
-  id: Proyek dengan penugasan, absensi, biaya, termin tagihan dan untung per proyek.
-  en: Projects with assignments, attendance, costs, milestone billing and profit per project.
+  id: Proyek dengan rencana tugas (Gantt), penugasan, absensi, biaya, termin tagihan dan untung per proyek.
+  en: Projects with a task plan (Gantt), assignments, attendance, costs, milestone billing and profit per project.
 category: operations
 icon: briefcase-line
 requires: {rangka: '>=0.5', contacts: ^1.0, users: ^1.0, workforce: ^1.1}
 optional: {orders: ^1.0, invoicing: ^1.0, procurement: ^1.0, payroll: ^1.0, accounting: ^1.8}
+# kernel notices (rangka-os contract 0066 §1.1) of the task plan's flows (project_task_ready, project_task_late). No `to`
+# or `can`: they would add every member of those roles; each notice goes only to the members its step names.
+notices:
+  - name: task_ready
+    label: {id: Tugas proyek siap dimulai, en: Project task ready to start}
+    description: {id: 'Semua tugas yang ditunggu sebuah tugas proyek sudah selesai: yang mengerjakannya dan penanggung jawab proyek dikabari.'}
+    severity: info
+    link: record
+  - name: task_late
+    label: {id: Tugas proyek lewat rencana, en: Project task past its plan}
+    description: {id: 'Tugas proyek yang belum selesai sehari setelah rencana selesainya.'}
+    severity: warn
+    link: record

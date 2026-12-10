@@ -1,0 +1,8 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/message.json
+name: project_task_late
+label: {id: Tugas proyek lewat rencana, en: Project task past its plan}
+description: {id: 'Tugas proyek yang belum selesai sehari setelah rencana selesainya.'}
+model: project_task
+channel: in_app
+subject: {id: 'Tugas {record.task_name} lewat rencana selesai'}
+body: {id: 'Rencana selesai {record.end_date}, kemajuan {record.done_pct}%. Perbarui statusnya atau geser jadwalnya di Gantt.'}
