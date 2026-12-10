@@ -3255,6 +3255,11 @@ MATRIX = {
     "period_close": {"finance_manager": _ALL, "head_office": _ALL, "sales_manager": _R, "purchasing_manager": _R,
                      "project_admin": _R, "outlet_staff": _R, "employee": _R, "outlet_supervisor": _R},
     "opening_balance": {"finance_manager": _ALL | {"import"}, "head_office": _ALL | {"import"}},
+    # rangka-apps#166: finance keeps the cost center tree; every role that posts or picks one reads it
+    "cost_center": {"finance_manager": {"read", "create", "write", "delete", "export", "print"},
+                    "head_office": {"read", "create", "write", "delete", "export", "print"},
+                    **{r: _R for r in ("sales_manager", "purchasing_manager", "project_admin", "outlet_staff", "warehouse_staff", "cashier",
+                                       "employee", "outlet_supervisor", "sales_rep", "field_sales", "service_staff", "course_admin")}},
     "financial_report": {"finance_manager": {"read", "create", "write", "delete", "export", "print"},
                          "head_office": {"read", "create", "write", "delete", "export", "print"}},
     "stock_balance": {"head_office": {"read", "export"}, "outlet_staff": _R, "warehouse_staff": _R},

@@ -383,7 +383,250 @@ def scenario_accounting(api):
     scenario_non_pkp(api)
     scenario_expenses_on_one_bill(api)
     scenario_period_close_and_opening(api, gl)
+    scenario_cost_centers(api)
 
+
+
+def _rec(x):
+    return ((x or {}).get("record", x) or {}) if isinstance(x, dict) else {}
+
+
+def _submit(cl, model, name):
+    st, r = cl.verb(model, name, "submit", {"force": True})
+    return st, _rec(r)
+
+
+def _by_cc(lines, accounts=None):
+    """Sum of the lines per cost center (None = none), optionally only on accounts starting with one of `accounts`."""
+    out = defaultdict(int)
+    for x in lines:
+        if accounts is None or x["account"].startswith(accounts):
+            out[x.get("cost_center") or None] += x["amount"]
+    return {k: v for k, v in out.items() if v}
+
+
+def scenario_cost_centers(api):
+    """Cost centers (rangka-apps#166, docs/cost-centers.md): a tree of cost centers; every journal line carries the
+    document's cost center, else its outlet's; an invoice or bill line, a worker's payslip with its own cost center
+    moves its share there; Laporan keuangan narrowed to a cost center (a group takes in its subtree); the report
+    laba_rugi_pusat_biaya per cost center adds up to the company's profit and loss."""
+    if not check("cost centers: model cost_center installed with accounting", has(api, "cost_center"), "no cost_center"):
+        return
+    site = CTX.get("site")
+    today = datetime.date.today().isoformat()
+
+    def cc(name, **extra):
+        st, r = api.create("cost_center", dict(cost_center_name=f"{name} ({site})", **extra))
+        check(f"cost centers: {name} created", st == 201, (st, r))
+        return _rec(r).get("name", "x")
+
+    G = cc("Operasional", is_group=True)
+    A = cc("Toko", parent_cost_center=G)
+    B = cc("Kantor", parent_cost_center=G, code=f"KTR-{site}")
+    H = cc("Gudang", parent_cost_center=G, is_group=True)
+    A2 = cc("Gudang utama", parent_cost_center=H)
+    C = cc("Pemasaran")
+    st, r = api.create("cost_center", {"cost_center_name": "Di bawah daun", "parent_cost_center": C})
+    check("cost centers: a cost center under a leaf (not a group) is refused (tree_parent_not_group)", st == 422 and "tree_parent_not_group" in str(r), (st, r))
+    st, r = api.patch("cost_center", G, {"parent_cost_center": H})
+    check("cost centers: a group moved under its own child is refused (tree_cycle)", st == 422 and "tree_cycle" in str(r), (st, r))
+    sub = sorted(x["name"] for x in api.list("cost_center", descendants_of=G, limit=50))
+    eq("cost centers: the subtree of Operasional (descendants_of)", sub, sorted([A, B, H, A2]))
+
+    # an outlet's cost center (cost_center.outlet): one per outlet, never a group
+    outlet = None
+    if has(api, "outlet"):
+        outs = rows(api, "outlet")
+        if outs:
+            outlet = outs[0]["name"]
+            st, r = api.patch("cost_center", G, {"outlet": outlet})
+            check("cost centers: a group as an outlet's cost center is refused (outlet_on_leaf)", st == 422 and "outlet_on_leaf" in str(r), (st, r))
+            st, r = api.patch("cost_center", A, {"outlet": outlet})
+            check(f"cost centers: Toko is the cost center of outlet {outlet}", st == 200, (st, r))
+            st, r = api.patch("cost_center", B, {"outlet": outlet})
+            check("cost centers: a second cost center for the same outlet is refused (unique)", st in (409, 422), (st, r))
+    vouchers = []
+
+    def gl_of(v):
+        return rows(api, "gl_entry", f"voucher == '{v}'")
+
+    def balanced(label, v):
+        lines = gl_of(v)
+        eq(f"cost centers: {label}: the voucher still adds up to 0", (sum(x["amount"] for x in lines), len(lines) > 0), (0, True))
+        return lines
+
+    # sales invoice: the header cost center, a line with its own takes its share of the revenue net of the discount
+    custs, items = (rows(api, "customer") if has(api, "customer") else []), (rows(api, "item") if has(api, "item") else [])
+    if has(api, "sales_invoice") and custs and items:
+        item = items[0]["name"]
+        body = {"customer": custs[0]["name"], "posting_date": today, "cost_center": B, "discount_amount": 15_000,
+                "items": [{"item": item, "qty": 1, "rate": 100_000}, {"item": item, "qty": 1, "rate": 50_000, "cost_center": C}]}
+        if outlet:
+            body["outlet"] = outlet
+        st, inv = api.create("sales_invoice", body)
+        st, inv = _submit(api, "sales_invoice", _rec(inv).get("name", "x"))
+        if check("cost centers: an invoice on Kantor with a line on Pemasaran submitted", st == 200, (st, inv)):
+            lines = balanced("invoice", inv["name"])
+            share = math.floor(-135_000 * 50_000 / 150_000 + 0.5)
+            eq("cost centers: revenue 135.000 net of the discount: Kantor 90.000, Pemasaran 45.000 (its line's share)",
+               _by_cc(lines, ("41",)), {B: -135_000 - share, C: share})
+            eq("cost centers: every other line of the invoice carries Kantor", {x.get("cost_center") for x in lines if not x["account"].startswith("41")}, {B})
+            eq("cost centers: the revenue line 5 keeps the invoice's whole revenue", [x["amount"] for x in lines if x["line"] == "5"], [-135_000])
+            st, r = api.patch("cost_center", B, {"is_group": True})
+            check("cost centers: a leaf with journal lines cannot become a group (tree_leaf_has_postings)", st == 422 and "tree_leaf_has_postings" in str(r), (st, r))
+            st, c = api.verb("sales_invoice", inv["name"], "cancel")
+            lines = gl_of(inv["name"])
+            check("cost centers: the cancelled invoice nets to 0 in every cost center", st == 200 and not _by_cc(lines), (st, _by_cc(lines)))
+            st, inv2 = api.create("sales_invoice", dict(body, cost_center=""))
+            st, inv2 = _submit(api, "sales_invoice", _rec(inv2).get("name", "x"))
+            if check("cost centers: the second invoice submitted", st == 200, (st, inv2)):
+                lines = balanced("second invoice", inv2["name"])
+                vouchers.append(inv2["name"])
+                if outlet:
+                    eq("cost centers: an invoice without its own cost center books on its outlet's (Toko), the Pemasaran line moves",
+                       _by_cc(lines, ("41",)), {A: -135_000 - share, C: share})
+
+    # vendor bill: an expense split by line; line 1 keeps the bill's whole cost (a project expense reads it)
+    vendors = rows(api, "vendor") if has(api, "vendor") else []
+    if has(api, "vendor_bill") and vendors and items:
+        st, b = api.create("vendor_bill", {"vendor": vendors[0]["name"], "bill_date": today, "bill_no": f"CC-{site}", "posting": "expense",
+                                           "expense_account": "61400", "cost_center": B,
+                                           "items": [{"item": items[0]["name"], "qty": 1, "rate": 200_000},
+                                                     {"item": items[0]["name"], "qty": 1, "rate": 100_000, "cost_center": C}]})
+        st, bill = _submit(api, "vendor_bill", _rec(b).get("name", "x"))
+        if check("cost centers: a rent bill on Kantor with a line on Pemasaran submitted", st == 200, (st, bill)):
+            lines = balanced("bill", bill["name"])
+            rent = sum(x["amount"] for x in lines if x["account"] == "61400")
+            eq("cost centers: Beban sewa: Pemasaran 100.000 (its line), Kantor the rest", _by_cc(lines, ("614",)), {B: rent - 100_000, C: 100_000})
+            eq("cost centers: the bill's line 1 is still its whole DPP", [x["amount"] for x in lines if x["line"] == "1"], [bill["dpp"]])
+            vouchers.append(bill["name"])
+
+    # project expense: the project's cost center
+    if has(api, "project_expense") and has(api, "project"):
+        prjs = rows(api, "project", "docstatus != 2")
+        if prjs:
+            p = prjs[0]["name"]
+            st, r = api.patch("project", p, {"cost_center": C})
+            st, ex = api.create("project_expense", {"project": p, "category": "travel", "description": "Bensin (pusat biaya)", "amount": 70_000})
+            st, ex = _submit(api, "project_expense", _rec(ex).get("name", "x"))
+            if check("cost centers: an expense of a project on Pemasaran submitted", st == 200, (st, ex)):
+                lines = balanced("project expense", ex["name"])
+                eq("cost centers: the project expense carries the project's cost center", _by_cc(lines, ("514",)), {C: 70_000})
+                vouchers.append(ex["name"])
+
+    # expense claim (head office claims without an approval)
+    hq = CTX.get("hq") if site == "demo-karyawan" else None
+    if hq and has(api, "expense_claim"):
+        cats = [x for x in rows(api, "expense_category") if not x.get("needs_receipt") and not x.get("max_per_claim")]
+        if cats:
+            st, cl = hq.create("expense_claim", {"category": cats[0]["name"], "amount": 40_000, "description": "Spanduk promo", "pay_with": "cash", "cost_center": C})
+            st, cl = _submit(hq, "expense_claim", _rec(cl).get("name", "x"))
+            if check("cost centers: head office's claim on Pemasaran submitted", st == 200, (st, cl)):
+                lines = balanced("expense claim", cl["name"])
+                eq("cost centers: both lines of the claim carry Pemasaran", {x.get("cost_center") for x in lines}, {C})
+                vouchers.append(cl["name"])
+
+    # payroll: the run's cost center, a worker's own cost center (payroll profile) takes their slip's part
+    if site == "demo-karyawan" and has(api, "payroll_close"):
+        scenario_cost_centers_payroll(api, B, C, vouchers)
+
+    # fixed assets bought without a bill: the asset's cost center, else its outlet's, on the journal and the register
+    if has(api, "asset_category"):
+        cats = rows(api, "asset_category")
+        if not cats:
+            st, c = api.create("asset_category", {"category_name": f"Peralatan ({site})", "useful_life_months": 48})
+            cats = [_rec(c)] if st == 201 else []
+        for label, extra, want in (("on Gudang utama", {"cost_center": A2}, A2), ("of the outlet, without a cost center", {"outlet": outlet}, A)):
+            if want == A and not outlet:
+                continue
+            st, a = api.create("fixed_asset", dict({"asset_name": f"Etalase {label}", "category": cats[0].get("name") if cats else "", "useful_life_months": 48,
+                                                    "source": "other", "paid_from": "cash", "cost": 3_000_000, "acquisition_date": today, "book_date": today}, **extra))
+            st, fa = _submit(api, "fixed_asset", _rec(a).get("name", "x"))
+            if check(f"cost centers: a fixed asset {label} submitted", st == 200, (st, fa)):
+                lines = balanced("fixed asset", fa["name"])
+                eq(f"cost centers: the journal of the asset {label} carries {want}", {x.get("cost_center") for x in lines}, {want})
+                bk = rows(api, "asset_book", f"asset == '{fa['name']}'")
+                eq(f"cost centers: the register row of the asset {label} keeps {want} for its depreciation", [x.get("cost_center") for x in bk], [want])
+
+    # the acceptance: profit and loss by cost center adds up to the company's
+    gl = rows(api, "gl_entry")
+    d0, d1 = min(r["posting_date"] for r in gl), max(r["posting_date"] for r in gl)
+    st, comp = report(api, d0, d1)
+    st, rp = api.call("GET", f"/api/v1/reports/laba_rugi_pusat_biaya?p.dari={d0}&p.sampai={d1}")
+    if not check("cost centers: report laba_rugi_pusat_biaya runs", st == 200 and isinstance(rp, dict) and "rows" in rp, (st, str(rp)[:300])):
+        return
+    cols = [c["name"] for c in rp["columns"]]
+    got = [dict(zip(cols, r)) for r in rp["rows"]]
+    tot = rp.get("totals") or {}
+    eq("cost centers: P&L by cost center sums to the company P&L (net profit, net revenue, cost of revenue, operating expenses)",
+       (tot.get("laba_bersih"), tot.get("pendapatan_bersih"), tot.get("beban_pokok"), tot.get("beban_operasional"), tot.get("pendapatan_lain"), tot.get("beban_pajak")),
+       (comp.get("net_profit"), comp.get("net_revenue"), comp.get("cost_of_revenue"), comp.get("operating_expenses"), comp.get("other_income"), comp.get("tax_expense")))
+    eq("cost centers: the rows add up to the totals line", sum(r["laba_bersih"] for r in got), tot.get("laba_bersih"))
+    manual = defaultdict(int)
+    for x in gl:
+        if d0 <= x["posting_date"] <= d1 and x["account"][0] in "456":
+            manual[x.get("cost_center") or None] -= x["amount"]
+    eq("cost centers: each row = the manual sum of its journal lines (lines without one in the Tanpa pusat biaya row)",
+       {r["cost_center"]: r["laba_bersih"] for r in got if r["laba_bersih"]}, {k: v for k, v in manual.items() if v})
+    eq("cost centers: groups are not rows (they take no postings), leaves are", ({G, H} & {r["cost_center"] for r in got}, {A, B, C, A2} <= {r["cost_center"] for r in got}), (set(), True))
+    per = {}
+    for x in (A, B, C, A2, G, H):
+        st, r = report(api, d0, d1, cost_center=x)
+        per[x] = r.get("net_profit")
+    row = {r["cost_center"]: r["laba_bersih"] for r in got}
+    eq("cost centers: Laporan keuangan of each leaf = its row of the report", [per[x] for x in (A, B, C, A2)], [row.get(x, 0) for x in (A, B, C, A2)])
+    eq("cost centers: Laporan keuangan of a group = the sum of its subtree (Operasional = Toko + Kantor + Gudang utama, Gudang = Gudang utama)",
+       (per[G], per[H]), (row.get(A, 0) + row.get(B, 0) + row.get(A2, 0), row.get(A2, 0)))
+    eq("cost centers: the balance sheet stays the whole business with a cost center filter",
+       (report(api, d0, d1, cost_center=C)[1].get("total_assets")), comp.get("total_assets"))
+    # the journal list groups by cost center with the tree's totals (rangka-os contract 0112 §4 roll-up)
+    st, ag = api.call("GET", "/api/v1/aggregate/gl_entry?group=cost_center&rollup=1&fn=sum:amount&filter=" + Api.q("account_class in ['cost', 'expense']"))
+    groups = {g_.get("key"): g_ for g_ in (ag or {}).get("groups", [])} if st == 200 else {}
+    costs = sum(x["amount"] for x in gl if x["account"][0] in "56" and x.get("cost_center") in (A, B, A2))
+    val = lambda g_: ((g_ or {}).get("values") or {}).get("sum:amount") or 0
+    check("cost centers: Jurnal grouped by Pusat biaya rolls the costs of Operasional up over its subtree", st == 200 and val(groups.get(G)) == costs,
+          (st, val(groups.get(G)), costs, str(ag)[:400]))
+    if groups.get(B):
+        eq("cost centers: the roll-up nests Kantor under Operasional", (groups[B].get("parent"), groups[B].get("depth")), (G, 1))
+
+
+def scenario_cost_centers_payroll(api, B, C, vouchers):
+    """A run on Kantor; one worker's payroll profile on Pemasaran: the close's employer cost (line 1, 5-1300) moves that
+    worker's part (their slip's employer cost less what the attendance booked) to Pemasaran, the rest stays on Kantor."""
+    import day_one_karyawan
+    g = day_one_karyawan.gen()
+    runs = rows(api, "payroll_run")
+    last = max(datetime.date.fromisoformat(r["period_to"]) for r in runs) if runs else datetime.date(2026, 11, 30)
+    m = (last + datetime.timedelta(days=1)).replace(day=1)
+    end = (m + datetime.timedelta(days=32)).replace(day=1) - datetime.timedelta(days=1)
+    profiles = [p for p in rows(api, "payroll_profile", "active") if p.get("pay_basis") == "monthly"][:2]
+    if not check("cost centers: two monthly payroll profiles to pay", len(profiles) == 2, profiles):
+        return
+    st, r = api.patch("payroll_profile", profiles[1]["name"], {"cost_center": C})
+    check("cost centers: the second worker's payroll profile on Pemasaran", st == 200, (st, r))
+    st, run = api.create("payroll_run", dict(g.RUN, period_from=str(m), period_to=str(end), tax_year=m.year, tax_month=m.month, pay_date=str(end), cost_center=B))
+    run = _rec(run)
+    if not check("cost centers: an internal run on Kantor", st == 201 and run.get("cost_center") == B, (st, run)):
+        return
+    slips = {}
+    for p in profiles:
+        st, sl = api.create("payslip", {"payroll_run": run["name"], "profile": p["name"]})
+        st, sl = _submit(api, "payslip", _rec(sl).get("name", "x"))
+        check(f"cost centers: slip of {p['name']} submitted", st == 200, (st, sl))
+        slips[p["name"]] = sl
+    eq("cost centers: the slips carry their worker's cost center (empty = the run's)",
+       [slips[p["name"]].get("cost_center") or "" for p in profiles], ["", C])
+    st, cl = api.create("payroll_close", {"payroll_run": run["name"]})
+    st, cl = _submit(api, "payroll_close", _rec(cl).get("name", "x"))
+    if not check("cost centers: the run closed", st == 200, (st, cl)):
+        return
+    lines = rows(api, "gl_entry", f"voucher == '{cl['name']}'")
+    eq("cost centers: the close's voucher adds up to 0", sum(x["amount"] for x in lines), 0)
+    s2 = slips[profiles[1]["name"]]
+    part = s2.get("employer_cost", 0) - s2.get("timesheet_cost", 0)
+    eq("cost centers: Upah langsung of the close: the Pemasaran worker's employer cost there, the rest on Kantor",
+       _by_cc(lines, ("513",)), {k: v for k, v in {B: cl.get("extra_cost", 0) - part, C: part}.items() if v})
+    vouchers.append(cl["name"])
 
 def scenario_expenses_on_one_bill(api):
     """Project expenses on a vendor bill without a project (audit N1-N3): together they move at most the bill's cost

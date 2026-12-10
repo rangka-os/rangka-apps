@@ -77,6 +77,7 @@ outlet_supervisor): their flows create guard records only those roles are grante
 | gl_entry (journal lines written by the accounting flows of whoever submits or cancels; append_only, so no one creates, edits or deletes one by hand; sales: invoice, payment, delivery and return lines; purchasing: bill and receipt lines; project admin: timesheet and project expense lines, and lines 1-2 of vendor bills (the cost a project expense on that bill moves out of); outlet staff: outlet sales, takings, receipt and stock document lines) | r c | r c e | r c | r c | r c e | r c | |
 | period_close (Tutup buku; the posting flows read the lock as whoever submits) | r | all | r | r | all | r | |
 | opening_balance (Saldo awal) | | all + i | | | all + i | | |
+| cost_center (Pusat biaya, a tree; rangka-apps#166: every role that posts or picks one reads it, also warehouse_staff, cashier, employee, outlet_supervisor, field_sales, service_staff and course_admin) | r | r c w d e p | r | r | r c w d e p | r | r |
 | financial_report (Laporan keuangan; numbers filled by flow) | | r c w d e p | | | r c w d e p | | |
 | recipe | | | | | r c w d e | r | |
 | outlet_sales | | | | | all + i | r c w s while `source == 'form'`, else r (records from Moka, a POS file or Loyverse are head office's imports) | |
