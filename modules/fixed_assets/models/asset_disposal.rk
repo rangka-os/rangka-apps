@@ -50,6 +50,7 @@ fields:
   - {name: buyer, type: data, label: {id: Pembeli}, depends_on: kind == 'sold'}
   - {name: outlet, type: data, label: {id: Cabang}, hidden: true, compute: book.outlet}
   - {name: project, type: data, label: {id: Proyek}, hidden: true, compute: book.project}
+  - {name: cost_center, type: data, label: {id: Pusat biaya}, hidden: true, compute: book.cost_center}
   - {name: cost, type: currency, label: {id: Harga perolehan}, compute: book.cost}
   - name: accumulated_total
     type: currency

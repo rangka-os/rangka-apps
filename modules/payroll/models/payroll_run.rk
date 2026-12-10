@@ -48,6 +48,16 @@ fields:
     to: outlet
     label: {id: Outlet, en: Outlet}
     depends_on: run_kind == 'internal' && app_installed('outlets')
+  # module accounting (rangka-apps#166): the cost center of the close's journal, the project's by default (client run);
+  # empty = the cost center of the run's outlet (cost_center.outlet). A worker whose payroll profile names another cost
+  # center takes their own part of the employer cost there (gl_payroll_close_post).
+  - name: cost_center
+    type: link
+    to: cost_center
+    label: {id: Pusat biaya, en: Cost center}
+    help: {id: 'Kosongkan untuk memakai pusat biaya outlet periode ini', en: 'Leave empty to use the cost center of the outlet'}
+    default: "run_kind == 'client' && project != '' ? project.cost_center : ''"
+    depends_on: app_installed('accounting')
   - name: period_from
     type: date
     label: {id: Periode dari}
@@ -270,7 +280,7 @@ views:
     layout:
       - section: {id: Periode}
         columns:
-          - [run_kind, project, customer, outlet, period_from, period_to, closed]
+          - [run_kind, project, customer, outlet, cost_center, period_from, period_to, closed]
           - [tax_year, tax_month, pay_date]
       - section: {id: Tarif dan batas}
         columns:

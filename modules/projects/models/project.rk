@@ -52,6 +52,14 @@ fields:
     type: link
     to: user
     label: {id: Penanggung jawab}
+  # module accounting (rangka-apps#166): the cost center the journal lines of this project's documents carry when the
+  # document names none (timesheets, project expenses, payroll closes, invoices and bills of the project)
+  - name: cost_center
+    type: link
+    to: cost_center
+    label: {id: Pusat biaya}
+    help: {id: 'Pusat biaya bawaan untuk jurnal dokumen proyek ini, bila dokumennya tidak memilih sendiri'}
+    depends_on: app_installed('accounting')
   - name: notes
     type: text
     label: {id: Catatan}
@@ -150,6 +158,6 @@ views:
       - section: {id: Kontrak}
         columns:
           - [billing_model, contract_kind, contract_no]
-          - [contract_date, contract_value]
+          - [contract_date, contract_value, cost_center]
       - section: {id: Catatan}
         fields: [notes]

@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: fixed_assets
-version: 1.0.0
+version: 1.1.0
 title: {id: Aset tetap, en: Fixed assets}
 summary:
   id: Catat aset tetap dan susutkan otomatis tiap bulan.
@@ -19,7 +19,7 @@ icon: building-2-line
 # loss on one signed account 4-9300. Journals are those of the accounting module (scripts/gen_accounting_flows.py).
 # Fiscal depreciation (PMK 72/2023 groups, declining balance) is stored per category for later Coretax reports only.
 # One setting per business (fixed_asset_setting): the capitalisation threshold, below which a purchase is an expense.
-requires: {rangka: '>=0.5', users: ^1.2, accounting: ^1.4}
+requires: {rangka: '>=0.5', users: ^1.2, accounting: ^1.8}
 optional: {procurement: ^1.0, rental: ^1.0, outlets: ^1.0, projects: ^1.0}
 notices:
   - name: depreciation_ready

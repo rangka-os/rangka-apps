@@ -131,6 +131,14 @@ fields:
     type: check
     label: {id: Aktif}
     default: 'true'
+  # module accounting (rangka-apps#166): the cost center that carries this worker's employer cost (a department);
+  # empty = the payroll run's
+  - name: cost_center
+    type: link
+    to: cost_center
+    label: {id: Pusat biaya}
+    help: {id: 'Kosongkan bila biaya gajinya ikut pusat biaya periode gaji'}
+    depends_on: app_installed('accounting')
 rules:
   - name: pay_not_negative
     on: save
@@ -152,7 +160,7 @@ views:
       - section: {id: Pekerja dan pajak}
         columns:
           - [worker, nik, npwp, has_tax_id]
-          - [ptkp_status, ter_category, active]
+          - [ptkp_status, ter_category, active, cost_center]
       - section: {id: Gaji}
         columns:
           - [pay_basis, employment, monthly_salary]

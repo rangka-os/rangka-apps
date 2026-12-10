@@ -180,6 +180,15 @@ fields:
       - {value: '61700', label: {id: Beban pemasaran}}
       - {value: '61800', label: {id: Beban perlengkapan dan perawatan}}
       - {value: '61900', label: {id: Beban operasional lain}}
+  # module accounting (rangka-apps#166): the cost center of the bill's journal, from its project by default; a line may
+  # name another one (vendor_bill_item.cost_center) and the posting flow moves that line's share of an expense or a
+  # project cost there (goods and fixed assets are balance-sheet lines and stay whole)
+  - name: cost_center
+    type: link
+    to: cost_center
+    label: {id: Pusat biaya}
+    default: "project != '' ? project.cost_center : ''"
+    depends_on: app_installed('accounting')
   - name: notes
     type: text
     label: {id: Catatan}
@@ -283,7 +292,7 @@ views:
       - section: {id: Pemasok}
         columns:
           - [vendor, bill_no, purchase_order, goods_receipt, project]
-          - [bill_date, due_date]
+          - [bill_date, due_date, cost_center]
       - section: {id: Barang/jasa}
         fields: [items]
       - section: {id: Pajak & potongan}

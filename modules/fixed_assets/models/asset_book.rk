@@ -20,6 +20,7 @@ fields:
   - {name: category, type: link, to: asset_category, label: {id: Kelompok aset}, read_only: true, in_list: true}
   - {name: outlet, type: link, to: outlet, label: {id: Cabang}, read_only: true, in_list: true, depends_on: app_installed('outlets')}
   - {name: project, type: link, to: project, label: {id: Proyek}, read_only: true, depends_on: app_installed('projects')}
+  - {name: cost_center, type: link, to: cost_center, label: {id: Pusat biaya}, read_only: true}
   - {name: rental_unit, type: link, to: rental_unit, label: {id: Unit alat sewa}, read_only: true, depends_on: app_installed('rental')}
   - {name: acquisition_date, type: date, label: {id: Tanggal beli}, read_only: true}
   - {name: cost, type: currency, label: {id: Harga perolehan}, read_only: true, in_list: true, hidden_for: [rental_staff]}
@@ -75,7 +76,7 @@ views:
     layout:
       - section: {id: Aset}
         columns:
-          - [asset, asset_name, category, outlet, project, rental_unit]
+          - [asset, asset_name, category, outlet, project, cost_center, rental_unit]
           - [acquisition_date, state, disposal]
       - section: {id: Penyusutan}
         columns:

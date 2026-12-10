@@ -28,6 +28,14 @@ fields:
     type: currency
     label: {id: Jumlah}
     compute: round(qty * rate)
+  # module accounting (rangka-apps#166): empty = the bill's cost center; another one takes this line's share of the
+  # bill's expense in the journal
+  - name: cost_center
+    type: link
+    to: cost_center
+    label: {id: Pusat biaya baris}
+    help: {id: 'Kosongkan bila sama dengan pusat biaya tagihan'}
+    depends_on: app_installed('accounting')
 
   - {name: rate_fx, type: money, currency_field: currency, rate_field: exchange_rate, label: {id: Harga (valas)}, default: '0'}
   - {name: amount_fx, type: money, currency_field: currency, rate_field: exchange_rate, label: {id: Jumlah (valas)}, compute: "round(qty * rate_fx, 2)"}

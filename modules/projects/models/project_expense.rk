@@ -27,6 +27,8 @@ fields:
     label: {id: Proyek}
     required: true
     in_list: true
+  # module accounting (rangka-apps#166): the project's cost center, carried by this document's journal lines
+  - {name: cost_center, type: link, to: cost_center, label: {id: Pusat biaya}, hidden: true, compute: project.cost_center, depends_on: app_installed('accounting')}
   - name: expense_date
     type: date
     label: {id: Tanggal}

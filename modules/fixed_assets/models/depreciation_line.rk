@@ -10,4 +10,5 @@ fields:
   - {name: amount, type: currency, label: {id: Penyusutan}, required: true}
   - {name: outlet, type: link, to: outlet, label: {id: Cabang}, depends_on: app_installed('outlets')}
   - {name: project, type: data, label: {id: Proyek}, depends_on: app_installed('projects')}
+  - {name: cost_center, type: link, to: cost_center, label: {id: Pusat biaya}}
   - {name: prev_through, type: date, label: {id: Sebelumnya disusutkan sampai}, hidden: true}

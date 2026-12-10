@@ -44,6 +44,9 @@ fields:
   - {name: run_period_to, type: date, label: {id: Periode sampai}, hidden: true, compute: payroll_run.period_to}
   - {name: run_late_rate, type: currency, label: {id: Potongan telat per menit periode}, hidden: true, compute: payroll_run.late_rate_per_min}
   - {name: run_outlet, type: data, label: {id: Outlet periode}, hidden: true, compute: payroll_run.outlet}
+  # module accounting (rangka-apps#166): the worker's own cost center (payroll profile); empty = the run's. The payroll
+  # close moves this slip's part of the employer cost to it.
+  - {name: cost_center, type: link, to: cost_center, label: {id: Pusat biaya}, hidden: true, compute: profile.cost_center, depends_on: app_installed('accounting')}
   - name: worker
     type: link
     to: worker

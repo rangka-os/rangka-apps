@@ -91,6 +91,8 @@ fields:
     hidden_for: [rental_staff]
   - {name: outlet, type: link, to: outlet, label: {id: Cabang}, in_list: true, depends_on: app_installed('outlets')}
   - {name: project, type: link, to: project, label: {id: Proyek}, depends_on: app_installed('projects')}
+  # rangka-apps#166: the cost center that carries the asset's depreciation and disposal, the project's by default
+  - {name: cost_center, type: link, to: cost_center, label: {id: Pusat biaya}, default: "project != '' ? project.cost_center : ''"}
   - {name: rental_unit, type: link, to: rental_unit, label: {id: Unit alat sewa}, depends_on: app_installed('rental')}
   - {name: serial_no, type: data, label: {id: Nomor seri}}
   - name: monthly_depreciation
@@ -155,7 +157,7 @@ views:
     layout:
       - section: {id: Aset}
         columns:
-          - [asset_name, category, serial_no, outlet, project, rental_unit]
+          - [asset_name, category, serial_no, outlet, project, cost_center, rental_unit]
           - [source, vendor_bill, paid_from, acquisition_date, book_date]
       - section: {id: Penyusutan}
         columns:

@@ -81,6 +81,15 @@ fields:
     to: project
     label: {id: Proyek, en: Project}
     depends_on: app_installed('projects')
+  # module accounting (rangka-apps#166): the cost center that carries the expense, the project's by default; empty = the
+  # cost center of the claim's outlet (cost_center.outlet)
+  - name: cost_center
+    type: link
+    to: cost_center
+    label: {id: Pusat biaya, en: Cost center}
+    help: {id: 'Kosongkan untuk memakai pusat biaya outlet klaim ini', en: 'Leave empty to use the cost center of the outlet'}
+    default: "project != '' ? project.cost_center : ''"
+    depends_on: app_installed('accounting')
   - name: pay_with
     type: select
     label: {id: Dibayar lewat, en: Paid back with}
@@ -154,4 +163,4 @@ views:
       - section: {id: Klaim}
         columns:
           - [employee, employee_name, claim_date, category, amount]
-          - [description, receipt, outlet, project, pay_with]
+          - [description, receipt, outlet, project, cost_center, pay_with]

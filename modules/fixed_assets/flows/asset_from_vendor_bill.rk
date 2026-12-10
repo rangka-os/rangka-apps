@@ -38,4 +38,5 @@ steps:
           book_date: event.bill_date
           depreciation_start: "add_months(truncate(string(event.bill_date), 7) + '-01', 1)"
           project: event.project
+          cost_center: "l.cost_center != null && l.cost_center != '' ? l.cost_center : event.cost_center"
           notes: "'Dari tagihan ' + event.bill_no + ' baris ' + string(l.idx)"

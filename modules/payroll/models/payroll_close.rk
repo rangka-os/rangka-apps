@@ -25,6 +25,8 @@ fields:
   - {name: project, type: link, to: project, label: {id: Proyek}, compute: payroll_run.project, in_list: true, depends_on: run_kind == 'client'}
   - {name: customer, type: link, to: customer, label: {id: Klien}, compute: payroll_run.customer, depends_on: run_kind == 'client'}
   - {name: outlet, type: link, to: outlet, label: {id: Outlet}, compute: payroll_run.outlet, depends_on: run_kind == 'internal' && app_installed('outlets')}
+  # module accounting (rangka-apps#166): the run's cost center, carried by the close's journal
+  - {name: cost_center, type: link, to: cost_center, label: {id: Pusat biaya}, compute: payroll_run.cost_center, depends_on: app_installed('accounting')}
   - {name: period_from, type: date, label: {id: Periode dari}, compute: payroll_run.period_from}
   - {name: period_to, type: date, label: {id: Periode sampai}, compute: payroll_run.period_to, in_list: true}
   - {name: billing_mode, type: data, label: {id: Cara tagih klien}, compute: payroll_run.billing_mode}
@@ -77,7 +79,7 @@ views:
     layout:
       - section: {id: Periode}
         columns:
-          - [payroll_run, run_kind, project, customer, outlet]
+          - [payroll_run, run_kind, project, customer, outlet, cost_center]
           - [period_from, period_to, billing_mode]
       - section: {id: Setoran dan biaya}
         columns:

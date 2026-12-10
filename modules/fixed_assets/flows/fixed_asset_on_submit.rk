@@ -5,7 +5,9 @@
 # already another live asset, an old asset while Saldo awal already carries fixed assets as one number (audit F5), or a
 # rental unit that is already another live asset;
 # then opens its row in the register (asset_book, the values the runs and disposals move) and links the rental unit
-# back to it. Reads in the order fixed_asset_setting, fixed_asset, asset_book, rental_unit (contract 0025).
+# back to it. The register row keeps the asset's cost center, else the cost center of its outlet (rangka-apps#166), for
+# the depreciation and the disposal. Reads in the order fixed_asset_setting, fixed_asset, asset_book, cost_center,
+# rental_unit (contract 0025).
 name: fixed_asset_on_submit
 label: {id: Aset tetap masuk daftar aset}
 on: fixed_asset.submitted
@@ -43,6 +45,9 @@ steps:
   - if: event.rental_unit != '' && other != null
     create: asset_guard
     set: {reason: "'unit_taken'", document: other.asset}
+  - find: cost_center
+    where: "event.outlet != null && event.outlet != '' && outlet == event.outlet"
+    as: occ
   - create: asset_book
     set:
       asset: event.name
@@ -50,6 +55,7 @@ steps:
       category: event.category
       outlet: event.outlet
       project: event.project
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       rental_unit: event.rental_unit
       acquisition_date: event.acquisition_date
       cost: event.cost

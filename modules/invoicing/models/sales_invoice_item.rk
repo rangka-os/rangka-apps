@@ -53,6 +53,14 @@ fields:
     label: {id: Upah tenaga kerja (di luar dasar PPN)}
     help: {id: 'Centang untuk baris upah pekerja yang dirinci terpisah (bila PPN atas fee). Bagian keuangan memeriksa faktur ini.'}
     default: 'false'
+  # module accounting (rangka-apps#166): empty = the invoice's cost center; another one takes this line's share of the
+  # invoice's revenue (net of the header discount) in the journal
+  - name: cost_center
+    type: link
+    to: cost_center
+    label: {id: Pusat biaya baris}
+    help: {id: 'Kosongkan bila sama dengan pusat biaya faktur'}
+    depends_on: app_installed('accounting')
 
   - {name: rate_fx, type: money, currency_field: currency, rate_field: exchange_rate, label: {id: Harga (valas)}, default: '0'}
   - {name: amount_fx, type: money, currency_field: currency, rate_field: exchange_rate, label: {id: Jumlah (valas)}, compute: "round(qty * rate_fx * (1 - discount / 100), 2)"}
