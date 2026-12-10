@@ -1,0 +1,205 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Retur pembelian (rangka-apps#170): goods sent back to the supplier they were received from (goods_receipt), with the
+# nota retur (debit note) printed for the supplier (print nota_retur). Only where the stock module keeps stock (rule
+# needs_stock). Submitting it:
+# - takes the goods out of stock at the location named (stock: block, move reason return_out, rangka-os contract
+#   0021). The kernel values the move at the location's moving average; an item valued FIFO (stock 1.7) takes its
+#   oldest layers through flow stock_fifo_move, and a cancel puts the same layers back;
+# - when the goods were already billed (vendor_bill), reduces what is owed on that bill: the return's value with its
+#   PPN is applied to the bill by the kernel's payments.allocate (one allocation row, kept equal to return_total by
+#   flow purchase_return_allocation), so the bill's outstanding and the supplier's payable drop by return_total; a
+#   cancel gives it back (payments.unallocate). Not yet billed: the supplier bills the rest, and the return reduces
+#   Utang belum ditagih (module accounting);
+# - module accounting (flow gl_purchase_return_post): Persediaan out at the stock value (FIFO where valued FIFO), Utang
+#   usaha down by what is applied to the bill and PPN masukan by its PPN, Utang belum ditagih down by the value of goods
+#   not yet billed, and the difference between the purchase price returned and the stock value on 5-1200.
+# The value returned is the purchase price of the receipt: per item, the receipt's amount for it over its stock
+# quantity, times the quantity returned (quantities in the item's stock unit). PPN only when a bill is named, at that
+# bill's rate and DPP factor: goods not yet billed carry no input PPN to give back.
+name: purchase_return
+label: {id: Retur pembelian, en: Purchase return}
+icon: arrow-go-back
+is_submittable: true
+naming: RB-{YYYY}-{#####}
+title_field: vendor
+on_submit: [stock.post_moves, payments.allocate]
+on_cancel: [stock.reverse_moves, payments.unallocate]
+permissions:
+  - {role: purchasing_manager, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+  - {role: head_office, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+  - {role: finance_manager, read: true, print: true, export: true}
+  - {role: warehouse_staff, read: true, print: true}
+fields:
+  - name: goods_receipt
+    type: link
+    to: goods_receipt
+    label: {id: Penerimaan barang}
+    required: true
+    in_list: true
+    peek: [vendor, received_on]
+  - name: vendor
+    type: link
+    to: vendor
+    label: {id: Pemasok}
+    default: goods_receipt.vendor
+    read_only: true
+    in_list: true
+  - name: purchase_order
+    type: link
+    to: purchase_order
+    label: {id: Pesanan pembelian}
+    default: goods_receipt.purchase_order
+    read_only: true
+  - name: return_date
+    type: date
+    label: {id: Tanggal retur}
+    default: today()
+    required: true
+    in_list: true
+  - name: outlet
+    type: link
+    to: outlet
+    label: {id: Keluar dari}
+    help: {id: 'Lokasi tempat barang retur diambil; biasanya tempat barang diterima'}
+    default: goods_receipt.outlet
+    required: true
+  - name: reason
+    type: select
+    label: {id: Alasan}
+    default: "'damaged'"
+    required: true
+    options:
+      - {value: damaged, label: {id: Rusak atau cacat}}
+      - {value: wrong_item, label: {id: Salah kirim}}
+      - {value: quality, label: {id: Mutu tidak sesuai}}
+      - {value: expired, label: {id: Kedaluwarsa}}
+      - {value: excess, label: {id: Kelebihan kirim}}
+      - {value: other, label: {id: Lainnya}}
+  - name: items
+    type: table
+    of: purchase_return_item
+    label: {id: Barang diretur}
+    min_rows: 1
+  # The bill whose payable this return reduces. Empty: the goods are not billed yet.
+  - name: vendor_bill
+    type: link
+    to: vendor_bill
+    label: {id: Potong dari tagihan}
+    help: {id: 'Isi bila barangnya sudah ditagih pemasok: nilai retur dan PPN-nya mengurangi sisa tagihan itu'}
+    peek: [bill_no, outstanding]
+  - name: return_value
+    type: currency
+    label: {id: Nilai retur (DPP)}
+    compute: "items.map(l, goods_receipt.items.map(g, g.item == l.item ? g.stock_qty : 0).sum() > 0 ? round(l.qty * goods_receipt.items.map(g, g.item == l.item ? g.amount : 0).sum() / goods_receipt.items.map(g, g.item == l.item ? g.stock_qty : 0).sum()) : 0).sum()"
+    in_list: true
+  - name: tax_rate
+    type: percent
+    label: {id: Tarif PPN}
+    help: {id: 'Tarif PPN tagihan yang dipotong; 0 bila belum ditagih'}
+    compute: "vendor_bill != '' ? vendor_bill.tax_rate : 0"
+  - {name: dpp_num, type: int, label: {id: DPP nilai lain (pembilang)}, compute: "vendor_bill != '' ? vendor_bill.dpp_num : tax.dpp_num"}
+  - {name: dpp_den, type: int, label: {id: DPP nilai lain (penyebut)}, compute: "vendor_bill != '' ? vendor_bill.dpp_den : tax.dpp_den"}
+  - name: ppn
+    type: currency
+    label: {id: PPN dikembalikan}
+    compute: "dpp_den > 0 ? round(return_value * dpp_num / dpp_den * tax_rate / 100) : 0"
+  - name: return_total
+    type: currency
+    label: {id: Nilai nota retur}
+    compute: return_value + ppn
+    in_list: true
+  # The cost of the goods leaving stock at the kernel's moving average (stock: cogs_total; FIFO differences are in
+  # stock_valuation and in the journal)
+  - name: stock_value
+    type: currency
+    label: {id: Nilai stok keluar}
+    read_only: true
+    hidden_for: [warehouse_staff]
+  # module accounting (rangka-apps#166): the cost center of the price difference line; empty = the bill's, else the
+  # cost center of the outlet
+  - name: cost_center
+    type: link
+    to: cost_center
+    label: {id: Pusat biaya}
+    default: "vendor_bill != '' ? vendor_bill.cost_center : ''"
+    depends_on: app_installed('accounting')
+  # What payments.allocate reads (docs/kernel-hooks.md, procurement): the return pays to the supplier's side, its
+  # allocation row (filled by flow purchase_return_allocation) names the bill, and amount is what the rows apply.
+  - name: direction
+    type: data
+    label: {id: Arah}
+    hidden: true
+    compute: "'pay'"
+  - name: allocations
+    type: table
+    of: purchase_return_allocation
+    label: {id: Dipotong dari tagihan}
+    read_only: true
+  - name: amount
+    type: currency
+    label: {id: Dipotong dari tagihan}
+    compute: allocations.map(a, a.amount).sum()
+  - name: notes
+    type: text
+    label: {id: Catatan}
+stock:
+  date: return_date
+  moves:
+    - {lines: items, out: outlet, reason: return_out, cogs: cost, lot: {pick: lot}, serials: serial_nos}
+  cogs_total: stock_value
+rules:
+  - name: needs_stock
+    on: save
+    check: app_installed('stock')
+    message: {id: 'Retur pembelian hanya untuk usaha yang mencatat stok'}
+  - name: receipt_submitted
+    on: save
+    check: goods_receipt.docstatus == 1 && vendor == goods_receipt.vendor
+    message: {id: 'Retur hanya dari penerimaan barang yang sudah diajukan; kalau penerimaannya diganti, buat retur baru'}
+  - name: qty_positive
+    on: save
+    check: "items.map(i, i.qty <= 0 ? 1 : 0).sum() == 0"
+    message: {id: Jumlah barang harus lebih dari 0}
+  - name: items_on_receipt
+    on: save
+    check: "items.map(l, goods_receipt.items.map(g, g.item == l.item ? 1 : 0).sum() > 0 ? 0 : 1).sum() == 0"
+    message: {id: Ada barang yang tidak ada di penerimaan barang}
+  - name: within_receipt
+    on: save
+    check: "items.map(l, items.map(x, x.item == l.item ? x.qty : 0).sum() <= goods_receipt.items.map(g, g.item == l.item ? g.stock_qty : 0).sum() + 0.0005 ? 0 : 1).sum() == 0"
+    message: {id: Jumlah retur melebihi barang yang diterima dengan penerimaan ini}
+  - name: bill_matches
+    on: save
+    check: "vendor_bill == '' || (vendor_bill.docstatus == 1 && vendor_bill.vendor == vendor && (vendor_bill.goods_receipt == goods_receipt || (purchase_order != '' && vendor_bill.purchase_order == purchase_order)))"
+    message: {id: 'Tagihan yang dipotong harus tagihan yang sudah diajukan dari pemasok yang sama, untuk penerimaan atau pesanan pembelian ini'}
+  - name: bill_in_rupiah
+    on: save
+    check: "vendor_bill == '' || vendor_bill.currency == '' || vendor_bill.currency == 'IDR'"
+    message: {id: 'Retur untuk tagihan valas belum didukung; catat retur tanpa tagihan lalu sesuaikan tagihannya'}
+  - name: bill_covers_return
+    on: save
+    check: "vendor_bill == '' || return_total <= vendor_bill.outstanding"
+    message: {id: 'Nilai nota retur melebihi sisa tagihan yang dipotong; pilih tagihan lain atau catat retur tanpa tagihan'}
+  # the allocation row is written by flow purchase_return_allocation after each save of the draft
+  - name: allocation_matches
+    on: submit
+    check: "vendor_bill == '' ? allocations.size() == 0 : (allocations.size() == 1 && allocations[0].vendor_bill == vendor_bill && allocations[0].amount == return_total)"
+    message: {id: 'Potongan tagihan belum sesuai nilai nota retur; simpan ulang draf retur lalu ajukan'}
+views:
+  list:
+    columns: [name, vendor, goods_receipt, return_date, return_total, status]
+    sort: -return_date
+  form:
+    layout:
+      - section: {id: Retur}
+        columns:
+          - [goods_receipt, vendor, purchase_order]
+          - [return_date, outlet, reason]
+      - section: {id: Barang diretur}
+        fields: [items]
+      - section: {id: Nota retur}
+        columns:
+          - [vendor_bill, return_value, tax_rate, ppn, return_total]
+          - [amount, stock_value, cost_center]
+      - section: {id: Catatan}
+        fields: [notes]

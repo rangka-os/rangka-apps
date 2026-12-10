@@ -8,13 +8,15 @@ summary:
 category: purchasing
 icon: shopping-bag-line
 requires: {rangka: '>=0.5', users: ^1.0, contacts: ^1.0, catalogue: ^1.6}
-optional: {outlets: ^1.0, currency: ^1.0, stock: ^1.4, projects: ^1.0, fixed_assets: ^1.0, accounting: ^1.8}
+optional: {outlets: ^1.0, currency: ^1.0, stock: ^1.8, projects: ^1.0, fixed_assets: ^1.0, accounting: ^1.8}
 # Semantics fixed in docs/kernel-hooks.md (section procurement). stock.post_moves is a core hook (goods_receipt.on_submit);
 # stock.reverse_moves (goods_receipt.on_cancel) is declared here too, since stock is optional for procurement (a no-op without it).
 # 1.7 (rangka-apps#170): supplier_rfq (permintaan penawaran to several suppliers, portal page permintaan_penawaran and
 # WhatsApp links), supplier_quotation (workflow; choosing one drafts the PO, flow supplier_quotation_awarded), report
-# perbandingan_penawaran.
-hooks: [procurement.make_po, procurement.receive, procurement.post_payable, procurement.reverse_payable, stock.reverse_moves]
+# perbandingan_penawaran, and purchase_return (stock out with reason return_out, stock 1.8; its nota retur reduces the
+# bill it names through payments.allocate and payments.unallocate, declared here as the return uses them: the kernel
+# hooks read the document's direction, vendor, amount and allocation rows, not the payment model).
+hooks: [procurement.make_po, procurement.receive, procurement.post_payable, procurement.reverse_payable, stock.reverse_moves, payments.allocate, payments.unallocate]
 # What this module tells people (contract 0066 §1.1). reorder_draft: flow reorder_draft_po made a draft purchase order
 # for items below their reorder level; only roles that may read purchase orders are told.
 notices:

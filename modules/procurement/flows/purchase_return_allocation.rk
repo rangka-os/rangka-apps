@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# A draft purchase return was saved (created): its one allocation row is set to the bill it names, for its return_total
+# (value and PPN), or emptied when it names none. payments.allocate applies that row at submit (docs/kernel-hooks.md,
+# procurement); the submit rule allocation_matches refuses a row that no longer matches. A flow's write starts no
+# other flow, so this runs once per save.
+name: purchase_return_allocation
+label: {id: 'Potongan tagihan retur pembelian'}
+on: purchase_return.created
+if: event.docstatus == 0
+steps:
+  - {find: purchase_return, where: name == event.name, as: me}
+  - update: me
+    set:
+      allocations: "event.vendor_bill != '' ? [{'vendor_bill': event.vendor_bill, 'amount': event.return_total}] : []"

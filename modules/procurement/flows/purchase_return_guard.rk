@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Inside a purchase return's submit: the live returns of the same goods receipt (this one included) may not send back
+# more of an item than the receipt brought in (stock quantity). The model's rule within_receipt checks one return
+# alone; two returns drafted side by side each pass it, and only this flow sees both. Flow reads are serialised per
+# business (rangka-os contract 0025), so two submits at the same moment cannot both pass.
+name: purchase_return_guard
+label: {id: Retur pembelian paling banyak barang yang diterima}
+on: purchase_return.submitted
+steps:
+  - {find: goods_receipt, where: name == event.goods_receipt, as: gr}
+  - find_all: purchase_return
+    where: goods_receipt == event.goods_receipt && docstatus == 1
+    as: live
+  - if: "gr == null || event.items.exists(l, live.map(r, r.items.map(x, x.item == l.item ? x.qty : 0).sum()).sum() > gr.items.map(g, g.item == l.item ? g.stock_qty : 0).sum() + 0.0005)"
+    create: procurement_guard
+    set: {reason: "'return_over_received'", document: event.name}

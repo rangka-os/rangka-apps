@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# The bill a purchase return reduces, as payments.allocate reads an allocation row (docs/kernel-hooks.md): written by
+# flow purchase_return_allocation, never typed. applied_idr is what the hook applied (written at submit when the
+# payments module is installed; payments.unallocate gives it back on cancel).
+name: purchase_return_allocation
+is_child: true
+fields:
+  - {name: vendor_bill, type: link, to: vendor_bill, label: {id: Tagihan}, read_only: true}
+  - {name: amount, type: currency, label: {id: Dipotong}, read_only: true}
+  - {name: applied_idr, type: currency, label: {id: Diterapkan}, read_only: true}

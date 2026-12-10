@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/print.json
+# The nota retur (debit note) a buyer hands its supplier for goods sent back: the bill's PPN reduced by the return
+# appears with the supplier's NPWP and the bill number, as the supplier needs it to reduce its PPN keluaran.
+name: nota_retur
+model: purchase_return
+label: {id: Nota retur, en: Debit note}
+paper: A4
+template: nota_retur.html
+default: true

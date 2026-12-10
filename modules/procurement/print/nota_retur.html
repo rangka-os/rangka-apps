@@ -1,0 +1,117 @@
+{{/* Nota retur (debit note) of a purchase return, rangka-apps#170. Reference layout, contract 0008 §6. The buyer
+   hands it to the supplier: the goods sent back at the purchase price, and, when the goods were billed, the bill it
+   reduces with the PPN given back (the supplier reduces its PPN keluaran by it). */}}
+{{define "style"}}
+.doc-title{font-size:15pt;margin:0 0 4mm}
+.fields{width:auto;margin-bottom:5mm}
+.fields th,.fields td{border:0;padding:.4mm 4mm .4mm 0}
+.fields th{font-weight:400;color:#57534E;white-space:nowrap}
+.parties{display:flex;gap:10mm;margin-bottom:5mm}
+.parties>div{flex:1}
+.parties .name{font-weight:600}
+.pre{white-space:pre-line}
+.items{margin:3mm 0}
+.items thead th{border-bottom:1px solid #1C1917}
+.items .no{width:9mm}
+.items tr,.totals tr{break-inside:avoid}
+.totals{width:95mm;margin-left:auto}
+.totals th{font-weight:400}
+.totals .grand th,.totals .grand td{font-weight:600;border-top:1px solid #1C1917;border-bottom:0}
+.terbilang{margin:3mm 0 4mm}
+.note{margin:0 0 2mm}
+.signs{display:flex;gap:10mm;margin-top:8mm;break-inside:avoid}
+.signs>div{width:60mm}
+.signs .space{height:18mm}
+{{end}}
+{{template "letterhead" .}}
+<h1 class="doc-title">Nota retur</h1>
+<table class="fields">
+  <tr><th>Nomor</th><td>{{.Doc.name}}</td></tr>
+  <tr><th>Tanggal</th><td>{{date .Doc.return_date}}</td></tr>
+  <tr><th>Penerimaan barang</th><td>{{.Doc.goods_receipt}}</td></tr>
+  {{- with .Doc.purchase_order}}
+  <tr><th>Pesanan pembelian</th><td>{{.}}</td></tr>
+  {{- end}}
+  {{- with .Links.vendor_bill}}
+  <tr><th>Atas faktur pemasok</th><td>{{.bill_no}} tanggal {{date .bill_date}}</td></tr>
+  {{- end}}
+</table>
+
+<div class="parties">
+  <div>
+    <div class="muted">Kepada (pemasok)</div>
+    {{- with .Links.vendor}}
+    <div class="name">{{.vendor_name}}</div>
+    {{- with .address}}
+    <div class="pre">{{.}}</div>
+    {{- end}}
+    {{- with .npwp}}
+    <div>NPWP {{.}}</div>
+    {{- end}}
+    {{- else}}
+    <div class="name">{{.Doc.vendor}}</div>
+    {{- end}}
+  </div>
+  <div>
+    <div class="muted">Dari (pembeli)</div>
+    <div class="name">{{.Letterhead.legal_name}}</div>
+    {{- with .Letterhead.address}}
+    <div class="pre">{{.}}</div>
+    {{- end}}
+    {{- with .Letterhead.npwp}}
+    <div>NPWP {{.}}</div>
+    {{- end}}
+  </div>
+</div>
+
+<p>Barang berikut kami kembalikan:</p>
+
+<table class="items">
+  <thead>
+    <tr><th class="no">No</th><th>Uraian</th><th class="num">Qty</th><th>Satuan</th></tr>
+  </thead>
+  <tbody>
+    {{- range $i, $row := .Doc.items}}
+    <tr>
+      <td>{{sub $i -1}}</td>
+      <td class="pre">{{or $row.description $row.item}}</td>
+      <td class="num">{{number $row.qty}}</td>
+      <td>{{or $row.uom_name $row.uom}}</td>
+    </tr>
+    {{- end}}
+  </tbody>
+</table>
+
+<table class="totals">
+  <tr><th>Harga jual / DPP</th><td class="num">{{rupiah .Doc.return_value}}</td></tr>
+  {{- if .Doc.ppn}}
+  <tr><th>PPN {{number .Doc.tax_rate}}% (DPP nilai lain {{.Doc.dpp_num}}/{{.Doc.dpp_den}})</th><td class="num">{{rupiah .Doc.ppn}}</td></tr>
+  {{- end}}
+  <tr class="grand"><th>Nilai retur</th><td class="num">{{rupiah .Doc.return_total}}</td></tr>
+</table>
+<p class="terbilang"><em>Terbilang: {{terbilang .Doc.return_total}}</em></p>
+{{- if .Doc.vendor_bill}}
+<p class="note">Nilai retur ini mengurangi sisa tagihan faktur di atas.</p>
+{{- else}}
+<p class="note">Barang ini belum ditagih: mohon tagihkan sisanya saja.</p>
+{{- end}}
+{{- with .Doc.notes}}
+<p class="note pre">{{.}}</p>
+{{- end}}
+
+<div class="signs">
+  <div>
+    <div>Pembeli,</div>
+    <div class="space"></div>
+    {{- with .Letterhead.signatory}}
+    <div>{{.name}}</div>
+    {{- else}}
+    <div>{{.Letterhead.legal_name}}</div>
+    {{- end}}
+  </div>
+  <div>
+    <div>Pemasok,</div>
+    <div class="space"></div>
+    <div>(nama dan tanda tangan)</div>
+  </div>
+</div>

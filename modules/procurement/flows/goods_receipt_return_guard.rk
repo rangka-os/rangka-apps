@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Inside a goods receipt's cancel: refused while a live purchase return names it, or the goods would leave stock twice
+# (the receipt's reversal and the return) and the return's nota retur would point at a cancelled receipt.
+name: goods_receipt_return_guard
+label: {id: Penerimaan yang sudah diretur tidak bisa dibatalkan}
+on: goods_receipt.cancelled
+steps:
+  - find: purchase_return
+    where: goods_receipt == event.name && docstatus == 1
+    as: ret
+  - if: ret != null
+    create: procurement_guard
+    set: {reason: "'receipt_returned'", document: event.name}

@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Never stored: a flow that must refuse the document it runs in (a submit or a cancel) creates one of these with a
+# reason, and the matching rule fails with that reason's message, which rolls the whole verb back (the flow runs inside
+# it), like delivery_guard. Create is granted to the roles whose verbs run such a flow.
+name: procurement_guard
+label: {id: Penjaga pembelian, en: Procurement guard}
+icon: check
+naming: PGR-{######}
+title_field: reason
+permissions:
+  - {role: purchasing_manager, create: true}
+  - {role: head_office, create: true}
+fields:
+  - name: reason
+    type: select
+    label: {id: Alasan}
+    required: true
+    options:
+      - {value: receipt_returned, label: {id: Penerimaan sudah diretur}}
+      - {value: return_over_received, label: {id: Retur melebihi barang diterima}}
+  - name: document
+    type: data
+    label: {id: Dokumen}
+rules:
+  - name: receipt_returned
+    on: save
+    check: reason != 'receipt_returned'
+    message: {id: 'Penerimaan barang ini punya retur pembelian yang masih aktif; batalkan returnya dulu'}
+  - name: return_over_received
+    on: save
+    check: reason != 'return_over_received'
+    message: {id: 'Jumlah retur dari penerimaan ini (dengan retur lain yang masih aktif) melebihi barang yang diterima'}

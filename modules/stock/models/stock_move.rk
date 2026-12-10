@@ -10,6 +10,8 @@ permissions:
   - {role: warehouse_staff, read: true}
   # the accounting flow of a sales return sums the moves it wrote, as the sales manager submitting it
   - {role: sales_manager, read: true, if: "voucher_type in ['delivery_note', 'sales_return']"}
+  # and the accounting flow of a purchase return (module procurement), as purchasing submitting it
+  - {role: purchasing_manager, read: true, if: "voucher_type == 'purchase_return'"}
 fields:
   - {name: posting_date, type: date, label: {id: Tanggal}, read_only: true, in_list: true}
   - {name: outlet, type: link, to: outlet, label: {id: Lokasi}, required: true, read_only: true, in_list: true}
@@ -46,6 +48,7 @@ fields:
       - {value: reversal, label: {id: Pembatalan}}
       - {value: delivery, label: {id: Pengiriman (surat jalan)}}
       - {value: return_in, label: {id: Retur penjualan masuk}}
+      - {value: return_out, label: {id: Retur pembelian keluar}}
       - {value: production_out, label: {id: Bahan ke produksi}}
       - {value: production_in, label: {id: Hasil produksi}}
   # rangka-os contract 0070: the lot this move took or added (empty = the no-lot bucket) and the serials it moved, one
