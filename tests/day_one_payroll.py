@@ -918,8 +918,9 @@ def scenario_payroll_internal(api):
     eq("no project margin row and no client invoice", (len(fm.find("project_ledger", "kind == 'payroll'")), len(fm.find("sales_invoice", f"notes.contains('[{R}]')"))),
        (ledger0, inv0))
     gl = api.find("gl_entry", f"voucher == '{cn}'")
-    eq("the close's journal balances and books the employer cost as wages (accounting installed)",
-       (sum(x["amount"] for x in gl), sum(x["amount"] for x in gl if x["account"] == "51300")), (0, w1["employer_cost"] + w2["employer_cost"]))
+    eq("the close's journal balances and books the firm's own staff as Beban gaji kantor (internal run, wage_account 61100)",
+       (close.get("wage_account"), sum(x["amount"] for x in gl), sum(x["amount"] for x in gl if x["account"] == "61100")),
+       ("61100", 0, w1["employer_cost"] + w2["employer_cost"]))
     st, resp = fm.verb("payroll_close", cn, "cancel")
     check("cancelling the internal close reopens the run (no invoice or margin row to undo)", st == 200 and fm.get("payroll_run", R).get("closed") is False, (st, resp))
     st, resp, cn2 = close_run(fm, R)

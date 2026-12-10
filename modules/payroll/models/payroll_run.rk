@@ -58,6 +58,17 @@ fields:
     help: {id: 'Kosongkan untuk memakai pusat biaya outlet periode ini', en: 'Leave empty to use the cost center of the outlet'}
     default: "run_kind == 'client' && project != '' ? project.cost_center : ''"
     depends_on: app_installed('accounting')
+  # month one (rangka-os#330): the account the employer cost books at the close. Workers placed with a client (or making
+  # the goods) are Upah langsung (5-1300, cost of revenue); a business's own staff (shop, warehouse, office) are Beban
+  # gaji kantor (6-1100, an operating expense), so gross profit is not cut by salaries that are no cost of the goods.
+  - name: wage_account
+    type: select
+    label: {id: Dicatat sebagai, en: Booked as}
+    default: "run_kind == 'internal' ? '61100' : '51300'"
+    depends_on: app_installed('accounting')
+    options:
+      - {value: '51300', label: {id: 'Upah langsung (beban pokok)', en: 'Direct labour (cost of revenue)'}}
+      - {value: '61100', label: {id: 'Beban gaji kantor (beban operasional)', en: 'Staff salaries (operating expense)'}}
   - name: period_from
     type: date
     label: {id: Periode dari}
@@ -280,7 +291,7 @@ views:
     layout:
       - section: {id: Periode}
         columns:
-          - [run_kind, project, customer, outlet, cost_center, period_from, period_to, closed]
+          - [run_kind, project, customer, outlet, cost_center, wage_account, period_from, period_to, closed]
           - [tax_year, tax_month, pay_date]
       - section: {id: Tarif dan batas}
         columns:

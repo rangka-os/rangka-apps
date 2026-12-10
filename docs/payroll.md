@@ -35,7 +35,11 @@ Tests: `tests/day_one_payroll.py` against the hand-written oracle `tests/payroll
   refused per slip either way.
 - Slips are made by hand or from the staff attendance summaries (below). Closing an internal run only closes it:
   no project ledger row, no invoice. With `accounting` installed the close is journalled like any close (employer
-  cost to 5-1300 against wages payable, PPh 21, BPJS and kasbon).
+  cost against wages payable, PPh 21, BPJS and kasbon) on the run's `wage_account` (payroll 2.10, rangka-os#330): an
+  internal run defaults to 6-1100 Beban gaji kantor (the business's own staff are an operating expense, not a cost of
+  the goods), a client run to 5-1300 Upah langsung; a factory or bakery may choose 5-1300 for an internal run. The
+  salaries leave the bank by Flip (module payouts) or by a Kas dan bank lain-lain entry `pay_wages` (accounting 1.12),
+  and PPh 21 and BPJS by the entries `pay_pph21` and `pay_bpjs`.
 - The reminder reads no project for an internal run: it is ready when the period is over, it has a slip and no staff
   attendance period overlapping it (of its outlet or the whole business) is still a draft.
 - Onboarding by file: `worker_list` takes an optional `Email karyawan` column (links the employee record in Tim), and

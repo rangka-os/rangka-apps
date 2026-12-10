@@ -27,6 +27,7 @@ fields:
   - {name: outlet, type: link, to: outlet, label: {id: Outlet}, compute: payroll_run.outlet, depends_on: run_kind == 'internal' && app_installed('outlets')}
   # module accounting (rangka-apps#166): the run's cost center, carried by the close's journal
   - {name: cost_center, type: link, to: cost_center, label: {id: Pusat biaya}, compute: payroll_run.cost_center, depends_on: app_installed('accounting')}
+  - {name: wage_account, type: data, label: {id: Dicatat sebagai}, compute: payroll_run.wage_account, depends_on: app_installed('accounting')}
   - {name: period_from, type: date, label: {id: Periode dari}, compute: payroll_run.period_from}
   - {name: period_to, type: date, label: {id: Periode sampai}, compute: payroll_run.period_to, in_list: true}
   - {name: billing_mode, type: data, label: {id: Cara tagih klien}, compute: payroll_run.billing_mode}

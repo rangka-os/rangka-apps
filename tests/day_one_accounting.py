@@ -143,8 +143,8 @@ def expected_pl(api, d0, d1):
         if inm(b["production_date"]):
             e["direct_labour"] += b["labour_cost"] or 0
     for c in docs(api, "payroll_close"):                 # employer cost above the attendance already booked
-        if inm(c["period_to"]):
-            e["direct_labour"] += c["extra_cost"]
+        if inm(c["period_to"]):                          # a business's own staff: Beban gaji kantor (wage_account 61100)
+            e["operating_expenses" if c.get("wage_account") == "61100" else "direct_labour"] += c["extra_cost"]
     bills = {b["name"]: b for b in docs(api, "vendor_bill")}
     pkp_org, stock = org_pkp(api), has(api, "stock_move")
     on_bill = defaultdict(int)
@@ -626,7 +626,7 @@ def scenario_cost_centers(api):
 
 
 def scenario_cost_centers_payroll(api, B, C, vouchers):
-    """A run on Kantor; one worker's payroll profile on Pemasaran: the close's employer cost (line 1, 5-1300) moves that
+    """A run on Kantor; one worker's payroll profile on Pemasaran: the close's employer cost (line 1, 6-1100 for the business's own staff) moves that
     worker's part (their slip's employer cost less what the attendance booked) to Pemasaran, the rest stays on Kantor."""
     import day_one_karyawan
     g = day_one_karyawan.gen()
@@ -660,7 +660,7 @@ def scenario_cost_centers_payroll(api, B, C, vouchers):
     s2 = slips[profiles[1]["name"]]
     part = s2.get("employer_cost", 0) - s2.get("timesheet_cost", 0)
     eq("cost centers: Upah langsung of the close: the Pemasaran worker's employer cost there, the rest on Kantor",
-       _by_cc(lines, ("513",)), {k: v for k, v in {B: cl.get("extra_cost", 0) - part, C: part}.items() if v})
+       _by_cc(lines, ("513", "611")), {k: v for k, v in {B: cl.get("extra_cost", 0) - part, C: part}.items() if v})
     vouchers.append(cl["name"])
 
 def scenario_expenses_on_one_bill(api):

@@ -413,7 +413,9 @@ POSTINGS = {
         # employee BPJS - PPh 21 - other deductions (plans/akuntansi-dasar.md, payroll session 7 Nov). Expense claims paid
         # with the salary (rangka-apps#117) are inside net pay but are no wage: they settle Utang reimburse karyawan,
         # which the approved claim credited (expense_claim below), so the extra net pay is debited there.
-        lines=[("'51300'", "event.extra_cost"),
+        # month one (rangka-os#330): the run's wage_account: a business's own staff are Beban gaji kantor (6-1100);
+        # workers for a client, and closes from before the field, Upah langsung (5-1300).
+        lines=[("event.wage_account == '61100' ? '61100' : '51300'", "event.extra_cost"),
                ("'21500'", "event.total_timesheet_cost - event.total_net_pay"),
                ("'21320'", "0 - event.total_pph21"),
                ("'21600'", "0 - (event.total_employer_bpjs + event.total_employee_bpjs)"),

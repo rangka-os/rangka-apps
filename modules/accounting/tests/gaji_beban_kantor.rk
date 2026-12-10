@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/test.json
+# The employer cost of a payroll close books on the run's wage_account (month one, rangka-os#330): a business's own staff
+# (an internal run) are Beban gaji kantor 6-1100 by default, not Upah langsung 5-1300 (cost of revenue); the run may
+# still choose Upah langsung for workers who make the goods.
+name: gaji_beban_kantor
+label: {id: Gaji staf sendiri ke beban gaji kantor}
+needs: [payroll]
+today: '2026-12-01'
+records:
+  worker:
+    - {name: WRK-GB1, worker_name: Ani Uji Kantor, employee_no: UJI-GB1, active: true}
+  payroll_profile:
+    - {name: PGJ-GB1, worker: WRK-GB1, ptkp_status: tk0, pay_basis: monthly, monthly_salary: 6000000, active: true}
+cases:
+  - name: periode internal dicatat sebagai beban gaji kantor
+    steps:
+      - create: payroll_run
+        as: run
+        set: {run_kind: internal, period_from: '2026-11-01', period_to: '2026-11-30', tax_year: 2026, tax_month: 11, pay_date: '2026-11-30',
+              umk: 4600000, jkk_rate: 0.24, jp_wage_cap: 11086300, kes_wage_cap: 12000000, workdays_per_week: 6}
+      - check: run
+        fields: {wage_account: '61100'}
+      - create: payslip
+        as: s1
+        submit: true
+        force: true
+        set: {payroll_run: $run, profile: PGJ-GB1, days: 25}
+      - create: payroll_close
+        as: close
+        submit: true
+        set: {payroll_run: $run}
+      # 6.000.000 + JKK 0,24% 14.400 + JKM 0,3% 18.000 + JHT 3,7% 222.000 + JP 2% 120.000 + Kesehatan 4% 240.000
+      - check: s1
+        fields: {employer_cost: 6614400}
+      - check: close
+        fields: {wage_account: '61100'}
+      - ledger: gl_entry
+        match: {voucher: $close, entry: post, account: '61100'}
+        sum: amount
+        equals: 6614400
+      - count: gl_entry
+        match: {voucher: $close, account: '51300'}
+        equals: 0

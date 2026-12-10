@@ -20,7 +20,7 @@ steps:
     if: "(event.extra_cost) != 0"
     set:
       posting_date: "event.period_to"
-      account: "'51300'"
+      account: "event.wage_account == '61100' ? '61100' : '51300'"
       amount: "event.extra_cost"
       voucher_type: event.model
       voucher: event.name
@@ -118,10 +118,10 @@ steps:
     as: s
     do:
       - create: gl_entry
-        if: "(s.cost_center != null && s.cost_center != '' && s.cost_center != (event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')) && (('51300').startsWith('4') || ('51300').startsWith('5') || ('51300').startsWith('6')) && (event.billing_mode == 'fee_only' ? 0 - s.timesheet_cost : s.employer_cost - s.timesheet_cost) != 0)"
+        if: "(s.cost_center != null && s.cost_center != '' && s.cost_center != (event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')) && ((event.wage_account == '61100' ? '61100' : '51300').startsWith('4') || (event.wage_account == '61100' ? '61100' : '51300').startsWith('5') || (event.wage_account == '61100' ? '61100' : '51300').startsWith('6')) && (event.billing_mode == 'fee_only' ? 0 - s.timesheet_cost : s.employer_cost - s.timesheet_cost) != 0)"
         set:
           posting_date: "event.period_to"
-          account: "'51300'"
+          account: "event.wage_account == '61100' ? '61100' : '51300'"
           amount: "0 - (event.billing_mode == 'fee_only' ? 0 - s.timesheet_cost : s.employer_cost - s.timesheet_cost)"
           voucher_type: event.model
           voucher: event.name
@@ -132,10 +132,10 @@ steps:
           cost_center: "(event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : ''))"
           lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
       - create: gl_entry
-        if: "(s.cost_center != null && s.cost_center != '' && s.cost_center != (event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')) && (('51300').startsWith('4') || ('51300').startsWith('5') || ('51300').startsWith('6')) && (event.billing_mode == 'fee_only' ? 0 - s.timesheet_cost : s.employer_cost - s.timesheet_cost) != 0)"
+        if: "(s.cost_center != null && s.cost_center != '' && s.cost_center != (event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')) && ((event.wage_account == '61100' ? '61100' : '51300').startsWith('4') || (event.wage_account == '61100' ? '61100' : '51300').startsWith('5') || (event.wage_account == '61100' ? '61100' : '51300').startsWith('6')) && (event.billing_mode == 'fee_only' ? 0 - s.timesheet_cost : s.employer_cost - s.timesheet_cost) != 0)"
         set:
           posting_date: "event.period_to"
-          account: "'51300'"
+          account: "event.wage_account == '61100' ? '61100' : '51300'"
           amount: "(event.billing_mode == 'fee_only' ? 0 - s.timesheet_cost : s.employer_cost - s.timesheet_cost)"
           voucher_type: event.model
           voucher: event.name
