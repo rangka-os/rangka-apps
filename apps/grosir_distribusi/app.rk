@@ -2,9 +2,10 @@
 # Back office of a sub-distributor (grosir FMCG): salesmen take orders for their own customers at the customer's price
 # tier, an order is held for the sales manager when the customer is on hold, overdue or over its limit, the warehouse
 # delivers with a delivery note (stock out), invoices go out with PPN, giro is followed to the bank, a bounced giro
-# opens the invoices again, and AR is read per salesman.
+# opens the invoices again, and AR is read per salesman. A delivery note can go by courier through Biteship (module
+# shipping, 1.2): booked on submit, followed to delivered, with a parcel label.
 name: grosir_distribusi
-version: 1.1.0
+version: 1.2.0
 title: {id: Grosir dan distribusi, en: Wholesale distribution}
 label: {id: Rangka Grosir Distribusi, en: Rangka Wholesale Distribution}
 summary:
@@ -25,7 +26,8 @@ modules:
   payments: ^1.0
   procurement: ^1.0
   distribution: ^1.0
-  delivery: ^1.0
+  delivery: ^1.3
+  shipping: ^1.0
   bank_statement: ^1.0
 optional: {commission: ^1.0}
 dashboards: [grosir_overview, grosir_ar, gudang_harian, salesman_harian]
@@ -36,7 +38,7 @@ menu:
   - group: {id: Penjualan}
     items: [customer_order, sales_invoice, payment, giro, bank_transaction, bank_account]
   - group: {id: Pengiriman}
-    items: [delivery_note, sales_return, order_fulfilment, return_credit]
+    items: [delivery_note, shipment, sales_return, order_fulfilment, return_credit, shipping_origin]
   - group: {id: Gudang}
     items: [stock_balance, stock_lot_balance, stock_expiry, serial_no, stock_move, stock_layer, stock_valuation, stock_request, stock_transfer, stock_transfer_receipt, stock_count, stock_adjustment, stock_setting, item_valuation]
   - group: {id: Pembelian}
