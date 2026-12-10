@@ -13,6 +13,9 @@ permissions:
   - {role: sales_manager, create: true}
   - {role: project_admin, create: true}
   - {role: head_office, create: true}
+  # a delivery over the credit limit is refused under the delivery's own locks (fulfilment_on_delivery_submitted)
+  - {role: warehouse_staff, create: true}
+  - {role: field_sales, create: true}
 fields:
   - name: reason
     type: select

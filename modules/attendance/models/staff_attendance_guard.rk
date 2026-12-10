@@ -11,6 +11,8 @@ permissions:
   - {role: cashier, create: true}
   - {role: outlet_staff, create: true}
   - {role: employee, create: true}
+  - {role: warehouse_staff, create: true}
+  - {role: field_sales, create: true}
   - {role: outlet_supervisor, create: true}
   - {role: head_office, create: true}
 fields:

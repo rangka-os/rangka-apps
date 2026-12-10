@@ -19,6 +19,8 @@ permissions:
   - {role: cashier, read: true}
   - {role: outlet_staff, read: true}
   - {role: employee, read: true}
+  - {role: warehouse_staff, read: true}
+  - {role: field_sales, read: true}
 fields:
   - name: period_from
     type: date

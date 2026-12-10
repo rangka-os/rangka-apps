@@ -19,6 +19,7 @@ permissions:
   - {role: project_admin, read: true}
   - {role: outlet_staff, read: true}
   - {role: warehouse_staff, read: true}
+  - {role: field_sales, read: true}
   - {role: cashier, read: true}
   # an expense claim's journal is written as the claimant when the approver approves (module reimbursement)
   - {role: employee, read: true}

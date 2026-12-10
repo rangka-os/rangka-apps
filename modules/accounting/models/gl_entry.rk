@@ -23,7 +23,9 @@ permissions:
   - {role: project_admin, read: true, create: true, if: "voucher_type in ['timesheet', 'project_expense'] || (voucher_type == 'vendor_bill' && line in ['1', '2'])"}
   - {role: outlet_staff, read: true, create: true, if: "voucher_type in ['outlet_sales', 'outlet_takings', 'goods_receipt', 'stock_adjustment', 'stock_count', 'stock_transfer_receipt', 'production_batch', 'outlet_return']"}
   # rangka-apps#104: the warehouse's documents post their own lines (a flow runs as the person submitting)
-  - {role: warehouse_staff, read: true, create: true, if: "voucher_type in ['goods_receipt', 'stock_adjustment', 'stock_count', 'stock_transfer', 'stock_transfer_receipt']"}
+  - {role: warehouse_staff, read: true, create: true, if: "voucher_type in ['goods_receipt', 'stock_adjustment', 'stock_count', 'stock_transfer', 'stock_transfer_receipt', 'delivery_note']"}
+  # month one: a salesman's delivery note posts its own lines (cost of goods out of stock)
+  - {role: field_sales, read: true, create: true, if: "voucher_type == 'delivery_note'"}
   # a cashier reads the lines of its receipts; the close's lines (cash difference) are created by its flow but not read
   # by the cashier (blind count, audit kasir M4)
   - {role: cashier, read: true, create: true, if: "voucher_type == 'pos_sale'"}
@@ -36,6 +38,8 @@ permissions:
   - {role: cashier, create: true, if: "voucher_type == 'expense_claim'"}
   - {role: outlet_staff, create: true, if: "voucher_type == 'expense_claim'"}
   - {role: outlet_supervisor, create: true, if: "voucher_type == 'expense_claim'"}
+  - {role: warehouse_staff, create: true, if: "voucher_type == 'expense_claim'"}
+  - {role: field_sales, create: true, if: "voucher_type == 'expense_claim'"}
 fields:
   - name: posting_date
     type: date

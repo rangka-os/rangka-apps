@@ -16,7 +16,10 @@ permissions:
   - {role: head_office, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
   - {role: sales_manager, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
   - {role: finance_manager, read: true, print: true}
-  - {role: field_sales, read: true, print: true}
+  # month one: the warehouse staff send what the orders ask for, and a salesman records the delivery of his own
+  # customers' orders (role scope salesman), e.g. from the canvas van; no cancel (head office or the sales manager)
+  - {role: warehouse_staff, read: true, create: true, write: true, delete: true, submit: true, print: true}
+  - {role: field_sales, read: true, create: true, write: true, delete: true, submit: true, print: true}
 fields:
   - {name: customer_order, type: link, to: customer_order, label: {id: Pesanan}, required: true, in_list: true, peek: [customer, po_number, delivery_date]}
   - {name: customer, type: link, to: customer, label: {id: Pelanggan}, default: customer_order.customer, read_only: true, in_list: true}

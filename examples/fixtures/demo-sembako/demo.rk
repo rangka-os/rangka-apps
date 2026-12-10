@@ -16,9 +16,9 @@ outlet:
   - {name: OUT-02, outlet_name: Toko Contoh Sembako, code: TKO, location_type: store, supply_from: OUT-01, city: Bandung, address: Jl. Contoh Pasar No. 14, sales_source: kasir, rounding_unit: '0', rounding_mode: nearest, active: true, lat: -6.9178, lng: 107.6195, radius_m: 100, work_start: '08:00', work_end: '17:00', late_grace_min: 10}
 user:
   - {name: USR-001, full_name: Lina Contoh, role: finance_manager, email: lina@contohsembako.test, employee_no: KRY-001, attendance_exempt: true}
-  - {name: USR-002, full_name: Hendra Contoh, role: head_office, email: hendra@contohsembako.test, employee_no: KRY-002, attendance_exempt: false}
+  - {name: USR-002, full_name: Hendra Contoh, role: warehouse_staff, email: hendra@contohsembako.test, employee_no: KRY-002, attendance_exempt: false}
   - {name: USR-003, full_name: Ayu Contoh, role: cashier, email: ayu@contohsembako.test, employee_no: KRY-003, attendance_exempt: false}
-  - {name: USR-004, full_name: Asep Contoh, role: field_sales, email: asep@contohsembako.test, employee_no: KRY-004, attendance_exempt: true}
+  - {name: USR-004, full_name: Asep Contoh, role: field_sales, email: asep@contohsembako.test, employee_no: KRY-004, attendance_exempt: false}
 worker:
   - {name: WRK-0001, worker_name: Lina Contoh, employee_no: KRY-001, role_title: Keuangan, cost_day_rate: 0, overtime_cost_rate: 0, employee: USR-001, active: true}
   - {name: WRK-0002, worker_name: Hendra Contoh, employee_no: KRY-002, role_title: Kepala gudang, cost_day_rate: 0, overtime_cost_rate: 0, employee: USR-002, active: true}

@@ -10,7 +10,7 @@ icon: clock
 # supervisor or head office (staff_attendance approvals); the record's computes decide, not the phone. No offline queue:
 # every clock-in carries a selfie, which needs the connection (contract 0030 §7). The kitchen role is not listed, so the
 # module installs without module kitchen: kitchen staff clock in with the employee role (docs/attendance.md).
-roles: [cashier, outlet_staff, employee, outlet_supervisor, head_office]
+roles: [cashier, outlet_staff, employee, warehouse_staff, field_sales, outlet_supervisor, head_office]
 device: phone
 needs: [location, photo]
 clock:

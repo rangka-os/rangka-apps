@@ -18,6 +18,7 @@ permissions:
   - {role: sales_manager, read: true}
   - {role: outlet_staff, read: true}
   - {role: warehouse_staff, read: true}
+  - {role: field_sales, read: true}
   - {role: cashier, read: true}
 fields:
   - {name: item, type: link, to: item, label: {id: Barang}, required: true, unique: true, in_list: true}

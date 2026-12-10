@@ -11,6 +11,7 @@ permissions:
   - {role: head_office, read: true, create: true, write: true, print: true}
   - {role: outlet_staff, read: true}
   - {role: warehouse_staff, read: true}
+  - {role: field_sales, read: true}
   - {role: cashier, read: true}
 fields:
   - name: item

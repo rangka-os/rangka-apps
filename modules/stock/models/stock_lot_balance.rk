@@ -13,6 +13,7 @@ permissions:
   - {role: sales_manager, read: true}
   - {role: outlet_staff, read: true}
   - {role: warehouse_staff, read: true}
+  - {role: field_sales, read: true}
   - {role: cashier, read: true}
 fields:
   - {name: outlet, type: link, to: outlet, label: {id: Lokasi}, required: true, read_only: true, in_list: true}

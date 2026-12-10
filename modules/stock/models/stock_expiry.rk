@@ -14,6 +14,7 @@ permissions:
   - {role: sales_manager, read: true}
   - {role: outlet_staff, read: true}
   - {role: warehouse_staff, read: true}
+  - {role: field_sales, read: true}
 fields:
   - {name: balance, type: link, to: stock_lot_balance, label: {id: Stok per lot}, required: true, read_only: true}
   - {name: outlet, type: link, to: outlet, label: {id: Lokasi}, required: true, read_only: true, in_list: true}

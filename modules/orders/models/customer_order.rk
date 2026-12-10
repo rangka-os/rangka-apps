@@ -9,6 +9,9 @@ permissions:
   - {role: sales_manager, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
   - {role: project_admin, read: true, create: true, write: true, submit: true}
   - {role: finance_manager, read: true, print: true}
+  # month one: finance presses "Buat faktur" on a submitted order (an action needs write); a submitted order is
+  # immutable, so this grants the button and nothing else: finance never edits, submits or cancels an order
+  - {role: finance_manager, write: true, if: "docstatus == 1"}
   # a salesman takes orders for his own customers (role scope salesman; rule customer_of_salesman)
   - {role: field_sales, read: true, create: true, write: true, submit: true, print: true}
   - {role: head_office, read: true, print: true}

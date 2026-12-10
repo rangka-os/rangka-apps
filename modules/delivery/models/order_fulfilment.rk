@@ -13,6 +13,8 @@ permissions:
   - {role: finance_manager, read: true, create: true, write: true, export: true}
   - {role: head_office, read: true, create: true, write: true, export: true}
   - {role: field_sales, read: true, create: true, write: true}
+  # a delivery's flow keeps the order's delivered quantities as the person who submits it (month one)
+  - {role: warehouse_staff, read: true, write: true}
 fields:
   - {name: customer_order, type: link, to: customer_order, label: {id: Pesanan}, read_only: true, in_list: true}
   - {name: customer, type: link, to: customer, label: {id: Pelanggan}, read_only: true, in_list: true}

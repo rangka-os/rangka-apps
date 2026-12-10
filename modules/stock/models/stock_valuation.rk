@@ -20,6 +20,7 @@ permissions:
   - {role: sales_manager, read: true, create: true}
   - {role: outlet_staff, read: true, create: true}
   - {role: warehouse_staff, read: true, create: true}
+  - {role: field_sales, read: true, create: true}
   - {role: cashier, read: true, create: true}
 fields:
   - {name: stock_move, type: link, to: stock_move, label: {id: Mutasi stok}, required: true, unique: true, read_only: true, in_list: true}

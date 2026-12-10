@@ -13,6 +13,8 @@ permissions:
   - {role: employee, read: true}
   - {role: cashier, read: true}
   - {role: outlet_staff, read: true}
+  - {role: warehouse_staff, read: true}
+  - {role: field_sales, read: true}
   - {role: project_admin, read: true}
 fields:
   - name: category_name

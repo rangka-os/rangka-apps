@@ -7,7 +7,9 @@ full month, sales, stock, purchases, payroll and month-end close, without leavin
 CV Contoh Sembako Makmur (examples/sites/demo-sembako, synthetic fixtures examples/fixtures/demo-sembako) buys groceries
 from principals into its warehouse, sells them wholesale to warungs and retail at its shop's cashier, pays its own staff
 and closes the month. Everything goes through the REST API as the people who do it: the owner (dev-open), Lina
-(finance_manager), Hendra (head_office, the warehouse head), Ayu (cashier at the shop) and Asep (field_sales).
+(finance_manager), Hendra (warehouse_staff, the warehouse head), Ayu (cashier at the shop) and Asep (field_sales, the
+salesman). Finance makes the invoices from the orders, the warehouse staff and the salesman record deliveries and clock
+in like the cashier.
 
 The kernel runs with its business clock on each day of the month (rangka-os `serve --dev-open --today`, restarted day
 by day on the same database), so documents carry their own dates the way they would in a real month: a receipt is
@@ -62,7 +64,7 @@ SEWA, LISTRIK, SALDO_ITEM, FREEZER = "BRG-0901", "BRG-0902", "BRG-0903", "BRG-09
 BAROKAH, REZEKI = "CUST-0001", "CUST-0002"
 # key, email, role, outlets, record, name
 MEMBERS = [("lina", "lina@contohsembako.test", "finance_manager", GUDANG, "USR-001", "Lina Contoh"),
-           ("hendra", "hendra@contohsembako.test", "head_office", f"{GUDANG},{TOKO}", "USR-002", "Hendra Contoh"),
+           ("hendra", "hendra@contohsembako.test", "warehouse_staff", f"{GUDANG},{TOKO}", "USR-002", "Hendra Contoh"),
            ("ayu", "ayu@contohsembako.test", "cashier", TOKO, "USR-003", "Ayu Contoh"),
            ("asep", "asep@contohsembako.test", "field_sales", GUDANG, "USR-004", "Asep Contoh")]
 # the payroll run the business uses (synthetic UMK of the town)
@@ -302,7 +304,7 @@ def opening(api):
     eq("opening invoice: no PPN, owed 11.100.000", (inv["tax_rate"], inv["ppn"], inv["grand_total"], inv["outstanding"]), (0, 0, 11_100_000, 11_100_000))
     books("opening invoice", api, inv["name"], {"11300": 11_100_000, "31900": -11_100_000}, day)
     # a bill of the old books still owed to the principal (Saldo awal utang)
-    bill = make(hendra, "vendor_bill", {"vendor": PRINSIPAL, "posting": "opening", "bill_no": "PP/10/0388", "bill_date": "2026-10-25", "due_date": "2026-11-24",
+    bill = make(CTX["owner"], "vendor_bill", {"vendor": PRINSIPAL, "posting": "opening", "bill_no": "PP/10/0388", "bill_date": "2026-10-25", "due_date": "2026-11-24",
                                         "items": [{"item": SALDO_ITEM, "description": "Sisa tagihan PP/10/0388", "qty": 1, "rate": 20_000_000}]},
                 "opening bill (Saldo awal utang)", sub=False)
     bill = submit(lina, "vendor_bill", bill["name"], "opening bill: finance submits")
@@ -386,7 +388,7 @@ def receive_one(api, day):
 
 
 def bill_one(api, day):
-    b = make(CTX["hendra"], "vendor_bill", {"vendor": PRINSIPAL, "purchase_order": CTX["po1"], "goods_receipt": CTX["gr1"], "bill_no": "PP/11/0451", "bill_date": day,
+    b = make(api, "vendor_bill", {"vendor": PRINSIPAL, "purchase_order": CTX["po1"], "goods_receipt": CTX["gr1"], "bill_no": "PP/11/0451", "bill_date": day,
                                             "items": [{"item": BARAS, "qty": 80, "rate": 300_000}, {"item": GULA, "qty": 20, "rate": 700_000}]}, "bill of PO-1", sub=False)
     b = submit(CTX["lina"], "vendor_bill", b["name"], "bill of PO-1: finance submits")
     CTX["bill1"] = b["name"]
@@ -410,7 +412,7 @@ def receive_two(api, day):
 
 
 def bill_two(api, day):
-    b = make(CTX["hendra"], "vendor_bill", {"vendor": MINYAK, "purchase_order": CTX["po2"], "goods_receipt": CTX["gr2"], "bill_no": "MN-7781", "bill_date": day,
+    b = make(api, "vendor_bill", {"vendor": MINYAK, "purchase_order": CTX["po2"], "goods_receipt": CTX["gr2"], "bill_no": "MN-7781", "bill_date": day,
                                             "items": [{"item": MINYAK_G, "qty": 100, "rate": 190_000}]}, "bill of PO-2", sub=False)
     b = submit(CTX["lina"], "vendor_bill", b["name"], "bill of PO-2: finance submits")
     CTX["bill2"] = b["name"]
@@ -445,6 +447,10 @@ def order(day, key, customer, lines, label):
 
 def order_one(api, day):
     so = order(day, "so1", BAROKAH, [(BARAS, 20), (MI, 30)], "order 1 (Warung Barokah) by Asep")
+    # finance may press "Buat faktur" on a submitted order, nothing more: it neither takes nor changes an order
+    st, r = CTX["lina"].create("customer_order", {"customer": BAROKAH, "items": [{"item": MI, "qty": 1}]})
+    st2, r2 = CTX["lina"].patch("customer_order", so["name"], {"notes": "diubah keuangan"})
+    check("finance cannot take an order nor change a submitted one", st == 403 and st2 in (403, 409), (st, st2, str(r2)[:200]))
     eq("order 1: 10.250.000", so["subtotal"], 10_250_000)
 
 
@@ -458,8 +464,8 @@ def order_three(api, day):
     eq("order 3: 21.200.000", so["subtotal"], 21_200_000)
 
 
-def deliver(api, day, key, lines, label):
-    dn = make(CTX["hendra"], "delivery_note", {"customer_order": CTX[key], "outlet": GUDANG, "delivery_date": day, "driver": "Udin",
+def deliver(api, day, key, lines, label, by="hendra"):
+    dn = make(CTX[by], "delivery_note", {"customer_order": CTX[key], "outlet": GUDANG, "delivery_date": day, "driver": "Udin",
                                                "items": [{"item": i, "qty": q} for i, q in lines]}, label)
     cogs = sum(EXP_STOCK.take(GUDANG, i, q) for i, q in lines)
     eq(f"{label}: cost of goods at the moving average", api.get("delivery_note", dn["name"])["cogs_total"], cogs)
@@ -468,10 +474,11 @@ def deliver(api, day, key, lines, label):
 
 
 def invoice(api, day, key, label, want_dpp, due):
-    # the owner presses "Buat faktur" on the order (finance has no write on orders); finance checks and submits it
-    st, r = CTX["owner"].action("customer_order", CTX[key], "make_invoice")
+    # finance presses "Buat faktur" on the submitted order (the button is all finance may do on an order), checks the
+    # draft and submits it
+    st, r = CTX["lina"].action("customer_order", CTX[key], "make_invoice")
     name = ((r or {}).get("open") or {}).get("name")
-    must(f"{label}: the owner drafts it from the order (make_invoice)", st == 200 and name, (st, r))
+    must(f"{label}: finance drafts it from the order (make_invoice)", st == 200 and name, (st, r))
     inv = submit(CTX["lina"], "sales_invoice", name, label)
     eq(f"{label}: DPP, PPN, total, due date", (inv["dpp"], inv["ppn"], inv["grand_total"], inv["due_date"], inv["salesman"]),
        (want_dpp, ppn(want_dpp), want_dpp + ppn(want_dpp), due, "USR-004"))
@@ -488,7 +495,8 @@ def deliver_one(api, day):
 
 
 def deliver_two(api, day):
-    deliver(api, day, "so2", [(MINYAK_G, 30), (GULA, 10)], "delivery 2")
+    # Asep takes his own customer's order out on the van and records the delivery himself
+    deliver(api, day, "so2", [(MINYAK_G, 30), (GULA, 10)], "delivery 2 (recorded by Asep, the salesman)", by="asep")
 
 
 def invoice_two(api, day):
@@ -681,7 +689,7 @@ def pph42_november(api, day):
 
 def freezer(api, day):
     lina = CTX["lina"]
-    b = make(CTX["hendra"], "vendor_bill", {"vendor": PENDINGIN, "bill_no": "CP-118", "bill_date": day, "posting": "asset",
+    b = make(api, "vendor_bill", {"vendor": PENDINGIN, "bill_no": "CP-118", "bill_date": day, "posting": "asset",
                                             "items": [{"item": FREEZER, "description": "Freezer box 300 liter", "qty": 1, "rate": 9_000_000}]}, "freezer bill", sub=False)
     b = submit(lina, "vendor_bill", b["name"], "freezer bill: finance submits")
     books("freezer bill (Aset tetap)", api, b["name"], {"12100": 9_000_000, "11500": 990_000, "21100": -9_990_000}, day)
@@ -725,27 +733,29 @@ def expense_claim(api, day):
 
 
 def attendance(api, day):
-    """Hendra at the warehouse and Ayu at the shop clock a working day (Ayu 25 minutes late on the 12th)."""
-    for key, outlet, t_in, t_out in (("hendra", GUDANG, "06:58", "16:05"), ("ayu", TOKO, "08:25" if day == "2026-11-12" else "07:57", "17:02")):
+    """Hendra (warehouse staff) and Asep (the salesman, who leaves from the warehouse) clock in at the warehouse, Ayu at
+    the shop, every working day (Ayu 25 minutes late on the 12th)."""
+    for key, outlet, t_in, t_out in (("hendra", GUDANG, "06:58", "16:05"), ("asep", GUDANG, "06:55", "16:10"),
+                                     ("ayu", TOKO, "08:25" if day == "2026-11-12" else "07:57", "17:02")):
         st, r = clock(CTX[key], day, outlet, t_in, t_out)
         must(f"{day}: {key} clocks a day at {outlet}", st == 200 and rec(r).get("docstatus") == 1, (st, str(r)[:400]))
 
 
 def payroll(api, day):
-    """1 December: head office submits November's attendance, finance fills the run from it, checks every slip against
+    """1 December: the owner submits November's attendance, finance fills the run from it, checks every slip against
     the oracle, submits them and closes the run (its journal dated 30 November); the salaries go out by transfer."""
     lina, hendra = CTX["lina"], CTX["hendra"]
-    per = make(hendra, "attendance_period", {"period_from": "2026-11-01", "period_to": "2026-11-30"}, "November attendance")
-    sums = {s["employee"]: s for s in hendra.find("attendance_summary", f"attendance_period == '{per['name']}'")}
-    eq("attendance: Hendra and Ayu each present all 25 working days; Ayu 15 minutes late (25 less the 10-minute grace)",
-       {u: (s["days_present"], s["late_min_total"]) for u, s in sums.items()}, {"USR-002": (25, 0), "USR-003": (25, 15)})
+    per = make(api, "attendance_period", {"period_from": "2026-11-01", "period_to": "2026-11-30"}, "November attendance")
+    sums = {s["employee"]: s for s in api.find("attendance_summary", f"attendance_period == '{per['name']}'")}
+    eq("attendance: Hendra, Asep and Ayu each present all 25 working days; Ayu 15 minutes late (25 less the 10-minute grace)",
+       {u: (s["days_present"], s["late_min_total"]) for u, s in sums.items()}, {"USR-002": (25, 0), "USR-003": (25, 15), "USR-004": (25, 0)})
     st, run = lina.create("payroll_run", dict(RUN, period_from="2026-11-01", period_to="2026-11-30", tax_year=2026, tax_month=11, pay_date="2026-12-01"))
     must("finance opens the November run", st == 201, (st, run))
     R = rec(run)["name"]
     eq("the run books the staff as Beban gaji kantor", rec(run).get("wage_account"), "61100")
     st, r = lina.patch("payroll_run", R, {"fill_from_attendance": True})
     slips = {s["employee"]: s for s in lina.find("payslip", f"payroll_run == '{R}'")}
-    must("a draft slip per employee (Lina and Asep without attendance)", sorted(slips) == ["USR-001", "USR-002", "USR-003", "USR-004"], sorted(slips))
+    must("a draft slip per employee (Lina, exempt, without attendance)", sorted(slips) == ["USR-001", "USR-002", "USR-003", "USR-004"], sorted(slips))
     o = {"umk": RUN["umk"], "jkk": RUN["jkk_rate"], "jp_cap": RUN["jp_wage_cap"], "kes_cap": RUN["kes_wage_cap"], "workdays": 6}
     want = {}
     fields = ["base_pay", "allowance_pay", "cash_gross", "bpjs_base", "jkk", "jkm", "jht_employer", "jht_employee", "jp_employer", "jp_employee",
@@ -917,7 +927,7 @@ def close_month(api, day):
 def after_close(api, day):
     """Nothing posts into November once it is closed; December goes on."""
     lina, hendra = CTX["lina"], CTX["hendra"]
-    st, b = hendra.create("vendor_bill", {"vendor": UTILITAS, "bill_no": "REK-LATE", "bill_date": "2026-11-29", "posting": "expense", "expense_account": "61500",
+    st, b = api.create("vendor_bill", {"vendor": UTILITAS, "bill_no": "REK-LATE", "bill_date": "2026-11-29", "posting": "expense", "expense_account": "61500",
                                           "items": [{"item": LISTRIK, "qty": 1, "rate": 100_000}]})
     st, r = lina.verb("vendor_bill", rec(b).get("name", "x"), "submit", {"force": True})
     check("a bill dated 29 November is refused after the close", st in (409, 422) and gl(api, rec(b).get("name", "x")) == {}, (st, str(r)[:300]))

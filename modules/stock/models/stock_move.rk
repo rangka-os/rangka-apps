@@ -8,6 +8,8 @@ permissions:
   - {role: head_office, read: true, export: true}
   - {role: outlet_staff, read: true}
   - {role: warehouse_staff, read: true}
+  # month one: the journal of a salesman's delivery note reads its moves
+  - {role: field_sales, read: true, if: "voucher_type == 'delivery_note'"}
   # the accounting flow of a sales return sums the moves it wrote, as the sales manager submitting it
   - {role: sales_manager, read: true, if: "voucher_type in ['delivery_note', 'sales_return']"}
   # and the accounting flow of a purchase return (module procurement), as purchasing submitting it

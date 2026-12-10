@@ -103,13 +103,14 @@ masters (`item`, `item_category`, `uom`, `outlet`, `user`: r).
 
 | Model | sales_manager | finance_manager | head_office | outlet_staff | field_sales |
 | --- | --- | --- | --- | --- | --- |
-| customer | as above | as above | as above | r | r (credit fields are finance's) |
-| customer_order | all | r p | r p | | r c w s p (own customers; rule `customer_of_salesman`) |
+| customer | as above | as above | as above | r | r w (credit fields are finance's; w only because a delivery's flow keeps `uninvoiced_deliveries`: terms, credit, tax and salesman are `read_only_for` it, as for warehouse_staff, which holds r w for the same reason) |
+| customer_order | all | r p, w on a submitted order only (`docstatus == 1`: the Buat faktur button; a submitted order is immutable) | r p | | r c w s p (own customers; rule `customer_of_salesman`) |
 | sales_invoice, payment | all | all | as above | | r p |
 | bank_account | r | r c w d e | r c w e | | r |
 | giro (lines made by the flow `giro_from_payment`; bounced only by cancelling the payment) | r c w e p | r c w e p | | | r |
-| delivery_note, sales_return | all | r p | all | | r p |
-| order_fulfilment (every field read_only; written by the delivery flows of whoever submits) | r c w e | r c w e | r c w e | | r c w |
+| delivery_note | all | r p | all | | r c w d s p (own customers' orders; warehouse_staff: r c w d s p) |
+| sales_return | all | r p | all | | r p |
+| order_fulfilment (every field read_only; written by the delivery flows of whoever submits; warehouse_staff: r w) | r c w e | r c w e | r c w e | | r c w |
 | return_credit (credited value of a sales return; opened by the return's flow, written by the payment flows) | r c w e | r c w e | r c w | | |
 | delivery_guard (never stored; a flow's refusal of a cancel or submit) | c | c | c | | |
 | bom | | | r c w d e p | r p | |
@@ -203,7 +204,7 @@ member sees only their own logs and summaries, never a colleague's selfie or pos
 `account_id` are hidden for both roles. Details in `docs/attendance.md`; `MATRIX` rows live in
 `tests/day_one_staff_attendance.py`.
 
-| Model | cashier, outlet_staff, employee | outlet_supervisor | head_office |
+| Model | cashier, outlet_staff, employee, warehouse_staff, field_sales | outlet_supervisor | head_office |
 | --- | --- | --- | --- |
 | staff_attendance (staff: no delete or cancel; a held submit is decided in Persetujuan; employee, outlet and day set once) | r c w s (own) | r p (own outlets); c w s (own, held for head office) | all but amend (d: stuck drafts) |
 | attendance_period (Rekap absen karyawan; notes hidden from staff) | r (the guards read it) | r | all |
@@ -325,7 +326,11 @@ field is theirs, so a member scoped to the warehouse could not submit the wareho
 for. Costs stay hidden from it as from `outlet_staff` (`hidden_for`), and its dashboards narrow to its outlets by filter.
 The flows of its documents run as it, so it also reads `item`, `uom`, `uom_conversion`, `item_category`, `vendor`,
 `user`, `currency`, `exchange_rate`, `tax_code`, `outlet` and `period_close`, and creates `gl_entry` lines of
-`goods_receipt`, `stock_adjustment`, `stock_count`, `stock_transfer` and `stock_transfer_receipt`.
+`goods_receipt`, `stock_adjustment`, `stock_count`, `stock_transfer`, `stock_transfer_receipt` and `delivery_note`.
+Month one: it sends what the orders ask for (`delivery_note` r c w d s p, writing `order_fulfilment` and the customer's
+`uninvoiced_deliveries` through the delivery's flows, `credit_guard` c), clocks in like the cashier (`staff_attendance`
+own) and claims its expenses (`expense_claim` own). `field_sales` holds the same for the deliveries of its own
+customers (plus read on the stock models a delivery reads and moves, costs hidden).
 
 | Model | outlet_staff | warehouse_staff | head_office |
 | --- | --- | --- | --- |

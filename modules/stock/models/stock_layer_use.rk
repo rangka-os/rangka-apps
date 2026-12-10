@@ -17,6 +17,7 @@ permissions:
   - {role: sales_manager, read: true, create: true}
   - {role: outlet_staff, read: true, create: true}
   - {role: warehouse_staff, read: true, create: true}
+  - {role: field_sales, read: true, create: true}
   - {role: cashier, read: true, create: true}
 fields:
   - {name: layer, type: link, to: stock_layer, label: {id: Lapisan}, required: true, read_only: true, in_list: true}
@@ -38,7 +39,7 @@ fields:
   - {name: item, type: link, to: item, label: {id: Barang}, required: true, read_only: true}
   - {name: posting_date, type: date, label: {id: Tanggal}, read_only: true, in_list: true}
   - {name: qty, type: float, label: {id: 'Qty (+ masuk, - keluar)'}, read_only: true, in_list: true}
-  - {name: value, type: currency, label: {id: Nilai}, read_only: true, in_list: true, hidden_for: [outlet_staff, cashier, warehouse_staff]}
+  - {name: value, type: currency, label: {id: Nilai}, read_only: true, in_list: true, hidden_for: [outlet_staff, cashier, warehouse_staff, field_sales]}
 views:
   list:
     columns: [name, layer, stock_move, kind, posting_date, qty, value]
