@@ -7,6 +7,9 @@ steps:
   - find_all: stock_move
     where: voucher_type == event.model && voucher == event.name
     as: moves
+  - find_all: stock_valuation
+    where: voucher_type == event.model && voucher == event.name
+    as: fifo
   - find_all: period_close
     where: docstatus == 1
     sort: -closed_until
@@ -16,11 +19,11 @@ steps:
     where: "event.outlet != null && event.outlet != '' && outlet == event.outlet"
     as: occ
   - create: gl_entry
-    if: "(moves.map(m, m.value).sum()) != 0"
+    if: "((moves.map(m, m.value).sum() + fifo.map(f, f.difference).sum())) != 0"
     set:
       posting_date: "moves.size() > 0 ? moves[0].posting_date : today()"
       account: "'11400'"
-      amount: "moves.map(m, m.value).sum()"
+      amount: "(moves.map(m, m.value).sum() + fifo.map(f, f.difference).sum())"
       voucher_type: event.model
       voucher: event.name
       entry: "'post'"
@@ -30,11 +33,11 @@ steps:
       cost_center: "occ != null ? occ.name : ''"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
-    if: "(0 - moves.map(m, m.value).sum()) != 0"
+    if: "(0 - (moves.map(m, m.value).sum() + fifo.map(f, f.difference).sum())) != 0"
     set:
       posting_date: "moves.size() > 0 ? moves[0].posting_date : today()"
       account: "'51100'"
-      amount: "0 - moves.map(m, m.value).sum()"
+      amount: "0 - (moves.map(m, m.value).sum() + fifo.map(f, f.difference).sum())"
       voucher_type: event.model
       voucher: event.name
       entry: "'post'"

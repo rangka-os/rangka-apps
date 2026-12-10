@@ -74,6 +74,19 @@ MOVES = [
 ]
 NET = "moves.map(m, m.value).sum()"
 MOVE_DATE = "moves.size() > 0 ? moves[0].posting_date : today()"
+# rangka-apps#168: the moves of items valued FIFO have a stock_valuation row each (written by the stock module's flow
+# stock_fifo_move inside the same submit or cancel), whose difference is the FIFO value minus the moving-average value.
+# Adding the differences of the document's rows makes its stock lines FIFO for those items; a document without such
+# items finds no rows and posts what it always did. A cancellation's rows undo the post's exactly, as its reversal
+# journal does.
+FIFO = [
+    "  - find_all: stock_valuation",
+    "    where: voucher_type == event.model && voucher == event.name",
+    "    as: fifo",
+]
+FDIFF = "fifo.map(f, f.difference).sum()"
+NET_F = f"({NET} + {FDIFF})"
+COGS_F = f"(event.cogs_total - {FDIFF})"
 
 # A payment from a member's deposit (module loyalty) takes the money out of 2-1400 Uang muka pelanggan.
 CASH = "event.method == 'cash' ? '11100' : (event.method == 'sales_return' ? '41200' : (event.method == 'deposit' ? '21400' : '11200'))"
@@ -185,17 +198,17 @@ POSTINGS = {
         # project expense on the bill reads it.
         splits=[dict(line=1, over="event.items", var="l", cc="l.cost_center")]),
     "outlet_sales": dict(
-        label="Jurnal penjualan outlet", date="event.date", outlet="event.outlet",
+        label="Jurnal penjualan outlet", date="event.date", outlet="event.outlet", extra=FIFO,
         # Takings held at the outlet, revenue net of PPN, final PPh as tax expense, HPP out of stock.
         lines=[("'11150'", "event.net_total"),
                ("'41100'", "0 - (event.net_total - event.ppn_in_sales)"),
                ("'21200'", "0 - event.ppn_in_sales"),
                ("'69100'", "event.pph_final"),
                ("'21310'", "0 - event.pph_final"),
-               ("'51100'", "event.cogs_total"),
-               ("'11400'", "0 - event.cogs_total")]),
+               ("'51100'", COGS_F),
+               ("'11400'", "0 - " + COGS_F)]),
     "pos_sale": dict(
-        label="Jurnal transaksi kasir", date="event.date", outlet="event.outlet",
+        label="Jurnal transaksi kasir", date="event.date", outlet="event.outlet", extra=FIFO,
         # module pos: one receipt, booked like a day of outlet_sales. Cash and QRIS both wait in Kas outlet belum
         # disetor until the takings (outlet_takings) move them to Kas or Bank; revenue net of PPN, final PPh, HPP.
         # The part paid from a member's deposit (module loyalty) comes out of 2-1400 Uang muka pelanggan (line 8, last,
@@ -214,8 +227,8 @@ POSTINGS = {
                ("'21200'", "0 - event.ppn_in_sales"),
                ("'69100'", "event.pph_final"),
                ("'21310'", "0 - event.pph_final"),
-               ("'51100'", "event.cogs_total"),
-               ("'11400'", "0 - event.cogs_total"),
+               ("'51100'", COGS_F),
+               ("'11400'", "0 - " + COGS_F),
                ("'21400'", "event.deposit_used", {"party": "event.member"}),
                ("'41300'", "0 - (event.service_charge - " + PPN_OF_SERVICE + ")"),
                ("'21330'", "0 - event.pbjt"),
@@ -318,34 +331,34 @@ POSTINGS = {
                ("bl != null ? bl.account : '61900'", "0 - (" + MOVED + ")", {"project": "''", "cc": "bl != null ? bl.cost_center : ''", "against": "event.vendor_bill", "bill_left": BILL_LEFT}),
                ("'11100'", "0 - (event.amount - (" + MOVED + "))")]),
     "delivery_note": dict(
-        label="Jurnal surat jalan", date="event.delivery_date", outlet="event.outlet", party="event.customer",
-        lines=[("'51100'", "event.cogs_total"), ("'11400'", "0 - event.cogs_total")]),
+        label="Jurnal surat jalan", date="event.delivery_date", outlet="event.outlet", party="event.customer", extra=FIFO,
+        lines=[("'51100'", COGS_F), ("'11400'", "0 - " + COGS_F)]),
     "sales_return": dict(
-        label="Jurnal retur penjualan (stok)", date=MOVE_DATE, outlet="event.outlet", party="event.customer", extra=MOVES,
-        lines=[("'11400'", NET), ("'51100'", "0 - " + NET)]),
+        label="Jurnal retur penjualan (stok)", date=MOVE_DATE, outlet="event.outlet", party="event.customer", extra=MOVES + FIFO,
+        lines=[("'11400'", NET_F), ("'51100'", "0 - " + NET_F)]),
     "outlet_return": dict(
-        label="Jurnal retur ke stok", date=MOVE_DATE, outlet="event.outlet", extra=MOVES,
+        label="Jurnal retur ke stok", date=MOVE_DATE, outlet="event.outlet", extra=MOVES + FIFO,
         # Goods a cashier refund put back on the shelf (contract 0022): the cost the sale's journal took out of stock
         # into HPP comes back, at the value of the return's stock moves (the sale's cost), so the books keep Persediaan
         # equal to the stock value and HPP counts a unit sold again only once (audit stock-returns r2 F1).
-        lines=[("'11400'", NET), ("'51100'", "0 - " + NET)]),
+        lines=[("'11400'", NET_F), ("'51100'", "0 - " + NET_F)]),
     "stock_adjustment": dict(
-        label="Jurnal penyesuaian stok", date=MOVE_DATE, outlet="event.outlet", extra=MOVES,
-        lines=[("'11400'", NET), ("event.reason == 'consignment_return' ? '21150' : '51200'", "0 - " + NET)]),
+        label="Jurnal penyesuaian stok", date=MOVE_DATE, outlet="event.outlet", extra=MOVES + FIFO,
+        lines=[("'11400'", NET_F), ("event.reason == 'consignment_return' ? '21150' : '51200'", "0 - " + NET_F)]),
     "stock_count": dict(
-        label="Jurnal opname", date=MOVE_DATE, outlet="event.outlet", extra=MOVES,
-        lines=[("'11400'", NET), ("'51200'", "0 - " + NET)]),
+        label="Jurnal opname", date=MOVE_DATE, outlet="event.outlet", extra=MOVES + FIFO,
+        lines=[("'11400'", NET_F), ("'51200'", "0 - " + NET_F)]),
     "stock_transfer": dict(
-        label="Jurnal transfer keluar", date=MOVE_DATE, outlet="event.from_outlet", extra=MOVES,
-        lines=[("'11400'", NET), ("'11410'", "0 - " + NET)]),
+        label="Jurnal transfer keluar", date=MOVE_DATE, outlet="event.from_outlet", extra=MOVES + FIFO,
+        lines=[("'11400'", NET_F), ("'11410'", "0 - " + NET_F)]),
     "stock_transfer_receipt": dict(
-        label="Jurnal transfer masuk", date=MOVE_DATE, outlet="event.outlet", extra=MOVES,
-        lines=[("'11400'", NET), ("'11410'", "0 - " + NET)]),
+        label="Jurnal transfer masuk", date=MOVE_DATE, outlet="event.outlet", extra=MOVES + FIFO,
+        lines=[("'11400'", NET_F), ("'11410'", "0 - " + NET_F)]),
     "production_batch": dict(
-        label="Jurnal produksi", date="event.production_date", outlet="event.outlet", extra=MOVES,
+        label="Jurnal produksi", date="event.production_date", outlet="event.outlet", extra=MOVES + FIFO,
         # Outputs take in what the materials took out (contract 0021 consumed), so stock nets to 0 unless nothing
         # came out. Piece-rate wages are labour owed.
-        lines=[("'11400'", NET), ("'51200'", "0 - " + NET),
+        lines=[("'11400'", NET_F), ("'51200'", "0 - " + NET_F),
                ("'51300'", "event.labour_cost"), ("'21500'", "0 - event.labour_cost")]),
     "payroll_close": dict(
         label="Jurnal gaji periode", date="event.period_to", project="event.project", party="event.customer",

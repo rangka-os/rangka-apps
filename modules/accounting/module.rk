@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: accounting
-version: 1.8.0
+version: 1.9.0
 title: {id: Akuntansi, en: Accounting}
 summary:
   id: Jurnal, saldo awal, tutup buku dan laporan keuangan dari transaksi yang sudah dicatat.
@@ -17,5 +17,7 @@ icon: book-2-line
 # 1.8: cost centers (rangka-apps#166, docs/cost-centers.md): the tree cost_center, gl_entry.cost_center on every line
 # (the document's, else the cost center of its outlet, cost_center.outlet; an invoice or bill line's or a worker's moved
 # by two cancelling lines), Laporan keuangan per cost center and the query report laba_rugi_pusat_biaya.
+# 1.9: FIFO valuation (rangka-apps#168, docs/stock-valuation.md): the journals of the stock documents add the FIFO
+# differences of their moves (stock_valuation, stock 1.7), so items valued FIFO are booked at their FIFO value.
 requires: {rangka: '>=0.5', users: ^1.2}
-optional: {contacts: ^1.0, outlets: ^1.0, invoicing: ^1.0, payments: ^1.0, procurement: ^1.0, stock: ^1.0, outlet_sales: ^1.0, projects: ^1.0, delivery: ^1.0, production: ^1.0, consignment: ^1.0, rental: ^1.0, pos: ^1.0, fixed_assets: ^1.0, loyalty: ^1.0, reimbursement: ^1.0}
+optional: {contacts: ^1.0, outlets: ^1.0, invoicing: ^1.0, payments: ^1.0, procurement: ^1.0, stock: ^1.7, outlet_sales: ^1.0, projects: ^1.0, delivery: ^1.0, production: ^1.0, consignment: ^1.0, rental: ^1.0, pos: ^1.0, fixed_assets: ^1.0, loyalty: ^1.0, reimbursement: ^1.0}

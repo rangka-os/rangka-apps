@@ -4,6 +4,9 @@ name: gl_pos_sale_post
 label: {id: Jurnal transaksi kasir}
 on: pos_sale.submitted
 steps:
+  - find_all: stock_valuation
+    where: voucher_type == event.model && voucher == event.name
+    as: fifo
   - find_all: period_close
     where: docstatus == 1
     sort: -closed_until
@@ -81,11 +84,11 @@ steps:
       cost_center: "occ != null ? occ.name : ''"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
-    if: "(event.cogs_total) != 0"
+    if: "((event.cogs_total - fifo.map(f, f.difference).sum())) != 0"
     set:
       posting_date: "event.date"
       account: "'51100'"
-      amount: "event.cogs_total"
+      amount: "(event.cogs_total - fifo.map(f, f.difference).sum())"
       voucher_type: event.model
       voucher: event.name
       entry: "'post'"
@@ -94,11 +97,11 @@ steps:
       cost_center: "occ != null ? occ.name : ''"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
-    if: "(0 - event.cogs_total) != 0"
+    if: "(0 - (event.cogs_total - fifo.map(f, f.difference).sum())) != 0"
     set:
       posting_date: "event.date"
       account: "'11400'"
-      amount: "0 - event.cogs_total"
+      amount: "0 - (event.cogs_total - fifo.map(f, f.difference).sum())"
       voucher_type: event.model
       voucher: event.name
       entry: "'post'"
