@@ -37,6 +37,8 @@ title and text without a change to a flow.
 | `app.shipping.shipment_problem` | shipping, `shipment_apply_biteship` | Biteship reports a courier shipment failed, on hold, coming back, or cancelled when nobody here asked ([shipping.md](shipping.md)); once per shipment and state | sales_manager, head_office | high |
 | `app.shipping.shipment_price_changed` | shipping, `shipment_apply_biteship` | the courier re-weighed a parcel and Biteship's cost changed; once per new cost | head_office | warn |
 | `app.bank_statement.bca_unbooked` | bank_statement, `bank_transaction_from_bca` | a BCA statement line with a fraction of a rupiah or an unreadable account is not recorded ([payouts.md](payouts.md)) | owner, finance_manager | warn |
+| `app.payouts.payout_accounts_checked` | payouts, `payout_batch_send` | before the owner approves a batch: a line's name at the bank differs from the expected one, Flip refused an account or a check failed ([payouts.md](payouts.md)); once per batch | owner | warn |
+| `app.payouts.payout_held` | payouts, `payout_batch_send` | at send, a line Flip refused at the check is held instead of sent; once per line | finance_manager | warn |
 | `app.payouts.payout_failed` | payouts, `payout_line_done` | Flip cancelled a transfer (money and fee back in the deposit) | owner, finance_manager | warn |
 | `app.payouts.payout_reconciled` | payouts, `payout_line_done` | Flip answered for every transfer of a batch | owner, finance_manager | info |
 | `app.payouts.payout_unknown` | payouts, `payout_line_done` | Flip reported a transfer no batch made | owner, finance_manager | warn |

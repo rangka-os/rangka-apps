@@ -3,7 +3,8 @@
 # tier, an order is held for the sales manager when the customer is on hold, overdue or over its limit, the warehouse
 # delivers with a delivery note (stock out), invoices go out with PPN, giro is followed to the bank, a bounced giro
 # opens the invoices again, and AR is read per salesman. A delivery note can go by courier through Biteship (module
-# shipping, 1.2): booked on submit, followed to delivered, with a parcel label.
+# shipping, 1.2): a shipment on submit, Biteship's rates and the booking from its Cek ongkir and Pesan kurir buttons
+# (shipping 1.1), followed to delivered, with a parcel label.
 name: grosir_distribusi
 version: 1.2.0
 title: {id: Grosir dan distribusi, en: Wholesale distribution}

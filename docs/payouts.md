@@ -28,12 +28,12 @@ per line (`account`, `date`, `description`, `credit`, `debit`, `amount`, `occurr
 - Do not also import BCA's CSV for the same account: the CSV import does not know the BCA lines (its key is the file's
   columns), so a transfer would be there twice.
 
-## Payout batches (module `payouts` 1.0)
+## Payout batches (module `payouts` 1.1)
 
 | Model | What it is |
 | --- | --- |
 | `payout_batch` (+ `payout_batch_row`) | One payroll run's salary transfers, or supplier bills to pay. Workflow `draft` → `submitted` (Ajukan ke pemilik) → `approved` → `sent` → `reconciled`; `rejected` (Tolak) before the owner approves. `total` and `line_count` from the rows. |
-| `payout_line` | One Flip transfer: batch, name `<batch>-<nn>`, payee, worker/payslip or vendor/bill, `bank_code`, `account_number`, `account_holder`, `amount`, `remark`, `cost_center`, `status` (pending, sent, paid, failed, cancelled), `gateway_ref`, `fee`, `failure_reason`, `done_at`, `receipt`, `payment` (supplier). Only flows write it. |
+| `payout_line` | One Flip transfer: batch, name `<batch>-<nn>`, payee, worker/payslip or vendor/bill, `bank_code`, `account_number`, `account_holder`, `amount`, `remark`, `cost_center`, `status` (pending, sent, paid, failed, cancelled, held), Flip's account check (`bank_holder`, `inquiry_status`, `inquiry_payable`, `holder_mismatch`, `inquiry_error`, `inquired_at`), `gateway_ref`, `fee`, `failure_reason`, `done_at`, `receipt`, `payment` (supplier). Only flows write it; its button Cek rekening asks Flip again. |
 | `payout_guard` | Never stored: a flow's refusal of a submit that would pay a slip or bill twice. |
 
 The apps `karyawan_gaji` (Gaji menu) and `jasa_proyek` (Keuangan menu) install it; the dashboard `transfer_gaji` lists the
@@ -51,20 +51,49 @@ payroll transfers and what Flip answered.
    again and saving refills the rows.
 2. Finance submits ("Ajukan ke pemilik"). The rules: at least one row, whole rupiah above 0, every row with a payee, a
    Flip bank code (`^[a-z0-9_]{2,30}$`) and an account of digits; a payroll row comes from a slip and a slip is in one row
-   only. The submit gives the batch its number (`TRF-2026-00012`) and flow `payout_batch_send`:
+   only; at most 200 rows. The submit gives the batch its number (`TRF-2026-00012`) and flow `payout_batch_send`:
    - refuses the submit when a slip is already in a live line of another batch (`payout_guard`);
    - makes one `payout_line` per row, `TRF-2026-00012-01`, `-02`, ...: the name is Flip's idempotency key;
-   - asks Flip for each account's holder (`flip.bank_account_inquiry`, inquiry key `INQ-<line>`);
-   - asks the owner to approve (an `approve` step: the request is in Persetujuan, the owner gets
-     `kernel.approval.requested`). Nothing is sent before.
-3. The owner approves: the batch is Disetujui, each waiting line goes out as one `flip.create_disbursement`
-   (`payout_ref` = the line's name, the whole rupiah amount, account, bank code, note) and is Dikirim ke Flip, and the
-   batch is Dikirim ke Flip. If the batch was rejected while the request waited, approving it afterwards sends nothing.
+   - after the submit commits, checks every line's account with Flip, one call after the other (see Account check);
+   - tells the owner when a name differs, Flip refused an account or a check failed (`payout_accounts_checked`), and
+     asks the owner to approve (an `approve` step: the request is in Persetujuan, the owner gets
+     `kernel.approval.requested`). Nothing is sent before. A batch rejected while Flip was being asked gets no request.
+3. The owner approves: the batch is Disetujui. A line Flip refused at the check (`INVALID_ACCOUNT_NUMBER`,
+   `BLACK_LISTED`, `CLOSED`) is Ditahan (`held`, `failure_reason` "Rekening ditolak Flip saat dicek: …", finance is told:
+   `payout_held`) and never sent; every other waiting line goes out as one `flip.create_disbursement` (`payout_ref` =
+   the line's name, the whole rupiah amount, account, bank code, note) and is Dikirim ke Flip, and the batch is Dikirim
+   ke Flip (Selesai at once when every line was held). If the batch was rejected while the request waited, approving it
+   afterwards sends nothing.
 4. Flip calls back (`flip.disbursement_done`, verified by the kernel with the validation token). Flow `payout_line_done`:
    DONE → the line is Diterima with Flip's id, fee, time and receipt; CANCELLED → Gagal with Flip's reason (a paid line
    stays paid), finance is told (`payout_failed`) and the money and fee are back in the deposit. When no line of the
    batch is waiting or sent any more, the batch is Selesai and finance is told (`payout_reconciled`). A callback for a
    transfer no batch made (sent from Flip's dashboard) tells the owner (`payout_unknown`) and changes nothing.
+
+### Account check (Flip's bank account inquiry)
+
+rangka-os contract 0139 (action calls): a flow's `call` with `answer:` waits for the connector's declared output.
+
+- **On submit**, `payout_batch_send` loops over the batch's lines (a top-level `for_each`) and asks
+  `flip.bank_account_inquiry` for each (inquiry key `INQ-<line>`), one call after the other in the queue's jobs. Shared
+  steps `payout_line_inquiry_apply` write onto the line:
+
+  | Field | From |
+  | --- | --- |
+  | `bank_holder` (Nama di bank) | Flip's `account_holder`: the holder's name as the bank knows it |
+  | `inquiry_status` (Hasil cek rekening) | Flip's `status`: `SUCCESS`, `SUSPECTED_ACCOUNT`, `INVALID_ACCOUNT_NUMBER`, `BLACK_LISTED`, `CLOSED`, `FAILED`, `PENDING` |
+  | `inquiry_payable` | the connector's `payable` (`SUCCESS` or `SUSPECTED_ACCOUNT`) |
+  | `holder_mismatch` (Nama berbeda) | `bank_holder` differs from the expected `account_holder` (the slip's or the row's), compared without case, spaces, dots and commas; never set when either is empty |
+  | `inquiry_error` (Cek rekening gagal) | a call that failed for good (keys missing, Flip refused the request, its last retry): "Cek rekening gagal: …" with the reason; the answer fields are cleared |
+  | `inquired_at` | when |
+
+  A failed call (`on_fail`) ends only its own line: the loop goes on with the next one.
+- **Cek rekening**, a button on a waiting line (flow action `cek_rekening`, flow `payout_line_check`): finance waits
+  for Flip's answer and the same fields are written; the message says the bank's name and whether it differs. For a
+  check that failed or answered `FAILED` or `PENDING` (the same inquiry key, so Flip can give the pending result).
+- **What holds a line:** only Flip's definite refusals (`INVALID_ACCOUNT_NUMBER`, `BLACK_LISTED`, `CLOSED`), at send.
+  A different name or a failed check does not: the owner saw it before approving (the notice and the lines' Nama
+  berbeda filter), and Flip's own transfer cancels and refunds an account that cannot take money.
 
 ### Supplier batch
 
@@ -105,10 +134,11 @@ nothing. A redelivered callback books nothing more (the flow's idempotency key a
 5. **Line names are `<batch>-<nn>` with two digits at least** (`{batch}-{##}`, the kernel's shortest counter). Flip's
    `batch_ref` (the key up to its last hyphen) is still the batch.
 6. **Batch numbers are `TRF-YYYY-#####`**: `PAY-…` is already the payroll run's series.
-7. **The account holder from Flip's inquiry is not written back.** A flow's `call` gets no answer on the current kernel
-   (rangka-os contract 0110, action calls, is still proposed). The flow asks Flip for every line before the approval
-   and the answer is in the Flip connector's job log; the line keeps the expected holder (the slip's worker name or the
-   row's). When 0110 lands, a call action on `payout_line` can write `account_holder` from the answer.
+7. **Flip's holder goes beside the expected one, never over it** (payouts 1.1, rangka-os contract 0139). `bank_holder`
+   is the bank's name and `account_holder` stays the slip's or row's, so the difference is visible (`holder_mismatch`).
+   The check runs by itself on submit, before the approval request, so the owner approves with the names in front of
+   them; it is not a batch button because the form offers flow actions on drafts and non-submittable records only,
+   and lines exist only once the batch is submitted. Cek rekening on a line asks again.
 8. **A failed transfer is paid again through a new batch**, not resent from the old line: the new batch's line has its
    own key and its own approval. A payroll batch of the same run fills only the unpaid slips.
 9. **The Flip bank code is guessed from the slip's bank name for eight banks only**: a wrong code would send money to
@@ -117,14 +147,25 @@ nothing. A redelivered callback books nothing more (the flow's idempotency key a
    warning on submit cannot be confirmed through a workflow transition.
 11. **BCA lines are numbered in arrival order**: SNAP gives no line number; `bank_ref` and the count per day are what
    keep equal lines apart.
+12. **Hold only on Flip's definite refusals.** `INVALID_ACCOUNT_NUMBER`, `BLACK_LISTED` and `CLOSED` cannot take money,
+   so the line is held (status `held`, not open: the batch reconciles without it, and its slip or bill can go into a new
+   batch). A name that differs is often spelling (titles, abbreviations) and a failed check is often Flip being
+   unreachable or keys missing: holding those would stop payroll on a hiccup, so they are flagged and the owner
+   decides by approving or rejecting.
+13. **At most 200 rows per batch**: the kernel keeps at most 200 items in a loop whose calls wait for an answer.
 
 ## Tests
 
 - `tests/day_one_payouts.py` on `demo-manpower`: BCA lines through `bank_transaction_from_bca` (credit suggested to its
   invoice and confirmed, equal lines, repeat, third equal line, fraction and unreadable account told to the owner);
   a payroll batch end to end with Flip's callbacks posted to the kernel's webhook as Flip sends them (fixtures of
-  rangka-connectors `flip`; Flip's secret and private keys are never set, so nothing can be sent); a supplier batch with
-  its drafted payment.
+  rangka-connectors `flip`; Flip's secret and private keys are never set, so nothing can be sent and every account check
+  fails with its reason on the line); a supplier batch with its drafted payment.
+- `tests/day_one_action_calls.py` on `demo-manpower`, against rangka-connectors `flip/mock` over TLS: six lines checked
+  on submit with Flip's dummy accounts (SUCCESS, SUSPECTED_ACCOUNT with a different name, BLACK_LISTED,
+  INVALID_ACCOUNT_NUMBER, a refused call, a made-up holder), each line asserted exactly, Cek rekening again, the refused
+  accounts held, four signed transfers, DONE callbacks reconcile the batch.
 - `modules/payouts/tests/batch_transfer.rk` and `modules/bank_statement/tests/usulan_mutasi.rk` (`rangka test`, in CI on
-  demo-jasa): the payroll fill, lines and approval request at submit, refusals, Tolak; a typed line's suggestion.
+  demo-jasa): the payroll fill, lines, account check (simulated: empty results) and approval request at submit, Cek
+  rekening on a waiting line only, refusals, Tolak; a typed line's suggestion.
 - `tests/day_one_accounting.py` counts Flip's fees in the operating expenses it recomputes from the documents.

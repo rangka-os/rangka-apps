@@ -20,9 +20,11 @@ runs) and `reimbursement`. Install `absen_karyawan` next to it for the clock scr
    over. Unpaid days are never guessed from absence: finance types them.
 4. Finance checks and submits the slips, closes the run (`payroll_close`), then downloads the transfer list
    (dashboard `transfer_gaji`, or the payslip list export with the transfer columns), or pays through Flip: a
-   `payout_batch` of the run fills itself from the same slips, finance submits it, the owner approves in Persetujuan,
-   each slip goes out as one Flip transfer and the batch reconciles from Flip's callbacks (module `payouts`,
-   docs/payouts.md; needs the business's own Flip for Business keys).
+   `payout_batch` of the run fills itself from the same slips, finance submits it, Flip checks every account (the
+   holder's name at the bank beside the expected one, Nama berbeda when they differ; Cek rekening on a line asks
+   again), the owner approves in Persetujuan, each slip goes out as one Flip transfer (an account Flip refused is held,
+   not sent) and the batch reconciles from Flip's callbacks (module `payouts`, docs/payouts.md; needs the business's
+   own Flip for Business keys).
 5. Kasbon (rangka-apps#117): staff ask from their phone (screen `ajukan_kasbon`, a draft `cash_advance`); finance picks
    the worker and submits it, which pays it out. Interest-free, one open kasbon per worker; the slips deduct its
    monthly installment by themselves until `cash_advance_balance` shows it repaid.
