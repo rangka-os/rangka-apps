@@ -4,6 +4,9 @@ name: gl_pos_sale_post
 label: {id: Jurnal transaksi kasir}
 on: pos_sale.submitted
 steps:
+  - find: tax_setting
+    where: key == 'usaha'
+    as: pp55
   - find_all: stock_valuation
     where: voucher_type == event.model && voucher == event.name
     as: fifo
@@ -58,11 +61,11 @@ steps:
       cost_center: "occ != null ? occ.name : ''"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
-    if: "(event.pph_final) != 0"
+    if: "((pp55 != null && pp55.pph_final_pp55) ? event.pph_final : 0) != 0"
     set:
       posting_date: "event.date"
       account: "'69100'"
-      amount: "event.pph_final"
+      amount: "(pp55 != null && pp55.pph_final_pp55) ? event.pph_final : 0"
       voucher_type: event.model
       voucher: event.name
       entry: "'post'"
@@ -71,11 +74,11 @@ steps:
       cost_center: "occ != null ? occ.name : ''"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
-    if: "(0 - event.pph_final) != 0"
+    if: "((pp55 != null && pp55.pph_final_pp55) ? 0 - event.pph_final : 0) != 0"
     set:
       posting_date: "event.date"
       account: "'21310'"
-      amount: "0 - event.pph_final"
+      amount: "(pp55 != null && pp55.pph_final_pp55) ? 0 - event.pph_final : 0"
       voucher_type: event.model
       voucher: event.name
       entry: "'post'"

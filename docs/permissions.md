@@ -84,6 +84,7 @@ outlet_supervisor): their flows create guard records only those roles are grante
 | period_close (Tutup buku; the posting flows read the lock as whoever submits) | r | all | r | r | all | r | |
 | opening_balance (Saldo awal) | | all + i | | | all + i | | |
 | cash_entry (Kas dan bank lain-lain: taxes, BPJS, salaries, bank fees, interest, capital, cash to the bank; rangka-os#330) | | all | | | all | | |
+| tax_setting (Pengaturan pajak: PPh final 0,5% of PP 55, docs/taxes.md; the journal flows of a sale read it as whoever submits the sale, so every role that submits sales reads it: also cashier, outlet_supervisor, course_admin and service_staff) | r | r c w | | r | r c w | r | r |
 | cost_center (Pusat biaya, a tree; rangka-apps#166: every role that posts or picks one reads it, also warehouse_staff, cashier, employee, outlet_supervisor, field_sales, service_staff and course_admin) | r | r c w d e p | r | r | r c w d e p | r | r |
 | financial_report (Laporan keuangan; numbers filled by flow) | | r c w d e p | | | r c w d e p | | |
 | recipe | | | | | r c w d e | r | |

@@ -100,6 +100,17 @@ def pph_final(gross):
     return oracle.rnd(oracle.Decimal(gross - ppn_inside(gross)) * 5 / 1000)
 
 
+def pph_final_of(revenue):
+    """PPh final 0,5% (PP 55/2022) of an invoice's revenue (its DPP: subtotal less discount)."""
+    return oracle.rnd(oracle.Decimal(revenue) * 5 / 1000)
+
+
+def pp55(revenue, pph):
+    """Keep the turnover that booked PPh final and its tax, for the monthly report pph_final_pp55."""
+    CTX["pp55_omzet"] = CTX.get("pp55_omzet", 0) + revenue
+    CTX["pp55_pph"] = CTX.get("pp55_pph", 0) + pph
+
+
 class Stock:
     """The moving average by hand: (outlet, item) -> [qty, value]. The month's prices keep every average a whole rupiah."""
 
@@ -312,6 +323,11 @@ def opening(api):
     eq("Saldo awal: Ekuitas saldo awal 49.000.000", ob["opening_equity"], 49_000_000)
     books("Saldo awal", api, ob["name"], {"11100": 5_000_000, "11200": 150_000_000, "31100": -100_000_000, "21200": -3_300_000, "21320": -450_000,
                                           "21310": -150_000, "21600": -2_100_000, "31900": -49_000_000}, day)
+    # the business pays PPh final 0,5% of its turnover (PP 55): last year's turnover was under the Rp 4,8 miliar limit
+    st, r = lina.create("tax_setting", {"pph_final_pp55": True, "prior_year_turnover": 5_100_000_000})
+    check("PP 55 refused when last year's turnover was above Rp 4,8 miliar", st == 422 and "di atas batas" in str(r), (st, str(r)[:300]))
+    cfg = make(lina, "tax_setting", {"pph_final_pp55": True, "prior_year_turnover": 3_400_000_000}, "Pengaturan pajak: PPh final 0,5% (PP 55)", sub=False)
+    eq("Pengaturan pajak: one record per business, limit Rp 4.800.000.000", (cfg["key"], cfg["pph_final_pp55"], cfg["turnover_limit"]), ("usaha", True, 4_800_000_000))
     pc = make(lina, "period_close", {"closed_until": day, "notes": "Saldo awal masuk"}, "October closed")
     CTX["close_oct"] = pc["name"]
     st, r = lina.create("cash_entry", {"entry_date": day, "purpose": "bank_fee", "amount": 10_000})
@@ -458,7 +474,10 @@ def invoice(api, day, key, label, want_dpp, due):
     inv = submit(CTX["lina"], "sales_invoice", name, label)
     eq(f"{label}: DPP, PPN, total, due date", (inv["dpp"], inv["ppn"], inv["grand_total"], inv["due_date"], inv["salesman"]),
        (want_dpp, ppn(want_dpp), want_dpp + ppn(want_dpp), due, "USR-004"))
-    books(label, api, inv["name"], {"11300": want_dpp + ppn(want_dpp), "41100": -want_dpp, "21200": -ppn(want_dpp)}, day)
+    # PP 55: the invoice's revenue books its 0,5% PPh final like a cashier receipt does
+    pph = pph_final_of(want_dpp)
+    books(label, api, inv["name"], {"11300": want_dpp + ppn(want_dpp), "41100": -want_dpp, "21200": -ppn(want_dpp), "69100": pph, "21310": -pph}, day)
+    pp55(want_dpp, pph)
     return inv
 
 
@@ -543,6 +562,7 @@ def pos_day(n, receipts, cash_diff):
                (g, ppn_inside(g), pph_final(g), day))
             books(f"cashier day {n}: receipt", api, r["name"], {"11150": g, "41100": -(g - ppn_inside(g)), "21200": -ppn_inside(g),
                                                                  "69100": pph_final(g), "21310": -pph_final(g), "51100": c, "11400": -c}, day)
+            pp55(g - ppn_inside(g), pph_final(g))
             total, cogs = total + g, cogs + c
         counted = 500_000 + total + cash_diff
         c = make(ayu, "pos_shift_close", {"shift": shift, "counted_cash": counted, "closing_note": f"Hari {n}"}, f"cashier day {n}: shift closed")
@@ -764,6 +784,18 @@ def tax_period(api, day):
           and "0000000000000012" in xml, (st, ct, xml[:400]))
 
 
+def pph_final_month(api, day):
+    """2 December: the PPh final of November (PP 55) from the report, which finance deposits by the 15th."""
+    lina = CTX["lina"]
+    st, rows, tot = report_rows(lina, "pph_final_pp55", dari="2026-11-01", sampai="2026-11-30")
+    eq("PPh final per bulan: November's turnover of receipts and invoices, its 0,5% booked, under the Rp 4,8 miliar limit",
+       (st, [(r["bulan"], r["omzet"], r["pph_final"], r["omzet_tahun_berjalan"], r["batas"], r["lewat_batas"]) for r in rows]),
+       (200, [("2026-11", CTX["pp55_omzet"], CTX["pp55_pph"], CTX["pp55_omzet"], 4_800_000_000, "")]))
+    eq("PPh final of November = what Utang PPh final (2-1310) gained in November", CTX["pp55_pph"],
+       -sum(x["amount"] for x in api.find("gl_entry", "account == '21310' && posting_date >= '2026-11-01' && posting_date <= '2026-11-30' && amount < 0")))
+    CTX["pph_final_nov"] = CTX["pp55_pph"]
+
+
 def close_month(api, day):
     """2 December: the closing reports of November against the hand books, then Tutup buku up to 30 November."""
     lina = CTX["lina"]
@@ -791,8 +823,8 @@ def close_month(api, day):
        (revenue, cogs, pl["51200"], 0, opex, other, taxx, net))
     # the same month added up by hand from the documents above (cashier receipts net of their PPN inside)
     eq("by hand: revenue 53.253.243 (invoices 42.010.000 + cashier 12.480.000 less PPN 1.236.757), HPP 48.120.000 (deliveries 37.600.000 "
-       "+ cashier 10.520.000), stock loss 880.000, PPh final 56.216, interest 37.500",
-       tuple(rep.get(f) for f in ("revenue", "cogs", "stock_loss", "tax_expense", "other_income")), (53_253_243, 48_120_000, 880_000, 56_216, 37_500))
+       "+ cashier 10.520.000), stock loss 880.000, PPh final 266.266 (receipts 56.216 + invoices 210.050), interest 37.500",
+       tuple(rep.get(f) for f in ("revenue", "cogs", "stock_loss", "tax_expense", "other_income")), (53_253_243, 48_120_000, 880_000, 266_266, 37_500))
     eq("by hand: operating expenses = salaries (employer cost) + utilities 2.400.000 + depreciation 1.875.000 + fuel 250.000 + bank fee 25.000 "
        "+ cash short 5.000", rep.get("operating_expenses"), CTX["payroll"]["employer_cost"] + 4_555_000)
     print(f"month one November: revenue {rep.get('net_revenue'):,} gross profit {rep.get('gross_profit'):,} net profit {rep.get('net_profit'):,} "
@@ -837,7 +869,9 @@ def after_close(api, day):
     st, r = lina.create("opening_balance", {"opening_date": "2026-11-15", "cash": 1})
     st, r = lina.verb("opening_balance", rec(r).get("name", "x"), "submit") if st == 201 else (st, r)
     check("nor a second Saldo awal inside November", st in (409, 422), (st, str(r)[:300]))
-    # December goes on: a receipt at the shop today posts on 2 December
+    # December goes on: November's PPh final deposited, and a receipt at the shop today posts on 2 December
+    e = cash(api, day, "pay_pph_final", CTX["pph_final_nov"], "November PPh final deposited", "21310", tax_period="2026-11")
+    books("November PPh final deposited (December)", api, e["name"], {"21310": CTX["pph_final_nov"], "11200": -CTX["pph_final_nov"]}, day)
     pos_day(6, [[(MI, 1)]], 0)(api, day)
     st, rep = lina.create("financial_report", {"period_from": "2026-11-01", "period_to": "2026-11-30"})
     eq("November's profit is unchanged by December", rec(rep).get("net_profit"), -sum(EXP.pl_nov.values()))
@@ -880,6 +914,7 @@ def main():
         k.on("2026-12-02")
         bank_statement(api, "2026-12-02")
         tax_period(api, "2026-12-02")
+        pph_final_month(api, "2026-12-02")
         close_month(api, "2026-12-02")
         after_close(api, "2026-12-02")
     except Abort as e:

@@ -42,9 +42,10 @@ def receipt(subtotal, tier=None, bill_promo_offer=0, gift_value=0, points=0, dep
     }
 
 
-def sale_journal(r, cogs=0):
-    """gl_pos_sale_post lines as {account: amount} for a receipt from receipt() (PPh final 0,5% of the net)."""
-    pph = rnd((r["grand_total"] - r["ppn_in_sales"]) * 5 / 1000)
+def sale_journal(r, cogs=0, pp55=True):
+    """gl_pos_sale_post lines as {account: amount} for a receipt from receipt() (PPh final 0,5% of the net when the
+    business pays PPh final under PP 55, tax_setting.pph_final_pp55)."""
+    pph = rnd((r["grand_total"] - r["ppn_in_sales"]) * 5 / 1000) if pp55 else 0
     lines = {"11150": r["grand_total"] - r["deposit_used"], "41100": -(r["grand_total"] - r["ppn_in_sales"]),
              "21200": -r["ppn_in_sales"], "69100": pph, "21310": -pph, "51100": cogs, "11400": -cogs,
              "21400": r["deposit_used"]}

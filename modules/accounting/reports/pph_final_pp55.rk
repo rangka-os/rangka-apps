@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/report.json
+# PPh final 0,5% per bulan (PP 55, month one rangka-os#330): one row per month of the sales that booked PPh final
+# (cashier receipts, days of outlet sales, regular invoices; tax_setting.pph_final_pp55): their turnover (the revenue
+# lines 4-1100, 4-1300 and 4-9400 of those vouchers, net of voids and cancels), the PPh final booked on 2-1310, the
+# year's turnover so far and whether it passed the limit of tax_setting (Rp 4,8 miliar by default). The PPh final of a
+# month is what the business deposits by the 15th of the next month (Kas dan bank lain-lain, Setor PPh final).
+name: pph_final_pp55
+label: {id: 'PPh final 0,5% per bulan', en: Monthly final income tax (PP 55)}
+description: {id: 'Omzet yang kena PPh final 0,5% dan PPh final yang harus disetor tiap bulan, dengan omzet tahun berjalan dibanding batas Rp 4,8 miliar.'}
+type: query
+models: [gl_entry, tax_setting]
+roles: [finance_manager, head_office]
+params:
+  - {name: dari, label: {id: Dari tanggal}, type: date, required: true, default: year_start}
+  - {name: sampai, label: {id: Sampai tanggal}, type: date, required: true, default: today}
+query: |
+  with v as (
+    select distinct voucher from gl_entry
+    where account = '21310' and entry = 'post' and voucher_type in ('pos_sale', 'outlet_sales', 'sales_invoice')
+      and posting_date >= :dari and posting_date <= :sampai
+  ),
+  m as (
+    select to_char(g.posting_date, 'YYYY-MM') as bulan,
+           0 - sum(case when g.account in ('41100', '41300', '49400') then g.amount else 0 end) as omzet,
+           0 - sum(case when g.account = '21310' then g.amount else 0 end) as pph_final
+    from gl_entry g
+    join v on v.voucher = g.voucher
+    where g.posting_date >= :dari and g.posting_date <= :sampai
+    group by to_char(g.posting_date, 'YYYY-MM')
+  ),
+  lim as (select coalesce((select turnover_limit from tax_setting where key = 'usaha' limit 1), 4800000000) as batas)
+  select m.bulan, m.omzet, m.pph_final,
+         sum(m.omzet) over (partition by substr(m.bulan, 1, 4) order by m.bulan) as omzet_tahun_berjalan,
+         lim.batas,
+         case when sum(m.omzet) over (partition by substr(m.bulan, 1, 4) order by m.bulan) > lim.batas then 'Ya' else '' end as lewat_batas
+  from m, lim
+  order by m.bulan
+columns:
+  - {name: bulan, label: {id: Bulan}}
+  - {name: omzet, label: {id: Omzet}, format: currency, total: true}
+  - {name: pph_final, label: {id: 'PPh final 0,5%'}, format: currency, total: true}
+  - {name: omzet_tahun_berjalan, label: {id: Omzet tahun berjalan}, format: currency}
+  - {name: batas, label: {id: Batas omzet}, format: currency}
+  - {name: lewat_batas, label: {id: Lewat batas}}

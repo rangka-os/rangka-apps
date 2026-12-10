@@ -1,0 +1,64 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Pengaturan pajak usaha: one record per business (`key` is unique and always 'usaha'), the tax regime the books follow.
+# PPh final 0,5% (PP 55/2022, before it PP 23/2018): a business with a gross turnover up to the limit (Rp 4,8 miliar a
+# year) pays 0,5% of its turnover as final income tax, every month, whether or not it is PKP. When pph_final_pp55 is on,
+# every sale that books revenue books its 0,5% (6-9100 Beban pajak against 2-1310 Utang PPh final): a cashier receipt
+# and a day of outlet sales on their price without PPN and PBJT (pos_sale.pph_final, outlet_sales.pph_final), a regular
+# sales invoice on its revenue (subtotal less discount; a down payment, retention or opening invoice books no revenue
+# and no PPh final). Off, or without this record, no sale books PPh final: the business pays PPh under the normal
+# rates at the yearly return, and the receipts' pph_final figure stays a figure only.
+# The limit is the previous year's turnover: a business whose turnover last year was above it may not use PP 55 this
+# year (rule pp55_turnover). Turnover above the limit during the year keeps 0,5% until the year ends (PP
+# 55/2022); the report pph_final_pp55 shows the year's turnover against the limit month by month.
+name: tax_setting
+label: {id: Pengaturan pajak, en: Tax settings}
+icon: settings-3-line
+naming: PJK-SET-{##}
+title_field: title
+permissions:
+  - {role: finance_manager, read: true, create: true, write: true}
+  - {role: head_office, read: true, create: true, write: true}
+  # every journal flow that books a sale reads it as the person who submits the sale (finance, sales, a cashier, outlet
+  # staff); a role that cannot read it would book no PPh final, so every role that submits sales reads it
+  - {role: sales_manager, read: true}
+  - {role: sales_rep, read: true}
+  - {role: cashier, read: true}
+  - {role: outlet_staff, read: true}
+  - {role: outlet_supervisor, read: true}
+  - {role: project_admin, read: true}
+  - {role: course_admin, read: true}
+  - {role: service_staff, read: true}
+fields:
+  - {name: key, type: data, label: {id: Kunci}, default: "'usaha'", required: true, unique: true, read_only: true}
+  - {name: title, type: data, label: {id: Nama}, compute: "'Pengaturan pajak'"}
+  - name: pph_final_pp55
+    type: check
+    label: {id: 'PPh final 0,5% dari omzet (PP 55)'}
+    help: {id: 'Nyalakan bila usaha kamu bayar PPh final 0,5% dari omzet tiap bulan: struk kasir, penjualan harian dan faktur reguler mencatatnya.'}
+    default: 'false'
+  - name: turnover_limit
+    type: currency
+    label: {id: Batas omzet setahun}
+    help: {id: 'Batas omzet PP 55: Rp 4.800.000.000 setahun.'}
+    default: '4800000000'
+  - name: prior_year_turnover
+    type: currency
+    label: {id: Omzet tahun lalu}
+    help: {id: 'Omzet bruto setahun penuh tahun lalu. Di atas batas, tahun ini tidak boleh lagi memakai PPh final 0,5%.'}
+    default: '0'
+rules:
+  - name: amounts_not_negative
+    on: save
+    check: turnover_limit >= 0 && prior_year_turnover >= 0
+    message: {id: Omzet dan batas omzet tidak boleh negatif}
+  - name: pp55_turnover
+    on: save
+    check: "!pph_final_pp55 || prior_year_turnover <= turnover_limit"
+    message: {id: 'Omzet tahun lalu di atas batas, jadi tahun ini usaha kamu tidak bisa memakai PPh final 0,5%. Matikan PPh final 0,5%.'}
+views:
+  form:
+    layout:
+      - section: {id: 'PPh final 0,5% (PP 55)'}
+        columns:
+          - [pph_final_pp55]
+          - [turnover_limit, prior_year_turnover]

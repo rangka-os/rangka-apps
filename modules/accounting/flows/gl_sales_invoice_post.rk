@@ -4,6 +4,9 @@ name: gl_sales_invoice_post
 label: {id: Jurnal faktur penjualan}
 on: sales_invoice.submitted
 steps:
+  - find: tax_setting
+    where: key == 'usaha'
+    as: pp55
   - find_all: period_close
     where: docstatus == 1
     sort: -closed_until
@@ -97,6 +100,36 @@ steps:
       voucher: event.name
       entry: "'post'"
       line: "'6'"
+      outlet: "event.outlet"
+      project: "event.project"
+      party: "event.customer"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
+      lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - create: gl_entry
+    if: "(((pp55 != null && pp55.pph_final_pp55) && event.kind == 'regular' ? round((event.subtotal - event.discount_amount) * 5.0 / 1000) : 0)) != 0"
+    set:
+      posting_date: "event.posting_date"
+      account: "'69100'"
+      amount: "((pp55 != null && pp55.pph_final_pp55) && event.kind == 'regular' ? round((event.subtotal - event.discount_amount) * 5.0 / 1000) : 0)"
+      voucher_type: event.model
+      voucher: event.name
+      entry: "'post'"
+      line: "'7'"
+      outlet: "event.outlet"
+      project: "event.project"
+      party: "event.customer"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
+      lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - create: gl_entry
+    if: "(0 - ((pp55 != null && pp55.pph_final_pp55) && event.kind == 'regular' ? round((event.subtotal - event.discount_amount) * 5.0 / 1000) : 0)) != 0"
+    set:
+      posting_date: "event.posting_date"
+      account: "'21310'"
+      amount: "0 - ((pp55 != null && pp55.pph_final_pp55) && event.kind == 'regular' ? round((event.subtotal - event.discount_amount) * 5.0 / 1000) : 0)"
+      voucher_type: event.model
+      voucher: event.name
+      entry: "'post'"
+      line: "'8'"
       outlet: "event.outlet"
       project: "event.project"
       party: "event.customer"

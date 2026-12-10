@@ -143,6 +143,13 @@ PPN_OF_ROUNDING = "(event.grand_total != 0 ? round(event.ppn_in_sales * event.ro
 LATE = "(device.event && late != null && late.closed_at != null && event.sold_at <= late.closed_at)"
 LATE_DATE = "late.close_date != null ? late.close_date : event.date"
 
+# PPh final 0,5% of PP 55 (month one, rangka-os#330): booked only when the business's tax_setting says it pays it, on
+# every sale that books revenue (a cashier receipt, a day of outlet sales, a regular invoice), never otherwise. The
+# setting is read first (before the period lock), as the person who submits the sale (tax_setting grants member read).
+PP55_FIND = ["  - find: tax_setting", "    where: key == 'usaha'", "    as: pp55"]
+PP55 = "(pp55 != null && pp55.pph_final_pp55)"
+PPH_FINAL_INVOICE = "(" + PP55 + " && event.kind == 'regular' ? round((event.subtotal - event.discount_amount) * 5.0 / 1000) : 0)"
+
 # The share of an invoice's or bill's posted line that belongs to one of its rows: the line's amount in the proportion
 # of the row's amount (the foreign-currency amount on a foreign-currency document, whose rupiah row amounts are not
 # kept). Rounded per row; the two lines of a row cancel out, so the rounding never unbalances the voucher.
@@ -177,7 +184,7 @@ PL = "({a}).startsWith('4') || ({a}).startsWith('5') || ({a}).startsWith('6')"
 POSTINGS = {
     "sales_invoice": dict(
         label="Jurnal faktur penjualan", date="event.posting_date", outlet="event.outlet", project="event.project",
-        party="event.customer", cc="event.cost_center",
+        party="event.customer", cc="event.cost_center", extra=PP55_FIND,
         # Piutang (net bill), retensi and PPh 23 held by the customer, down payment taken back; against revenue
         # (a DP invoice: uang muka pelanggan, a retention invoice: piutang retensi, an opening invoice: Ekuitas saldo
         # awal, month one rangka-os#330) and PPN.
@@ -187,7 +194,10 @@ POSTINGS = {
                ("'21400'", "event.down_payment"),
                ("event.kind == 'down_payment' ? '21400' : (event.kind == 'retention' ? '11320' : (event.kind == 'opening' ? '31900' : '41100'))",
                 "0 - (event.subtotal - event.discount_amount)"),
-               ("'21200'", "0 - event.ppn")],
+               ("'21200'", "0 - event.ppn"),
+               # PPh final 0,5% of PP 55 on the revenue of a regular invoice, when the business pays it (lines 7 and 8)
+               ("'69100'", PPH_FINAL_INVOICE),
+               ("'21310'", "0 - " + PPH_FINAL_INVOICE)],
         # rangka-apps#166: a line with its own cost center takes its share of the revenue (line 5, net of the header
         # discount); a down payment or retention invoice books no revenue, so nothing moves
         splits=[dict(line=5, over="event.items", var="l", cc="l.cost_center")]),
@@ -225,17 +235,17 @@ POSTINGS = {
         # project expense on the bill reads it.
         splits=[dict(line=1, over="event.items", var="l", cc="l.cost_center")]),
     "outlet_sales": dict(
-        label="Jurnal penjualan outlet", date="event.date", outlet="event.outlet", extra=FIFO,
+        label="Jurnal penjualan outlet", date="event.date", outlet="event.outlet", extra=PP55_FIND + FIFO,
         # Takings held at the outlet, revenue net of PPN, final PPh as tax expense, HPP out of stock.
         lines=[("'11150'", "event.net_total"),
                ("'41100'", "0 - (event.net_total - event.ppn_in_sales)"),
                ("'21200'", "0 - event.ppn_in_sales"),
-               ("'69100'", "event.pph_final"),
-               ("'21310'", "0 - event.pph_final"),
+               ("'69100'", PP55 + " ? event.pph_final : 0"),
+               ("'21310'", PP55 + " ? 0 - event.pph_final : 0"),
                ("'51100'", COGS_F),
                ("'11400'", "0 - " + COGS_F)]),
     "pos_sale": dict(
-        label="Jurnal transaksi kasir", date="event.date", outlet="event.outlet", extra=FIFO,
+        label="Jurnal transaksi kasir", date="event.date", outlet="event.outlet", extra=PP55_FIND + FIFO,
         # module pos: one receipt, booked like a day of outlet_sales. Cash and QRIS both wait in Kas outlet belum
         # disetor until the takings (outlet_takings) move them to Kas or Bank; revenue net of PPN, final PPh, HPP.
         # The part paid from a member's deposit (module loyalty) comes out of 2-1400 Uang muka pelanggan (line 8, last,
@@ -252,8 +262,8 @@ POSTINGS = {
         lines=[("'11150'", "event.grand_total - event.deposit_used"),
                ("'41100'", "0 - (event.net_before_charges - (event.ppn_in_sales - " + PPN_OF_SERVICE + " - " + PPN_OF_ROUNDING + "))"),
                ("'21200'", "0 - event.ppn_in_sales"),
-               ("'69100'", "event.pph_final"),
-               ("'21310'", "0 - event.pph_final"),
+               ("'69100'", PP55 + " ? event.pph_final : 0"),
+               ("'21310'", PP55 + " ? 0 - event.pph_final : 0"),
                ("'51100'", COGS_F),
                ("'11400'", "0 - " + COGS_F),
                ("'21400'", "event.deposit_used", {"party": "event.member"}),

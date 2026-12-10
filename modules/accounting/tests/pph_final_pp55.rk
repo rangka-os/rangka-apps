@@ -1,0 +1,75 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/test.json
+# PPh final 0,5% of PP 55 (tax_setting, month one rangka-os#330): without the setting, or with it off, an invoice books
+# no PPh final; with it on, a regular invoice books 0,5% of its revenue (subtotal less discount) on 6-9100 against
+# 2-1310, a down payment invoice (no revenue) books none, and a cancel reverses it. PP 55 is refused when last year's
+# turnover was above the limit.
+name: pph_final_pp55
+label: {id: 'PPh final 0,5% di faktur penjualan'}
+needs: [invoicing]
+today: '2026-11-16'
+records:
+  uom:
+    - {name: UOM-T1, uom_name: Karung}
+  customer:
+    - {name: CUST-T1, customer_name: Toko Uji Omzet, payment_days: 14}
+  item:
+    - {name: BRG-T1, item_name: Barang uji omzet, kind: service, stock_uom: UOM-T1, sales_uom: UOM-T1, rate: 340000}
+cases:
+  - name: tanpa pengaturan pajak faktur tidak mencatat PPh final
+    steps:
+      - create: sales_invoice
+        as: before
+        submit: true
+        set: {customer: CUST-T1, posting_date: $today, items: [{item: BRG-T1, qty: 20, rate: 340000}]}
+      - ledger: gl_entry
+        match: {voucher: $before, entry: post}
+        by: account
+        sum: amount
+        equals: {'11300': 7548000, '41100': -6800000, '21200': -748000}
+  - name: PP 55 ditolak bila omzet tahun lalu di atas batas
+    steps:
+      - create: tax_setting
+        error: Omzet tahun lalu di atas batas
+        set: {pph_final_pp55: true, prior_year_turnover: 5000000000}
+  - name: PP 55 menyala, faktur reguler mencatat 0,5% dari pendapatannya
+    steps:
+      - create: tax_setting
+        as: cfg
+        set: {pph_final_pp55: true, prior_year_turnover: 3600000000}
+      - check: cfg
+        fields: {key: usaha, turnover_limit: 4800000000}
+      - create: sales_invoice
+        as: inv
+        submit: true
+        set: {customer: CUST-T1, posting_date: $today, discount_amount: 100000, items: [{item: BRG-T1, qty: 25, rate: 340000}]}
+      - ledger: gl_entry
+        match: {voucher: $inv, entry: post}
+        by: account
+        sum: amount
+        equals: {'11300': 9324000, '41100': -8400000, '21200': -924000, '69100': 42000, '21310': -42000}
+      - create: sales_invoice
+        as: dp
+        submit: true
+        set: {customer: CUST-T1, posting_date: $today, kind: down_payment, items: [{item: BRG-T1, qty: 10, rate: 340000}]}
+      - ledger: gl_entry
+        match: {voucher: $dp, entry: post, account: '21310'}
+        by: account
+        sum: amount
+        equals: {}
+      - cancel: inv
+      - ledger: gl_entry
+        match: {voucher: $inv}
+        by: account
+        sum: amount
+        equals: {}
+  - name: PP 55 dimatikan, faktur berikutnya tanpa PPh final
+    steps:
+      - update: cfg
+        set: {pph_final_pp55: false}
+      - create: sales_invoice
+        as: after
+        submit: true
+        set: {customer: CUST-T1, posting_date: $today, items: [{item: BRG-T1, qty: 20, rate: 340000}]}
+      - count: gl_entry
+        match: {voucher: $after, account: '69100'}
+        equals: 0

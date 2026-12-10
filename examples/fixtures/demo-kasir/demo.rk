@@ -153,3 +153,6 @@ user:
   - {name: USR-003, full_name: Sari Contoh, role: cashier, email: sari.riau@contohwarung.test}
   - {name: USR-004, full_name: Tono Contoh, role: kitchen, email: tono.riau@contohwarung.test}
   - {name: USR-005, full_name: Wati Contoh, role: outlet_staff, email: wati.riau@contohwarung.test}
+# the shops pay PPh final 0,5% of their turnover (PP 55): every receipt books it (module accounting, tax_setting)
+tax_setting:
+  - {name: PJK-SET-01, key: usaha, pph_final_pp55: true, prior_year_turnover: 1200000000}

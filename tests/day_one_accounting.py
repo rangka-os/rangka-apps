@@ -47,6 +47,12 @@ def docs(api, model, where="docstatus == 1"):
     return rows(api, model, where) if has(api, model) else []
 
 
+def pp55(api):
+    """The business pays PPh final 0,5% (tax_setting.pph_final_pp55): only then do its sales book it (month one)."""
+    cfg = docs(api, "tax_setting", "key == 'usaha'")
+    return bool(cfg and cfg[0].get("pph_final_pp55"))
+
+
 def fifo_rows(api):
     """rangka-apps#168: the FIFO value of each move of an item valued FIFO, by stock move, and the FIFO difference of
     each document ((voucher_type, voucher) -> sum of fifo_value - move_value). The journals book these items at FIFO."""
@@ -79,11 +85,12 @@ def expected_pl(api, d0, d1):
     inm = lambda d: d0 <= (d or "") <= d1
     e = defaultdict(int)
     fifo, fdiff = fifo_rows(api)
+    final = pp55(api)
     for s in docs(api, "outlet_sales"):
         if inm(s["date"]):
             e["revenue"] += s["net_total"] - s["ppn_in_sales"]
             e["cogs"] += s["cogs_total"] - fdiff[("outlet_sales", s["name"])]
-            e["tax_expense"] += s["pph_final"]
+            e["tax_expense"] += s["pph_final"] if final else 0
     for s in docs(api, "pos_sale"):                     # a cashier receipt (module pos) books like a day of outlet_sales
         if inm(s["date"]):
             # PBJT is owed to the region; rounding books on 4-9400 net of its share of the PPN in the price
@@ -91,7 +98,7 @@ def expected_pl(api, d0, d1):
             e["revenue"] += s["grand_total"] - s["ppn_in_sales"] - s["pbjt"] - s["rounding"] + por
             e["other_income"] += s["rounding"] - por
             e["cogs"] += s["cogs_total"] - fdiff[("pos_sale", s["name"])]
-            e["tax_expense"] += s["pph_final"]
+            e["tax_expense"] += s["pph_final"] if final else 0
     for sh in docs(api, "pos_shift_close"):             # a shift's counted drawer: selisih kas (6-1300)
         if inm(sh["close_date"]):
             e["operating_expenses"] -= sh["cash_difference"]
@@ -104,6 +111,8 @@ def expected_pl(api, d0, d1):
     for i in docs(api, "sales_invoice"):
         if inm(i["posting_date"]) and i["kind"] == "regular":
             e["revenue"] += i["subtotal"] - i["discount_amount"]
+            # PPh final 0,5% of PP 55 on a regular invoice's revenue, when the business pays it (half up, as CEL round())
+            e["tax_expense"] += math.floor((i["subtotal"] - i["discount_amount"]) * 5 / 1000 + 0.5) if final else 0
     returns = {r["name"]: r for r in docs(api, "sales_return")}
     for p in docs(api, "payment"):
         if inm(p["payment_date"]) and p["direction"] == "receive" and p["method"] == "sales_return":
