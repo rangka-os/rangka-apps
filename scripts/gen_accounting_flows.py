@@ -147,7 +147,10 @@ PL = "({a}).startsWith('4') || ({a}).startsWith('5') || ({a}).startsWith('6')"
 # steps, if, lines [(account, amount, {per-line overrides: outlet, project, party, cc, against, bill_left, date})],
 # splits [dict(line: the posted line whose share moves, over: the rows, var, cc: the row's cost center, share: the
 # row's part of the line's amount (default: by row amount), key: a row key for the line number, cond: when the line
-# may move at all)]
+# may move at all)].
+# A posting started by a connector event instead of a submit (rangka-connectors#23: a Flip transfer reported done) sets
+# on (the event), idempotency, voucher_type and voucher (CEL: the record the lines belong to, found by its extra steps),
+# guard (CEL that every line also needs: the record found, not posted yet) and reverse=False (no cancel to reverse).
 POSTINGS = {
     "sales_invoice": dict(
         label="Jurnal faktur penjualan", date="event.posting_date", outlet="event.outlet", project="event.project",
@@ -418,6 +421,25 @@ POSTINGS = {
         # module reimbursement: an approved claim paid back from cash or bank settles what was owed to the employee.
         lines=[("'21510'", "event.amount"),
                ("event.method == 'cash' ? '11100' : '11200'", "0 - event.amount")]),
+    "payout_line": dict(
+        label="Jurnal transfer keluar Flip", on="flip.disbursement_done", cond="event.paid_out == true",
+        idempotency="string(event.payout_ref) + ':gl'",
+        description="Saat Flip mengabarkan transfer gaji atau pemasok diterima, uangnya keluar dari bank di pembukuan: utang gaji berkurang, dan biaya transfer Flip masuk beban.",
+        extra=["  - find: payout_line", "    where: \"event.external_id != null && name == event.external_id\"", "    as: l",
+               "  - find_all: gl_entry",
+               "    where: \"l != null && voucher_type == 'payout_line' && voucher == l.name && entry == 'post'\"", "    as: booked"],
+        voucher_type="'payout_line'", voucher="l.name", guard="l != null && size(booked) == 0",
+        date=("event.done_at != null && event.done_at.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}') && !event.done_at.startsWith('0000')"
+              " ? event.done_at.substring(0, 10) : today()"),
+        party="l.kind == 'supplier' ? l.vendor : l.worker", cc="l.cost_center", reverse=False,
+        # module payouts: Flip pays from the business's Flip deposit, kept on 1-1200 Bank (a top-up from the bank account
+        # moves money within 1-1200). A payroll line pays the net pay the payroll close credited to 2-1500 Utang upah; a
+        # supplier line's Utang usaha is cleared by the payment it drafts (submitted by finance, gl_payment_post), so only
+        # its fee is booked here. Flip's fee for every paid line is Biaya admin pembayaran. A cancelled transfer moves no
+        # money (amount and fee are back in the deposit) and books nothing.
+        lines=[("'21500'", "l.kind == 'payroll' ? l.amount : 0"),
+               ("'61200'", "event.fee != null ? event.fee : 0"),
+               ("'11200'", "0 - ((l.kind == 'payroll' ? l.amount : 0) + (event.fee != null ? event.fee : 0))")]),
     "rental_booking": dict(
         label="Jurnal deposit sewa", date="event.booking_date", party="event.customer",
         # The deposit received when the booking is made is the customer's money held (uang muka pelanggan), not revenue.
@@ -509,9 +531,11 @@ def post_flow(model, p):
            f"label: {{id: {p['label']}}}"]
     if p.get("description"):   # the owner's sentence in Proses bisnis (contract 0060)
         out.append(f"description: {{id: '{p['description']}'}}")
-    out += [f"on: {model}.submitted"]
+    out += [f"on: {p.get('on', model + '.submitted')}"]
     if p.get("cond"):
         out.append(f"if: {q(p['cond'])}")
+    if p.get("idempotency"):
+        out.append(f"idempotency: {q(p['idempotency'])}")
     out.append("steps:")
     out += p.get("extra", [])
     out += LOCK
@@ -522,14 +546,15 @@ def post_flow(model, p):
     for i, ln in enumerate(p["lines"], 1):
         acct, amt = ln[0], ln[1]
         own = ln[2] if len(ln) > 2 else {}       # per-line overrides of outlet/project/party ('' = none)
+        guard = f"{p['guard']} && " if p.get("guard") else ""
         out += ["  - create: gl_entry",
-                f"    if: {q('(' + amt + ') != 0')}",
+                f"    if: {q(guard + '(' + amt + ') != 0')}",
                 "    set:",
                 f"      posting_date: {q(own.get('date', p['date']))}",
                 f"      account: {q(acct)}",
                 f"      amount: {q(amt)}",
-                "      voucher_type: event.model",
-                "      voucher: event.name",
+                f"      voucher_type: {q(p['voucher_type']) if p.get('voucher_type') else 'event.model'}",
+                f"      voucher: {q(p['voucher']) if p.get('voucher') else 'event.name'}",
                 "      entry: \"'post'\"",
                 f"      line: \"'{i}'\""]
         for f in ("outlet", "project", "party", "against", "bill_left"):
@@ -697,13 +722,14 @@ def main():
     for model, p in POSTINGS.items():
         with open(os.path.join(FLOWS, f"gl_{model}_post.rk"), "w") as fh:
             fh.write(post_flow(model, p))
-        with open(os.path.join(FLOWS, f"gl_{model}_reverse.rk"), "w") as fh:
-            fh.write(reverse_flow(model, p))
+        if p.get("reverse", True):
+            with open(os.path.join(FLOWS, f"gl_{model}_reverse.rk"), "w") as fh:
+                fh.write(reverse_flow(model, p))
     src = open(MODEL).read()
     start, end = "    # accounts:begin\n", "    # accounts:end\n"
     a, b = src.index(start) + len(start), src.index(end)
     open(MODEL, "w").write(src[:a] + account_options() + "\n" + src[b:])
-    print(f"{2 * len(POSTINGS)} flows, {len(ACCOUNTS)} accounts")
+    print(f"{sum(2 if p.get('reverse', True) else 1 for p in POSTINGS.values())} flows, {len(ACCOUNTS)} accounts")
 
 
 if __name__ == "__main__":

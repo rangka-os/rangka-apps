@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: accounting
-version: 1.10.0
+version: 1.11.0
 title: {id: Akuntansi, en: Accounting}
 summary:
   id: Jurnal, saldo awal, tutup buku dan laporan keuangan dari transaksi yang sudah dicatat.
@@ -22,5 +22,9 @@ icon: book-2-line
 # 1.10: purchase returns (rangka-apps#170, docs/purchasing.md, procurement 1.7): gl_purchase_return_post books the stock
 # that left (FIFO where valued FIFO), the nota retur off Utang usaha and PPN masukan (billed goods) or Utang belum
 # ditagih (goods not billed yet), and the purchase price returned less the stock value on 5-1200.
+# 1.11: payouts through Flip (rangka-connectors#23, module payouts, docs/payouts.md): gl_payout_line_post books a
+# transfer Flip reports done (flip.disbursement_done, not a submit): a payroll line's net pay off 2-1500 Utang upah and
+# Flip's fee on 6-1200, against 1-1200 Bank (the Flip deposit); a supplier line books its fee only (its payment clears
+# Utang usaha). Nothing is reversed: a done transfer is never undone.
 requires: {rangka: '>=0.5', users: ^1.2}
-optional: {contacts: ^1.0, outlets: ^1.0, invoicing: ^1.0, payments: ^1.0, procurement: ^1.7, stock: ^1.7, outlet_sales: ^1.0, projects: ^1.0, delivery: ^1.0, production: ^1.0, consignment: ^1.0, rental: ^1.0, pos: ^1.0, fixed_assets: ^1.0, loyalty: ^1.0, reimbursement: ^1.0}
+optional: {contacts: ^1.0, outlets: ^1.0, invoicing: ^1.0, payments: ^1.0, procurement: ^1.7, stock: ^1.7, outlet_sales: ^1.0, projects: ^1.0, delivery: ^1.0, production: ^1.0, consignment: ^1.0, rental: ^1.0, pos: ^1.0, fixed_assets: ^1.0, loyalty: ^1.0, reimbursement: ^1.0, payouts: ^1.0}
