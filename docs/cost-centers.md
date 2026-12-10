@@ -45,7 +45,8 @@ outlet's):
 | `purchase_return` (rangka-apps#170) | `cost_center` | the bill's it reduces, else empty |
 | `expense_claim` | `cost_center` | project's |
 | `payroll_run` (`payroll_close` copies it; the close's outlet is the run's) | `cost_center`; `payroll_profile.cost_center` per worker, copied to `payslip.cost_center` | project's (client run) |
-| `timesheet`, `project_expense` | `cost_center` (hidden, computed) | the project's |
+| `timesheet` | `cost_center` (hidden, computed) | its project task's (`project_task.cost_center`, itself defaulted from the project; [docs/project-tasks.md](project-tasks.md)), else the project's |
+| `project_expense` | `cost_center` (hidden, computed) | the project's |
 | `fixed_asset` | `cost_center`; the register row (`asset_book`) keeps it, else its outlet's, and passes it to `depreciation_line` and `asset_disposal` | project's |
 
 Every other posting document (cashier receipts and shift closes, outlet sales and takings, stock documents, goods
