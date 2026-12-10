@@ -1,0 +1,74 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/test.json
+# Opening balances of a business starting in Rangka (month one, rangka-os#330): an invoice of the old books still owed
+# (sales_invoice kind opening) and a bill still owed (vendor_bill posting opening) carry no PPN and book their balance
+# against Ekuitas saldo awal, so they are collected and paid like any document without a sale or a purchase in the
+# period; Saldo awal takes last month's taxes and BPJS owed.
+name: saldo_awal_dokumen
+label: {id: 'Saldo awal piutang, utang dan pajak'}
+needs: [invoicing, procurement, payments]
+today: '2026-11-01'
+records:
+  uom:
+    - {name: UOM-SA1, uom_name: Unit uji saldo}
+  customer:
+    - {name: CUST-SA1, customer_name: Warung Uji Saldo, payment_days: 14}
+  vendor:
+    - {name: VND-SA1, vendor_name: PT Uji Saldo Pemasok, pkp: true, payment_days: 30}
+  item:
+    - {name: BRG-SA1, item_name: Saldo tagihan lama, kind: service, stock_uom: UOM-SA1, sales_uom: UOM-SA1, rate: 0}
+cases:
+  - name: faktur saldo awal tanpa PPN, piutang lawan ekuitas saldo awal
+    steps:
+      - create: sales_invoice
+        as: inv
+        submit: true
+        set: {kind: opening, customer: CUST-SA1, posting_date: '2026-10-31', items: [{item: BRG-SA1, qty: 1, rate: 11100000}]}
+      - check: inv
+        fields: {tax_rate: 0, ppn: 0, grand_total: 11100000, outstanding: 11100000}
+      - ledger: gl_entry
+        match: {voucher: $inv, entry: post}
+        by: account
+        sum: amount
+        equals: {'11300': 11100000, '31900': -11100000}
+      - create: sales_invoice
+        set: {kind: opening, customer: CUST-SA1, posting_date: '2026-10-31', tax_rate: 12, items: [{item: BRG-SA1, qty: 1, rate: 1000000}]}
+        error: opening_is_balance_only
+  - name: pembayaran pelanggan melunasi faktur saldo awal
+    steps:
+      - create: payment
+        as: pay
+        submit: true
+        set: {direction: receive, customer: CUST-SA1, method: transfer, amount: 11100000, allocations: [{sales_invoice: $inv, amount: 11100000}]}
+      - check: inv
+        fields: {outstanding: 0}
+  - name: tagihan saldo awal tanpa PPN, ekuitas saldo awal lawan utang usaha
+    steps:
+      - create: vendor_bill
+        as: bill
+        submit: true
+        force: true
+        set: {vendor: VND-SA1, posting: opening, bill_no: OLD-1, bill_date: '2026-10-25', items: [{item: BRG-SA1, qty: 1, rate: 20000000}]}
+      - check: bill
+        fields: {tax_rate: 0, ppn: 0, outstanding: 20000000, due_date: '2026-11-24'}
+      - ledger: gl_entry
+        match: {voucher: $bill, entry: post}
+        by: account
+        sum: amount
+        equals: {'31900': 20000000, '21100': -20000000}
+      - create: vendor_bill
+        set: {vendor: VND-SA1, posting: opening, bill_no: OLD-2, bill_date: '2026-10-25', tax_rate: 12, items: [{item: BRG-SA1, qty: 1, rate: 1000000}]}
+        error: opening_is_balance_only
+  - name: saldo awal membawa pajak dan BPJS bulan lalu
+    steps:
+      - create: opening_balance
+        as: ob
+        submit: true
+        set: {opening_date: '2026-10-31', cash: 5000000, bank: 150000000, paid_in_capital: 100000000, ppn_payable: 3300000, pph21_payable: 450000,
+              pph_final_payable: 150000, bpjs_payable: 2100000}
+      - check: ob
+        fields: {opening_equity: 49000000}
+      - ledger: gl_entry
+        match: {voucher: $ob, entry: post}
+        by: account
+        sum: amount
+        equals: {'11100': 5000000, '11200': 150000000, '31100': -100000000, '21200': -3300000, '21320': -450000, '21310': -150000, '21600': -2100000, '31900': -49000000}

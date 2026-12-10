@@ -71,7 +71,7 @@ fields:
     type: percent
     label: {id: Tarif PPN}
     help: {id: 'Dari pesanan pembelian bila ada, bila tidak dari config tax.ppn_rate; 0 bila pemasok bukan PKP. Tersimpan di dokumen.'}
-    default: "purchase_order != '' ? purchase_order.tax_rate : (vendor.pkp ? tax.ppn_rate : 0)"
+    default: "posting == 'opening' ? 0 : (purchase_order != '' ? purchase_order.tax_rate : (vendor.pkp ? tax.ppn_rate : 0))"
   # Not read_only: a generic amend zeroes read-only fields, and a zero dpp_den would break ppn (kernel follow-up).
   - {name: dpp_num, type: int, label: {id: DPP nilai lain (pembilang)}, default: "purchase_order != '' ? purchase_order.dpp_num : tax.dpp_num"}
   - {name: dpp_den, type: int, label: {id: DPP nilai lain (penyebut)}, default: "purchase_order != '' ? purchase_order.dpp_den : tax.dpp_den"}
@@ -167,6 +167,10 @@ fields:
       - {value: project, label: {id: Biaya proyek}}
       - {value: expense, label: {id: Beban operasional}}
       - {value: asset, label: {id: Aset tetap}}
+      # month one (rangka-os#330): what the business still owed a supplier on a bill of the old books when it starts in
+      # Rangka. Paid like any bill; no PPN of its own (credited before); the journal books Ekuitas saldo awal (3-1900)
+      # against Utang usaha.
+      - {value: opening, label: {id: Saldo awal utang}}
   - name: expense_account
     type: select
     label: {id: Akun beban}
@@ -214,6 +218,10 @@ rules:
     on: save
     check: (posting != 'project' || project != '') && (project == '' || posting == 'project' || posting == null)
     message: {id: 'Tagihan dengan proyek dicatat sebagai biaya proyek, dan biaya proyek perlu proyeknya'}
+  - name: opening_is_balance_only
+    on: save
+    check: "posting != 'opening' || (tax_rate == 0 && pph23_amount == 0 && purchase_order == '' && goods_receipt == '' && project == '' && (currency == '' || currency == 'IDR'))"
+    message: {id: 'Tagihan saldo awal hanya berisi sisa utang lama dalam rupiah: tanpa PPN, PPh 23, PO, penerimaan barang atau proyek'}
   - name: pph23_rate_range
     on: save
     check: pph23_rate >= 0 && pph23_rate <= 100

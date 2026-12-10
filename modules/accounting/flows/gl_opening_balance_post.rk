@@ -120,13 +120,57 @@ steps:
       line: "'10'"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - create: gl_entry
-    if: "(0 - (event.cash + event.bank + event.receivable + event.inventory + event.fixed_assets - event.accumulated_depreciation - event.payable - event.bank_loan - event.other_liabilities - event.paid_in_capital)) != 0"
+    if: "(0 - (event.cash + event.bank + event.receivable + event.inventory + event.fixed_assets - event.accumulated_depreciation - event.payable - event.bank_loan - event.other_liabilities - event.paid_in_capital - event.ppn_payable - event.pph21_payable - event.pph_final_payable - event.bpjs_payable)) != 0"
     set:
       posting_date: "event.opening_date"
       account: "'31900'"
-      amount: "0 - (event.cash + event.bank + event.receivable + event.inventory + event.fixed_assets - event.accumulated_depreciation - event.payable - event.bank_loan - event.other_liabilities - event.paid_in_capital)"
+      amount: "0 - (event.cash + event.bank + event.receivable + event.inventory + event.fixed_assets - event.accumulated_depreciation - event.payable - event.bank_loan - event.other_liabilities - event.paid_in_capital - event.ppn_payable - event.pph21_payable - event.pph_final_payable - event.bpjs_payable)"
       voucher_type: event.model
       voucher: event.name
       entry: "'post'"
       line: "'11'"
+      lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - create: gl_entry
+    if: "(0 - event.ppn_payable) != 0"
+    set:
+      posting_date: "event.opening_date"
+      account: "'21200'"
+      amount: "0 - event.ppn_payable"
+      voucher_type: event.model
+      voucher: event.name
+      entry: "'post'"
+      line: "'12'"
+      lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - create: gl_entry
+    if: "(0 - event.pph21_payable) != 0"
+    set:
+      posting_date: "event.opening_date"
+      account: "'21320'"
+      amount: "0 - event.pph21_payable"
+      voucher_type: event.model
+      voucher: event.name
+      entry: "'post'"
+      line: "'13'"
+      lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - create: gl_entry
+    if: "(0 - event.pph_final_payable) != 0"
+    set:
+      posting_date: "event.opening_date"
+      account: "'21310'"
+      amount: "0 - event.pph_final_payable"
+      voucher_type: event.model
+      voucher: event.name
+      entry: "'post'"
+      line: "'14'"
+      lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - create: gl_entry
+    if: "(0 - event.bpjs_payable) != 0"
+    set:
+      posting_date: "event.opening_date"
+      account: "'21600'"
+      amount: "0 - event.bpjs_payable"
+      voucher_type: event.model
+      voucher: event.name
+      entry: "'post'"
+      line: "'15'"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"

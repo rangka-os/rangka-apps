@@ -27,6 +27,11 @@ fields:
       - {value: regular, label: {id: Reguler}}
       - {value: down_payment, label: {id: Uang muka (DP)}}
       - {value: retention, label: {id: Retensi}}
+      # month one (rangka-os#330): what a customer still owed on an invoice of the old books when the business starts
+      # in Rangka. It is collected and aged like any invoice, but it is no sale of this period: no PPN (the faktur was
+      # reported before), no revenue; the journal books the receivable against Ekuitas saldo awal (3-1900), and Coretax
+      # and the PPN recap leave it out.
+      - {value: opening, label: {id: Saldo awal piutang}}
   - name: customer
     type: link
     to: customer
@@ -138,7 +143,7 @@ fields:
     type: percent
     label: {id: Tarif PPN}
     help: {id: 'Dari pengaturan pajak; 0 bila bukan PKP atau faktur retensi. Hanya pemilik atau bagian keuangan yang dapat mengubahnya.'}
-    default: "kind == 'retention' ? 0 : (tax.pkp ? tax.ppn_rate : 0)"
+    default: "kind == 'retention' || kind == 'opening' ? 0 : (tax.pkp ? tax.ppn_rate : 0)"
     read_only_for: [sales_manager, sales_rep, field_sales, head_office, project_admin]
   # the legal ground of a PKP invoice at 0% (card t_3106eb6c): without one the PPN owed would leave the Coretax XML
   # unnoticed. Export of BKP/JKP is 0% (UU PPN Pasal 7 ayat 2); not subject to PPN (Pasal 4A) or no delivery carries
@@ -148,7 +153,7 @@ fields:
     type: select
     label: {id: Dasar tarif PPN 0}
     help: {id: 'Wajib bila perusahaan PKP mengisi tarif PPN 0. Diisi pemilik atau bagian keuangan.'}
-    depends_on: tax_rate == 0 && kind != 'retention'
+    depends_on: tax_rate == 0 && kind != 'retention' && kind != 'opening'
     read_only_for: [sales_manager, sales_rep, field_sales, head_office, project_admin]
     options:
       - {value: export, label: {id: 'Ekspor BKP/JKP (PPN 0%, Pasal 7 ayat 2)'}}
@@ -497,7 +502,7 @@ rules:
     message: {id: Tarif PPN atau faktor DPP tidak valid}
   - name: facility_needs_kind
     on: save
-    check: "!tax.pkp || kind == 'retention' || tax_rate > 0 || (tax_rate_reason != 'exempt' && tax_rate_reason != 'not_collected') || coretax_facility != ''"
+    check: "!tax.pkp || kind == 'retention' || kind == 'opening' || tax_rate > 0 || (tax_rate_reason != 'exempt' && tax_rate_reason != 'not_collected') || coretax_facility != ''"
     message: {id: 'PPN dibebaskan atau tidak dipungut: pilih fasilitasnya (untuk kode dan cap fasilitas faktur pajak)'}
   - name: facility_matches_reason
     on: save
@@ -511,7 +516,7 @@ rules:
   # ppn read the rate), so raising the rate never trips over the hidden field (audit zero-rate N2)
   - name: zero_rate_needs_reason
     on: save
-    check: "!tax.pkp || kind == 'retention' || tax_rate > 0 || tax_rate_reason != ''"
+    check: "!tax.pkp || kind == 'retention' || kind == 'opening' || tax_rate > 0 || tax_rate_reason != ''"
     message: {id: 'Faktur PKP bertarif PPN 0 perlu dasar (ekspor, dibebaskan, tidak dipungut, bukan objek). Diisi pemilik atau bagian keuangan'}
   # the rate is at most the company's (tax.ppn_rate): lower rates are lawful (PPN besaran tertentu, an earlier
   # statutory 10% or 11%), a higher one only inflates the PPN, e.g. a typed 100% (audit tax-fields N2; card t_81bc5551)
@@ -569,6 +574,11 @@ rules:
     on: save
     check: retention_percent >= 0 && retention_percent <= 20
     message: {id: Retensi antara 0 dan 20 persen}
+  # an opening invoice is the balance of an old invoice: no PPN, PPh 23, retention or down payment of its own
+  - name: opening_is_balance_only
+    on: save
+    check: "kind != 'opening' || (tax_rate == 0 && !pph23_applies && retention_percent == 0 && down_payment == 0 && dp_invoice == '' && project == '' && customer_order == '')"
+    message: {id: 'Faktur saldo awal hanya berisi sisa tagihan lama: tanpa PPN, PPh 23, retensi, uang muka, proyek atau pesanan'}
   - name: dpp_not_negative
     on: save
     check: dpp >= 0
@@ -584,7 +594,7 @@ approvals:
   # amending a finance export invoice; finance and the owner approve their own (an export at 0%, a pre-2025 document)
   - name: ppn_rate_differs
     on: submit
-    when: "tax.pkp && kind != 'retention' && (tax_rate != tax.ppn_rate || dpp_num * tax.dpp_den != tax.dpp_num * dpp_den)"
+    when: "tax.pkp && kind != 'retention' && kind != 'opening' && (tax_rate != tax.ppn_rate || dpp_num * tax.dpp_den != tax.dpp_num * dpp_den)"
     approvers: [finance_manager]
     label: {id: 'Tarif PPN atau DPP berbeda dari pengaturan pajak: perlu persetujuan keuangan', en: 'PPN rate or DPP differs from the tax settings: finance approval'}
   # The PPN base is finance's too (cards t_98c8d504, t_aeea3903; audit invoice-tax-lock F3/F6). A field lock is not

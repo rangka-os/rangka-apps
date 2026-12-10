@@ -113,9 +113,11 @@ AFTER_LOCK = ("locks.size() > 0 && {d} <= locks[0].closed_until"
 # expense account chosen.
 BILL_KIND = ("(event.posting != null ? event.posting : (event.project != '' ? 'project'"
              " : ((event.goods_receipt != '' || event.purchase_order != '') && app_installed('stock') ? 'stock' : 'expense')))")
+# An opening bill (month one, rangka-os#330: the balance of a bill of the old books) is owed against Ekuitas saldo awal.
 BILL_DEBIT = ("(" + BILL_KIND + ") == 'project' ? '51400' : ((" + BILL_KIND + ") == 'stock' ? '21150'"
               " : ((" + BILL_KIND + ") == 'asset' ? '12100'"
-              " : (event.expense_account != null ? event.expense_account : '61900')))")
+              " : ((" + BILL_KIND + ") == 'opening' ? '31900'"
+              " : (event.expense_account != null ? event.expense_account : '61900'))))")
 # A business that is not PKP cannot credit input PPN: it is part of the cost (goods: HPP, as the receipt valued the
 # stock without it; a fixed asset: its cost, shared over the assets of the bill by flow asset_from_vendor_bill).
 BILL_PPN = "tax.pkp ? '11500' : ((" + BILL_KIND + ") == 'stock' ? '51100' : (" + BILL_DEBIT + "))"
@@ -176,12 +178,13 @@ POSTINGS = {
         label="Jurnal faktur penjualan", date="event.posting_date", outlet="event.outlet", project="event.project",
         party="event.customer", cc="event.cost_center",
         # Piutang (net bill), retensi and PPh 23 held by the customer, down payment taken back; against revenue
-        # (a DP invoice: uang muka pelanggan, a retention invoice: piutang retensi) and PPN.
+        # (a DP invoice: uang muka pelanggan, a retention invoice: piutang retensi, an opening invoice: Ekuitas saldo
+        # awal, month one rangka-os#330) and PPN.
         lines=[("'11300'", "event.amount_due"),
                ("'11320'", "event.retention_amount"),
                ("'11510'", "event.pph23_amount"),
                ("'21400'", "event.down_payment"),
-               ("event.kind == 'down_payment' ? '21400' : (event.kind == 'retention' ? '11320' : '41100')",
+               ("event.kind == 'down_payment' ? '21400' : (event.kind == 'retention' ? '11320' : (event.kind == 'opening' ? '31900' : '41100'))",
                 "0 - (event.subtotal - event.discount_amount)"),
                ("'21200'", "0 - event.ppn")],
         # rangka-apps#166: a line with its own cost center takes its share of the revenue (line 5, net of the header
@@ -554,7 +557,12 @@ POSTINGS = {
                ("'21900'", "0 - event.other_liabilities"), ("'31100'", "0 - event.paid_in_capital"),
                ("'31900'", "0 - (event.cash + event.bank + event.receivable + event.inventory + event.fixed_assets"
                             " - event.accumulated_depreciation - event.payable - event.bank_loan"
-                            " - event.other_liabilities - event.paid_in_capital)")]),
+                            " - event.other_liabilities - event.paid_in_capital"
+                            " - event.ppn_payable - event.pph21_payable - event.pph_final_payable - event.bpjs_payable)"),
+               # month one (rangka-os#330): the last month's taxes and BPJS of the old books, lines 12 to 15 so the
+               # earlier lines keep their numbers
+               ("'21200'", "0 - event.ppn_payable"), ("'21320'", "0 - event.pph21_payable"),
+               ("'21310'", "0 - event.pph_final_payable"), ("'21600'", "0 - event.bpjs_payable")]),
 }
 REVERSE_SLOTS = max(len(p.get("lines", [])) for p in POSTINGS.values())
 

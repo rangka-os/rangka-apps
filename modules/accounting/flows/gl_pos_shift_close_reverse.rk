@@ -254,6 +254,23 @@ steps:
       against: posts[13].against
       cost_center: posts[13].cost_center
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - create: gl_entry
+    if: posts.size() > 14
+    set:
+      posting_date: posts[14].posting_date
+      account: posts[14].account
+      amount: 0 - posts[14].amount
+      voucher_type: posts[14].voucher_type
+      voucher: posts[14].voucher
+      entry: "'reverse'"
+      line: posts[14].line
+      reverses: posts[14].name
+      outlet: posts[14].outlet
+      project: posts[14].project
+      party: posts[14].party
+      against: posts[14].against
+      cost_center: posts[14].cost_center
+      lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - find: pos_shift
     where: name == event.shift
     as: reopened

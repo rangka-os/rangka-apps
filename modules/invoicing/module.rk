@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: invoicing
-version: 1.15.0
+version: 1.16.0
 title: {id: Faktur, en: Invoicing}
 summary:
   id: Buat faktur penjualan, pilih cara bayar termasuk QRIS, dan kirim pengingat tagihan.
@@ -9,6 +9,9 @@ category: sales
 icon: bill-line
 requires: {rangka: '>=0.5', users: ^1.0, contacts: ^1.0, catalogue: ^1.5}
 optional: {outlets: ^1.0, tax_id: ^1.0, currency: ^1.0, orders: ^1.0, projects: ^1.0, delivery: ^1.0, accounting: ^1.8}
+# 1.16 (rangka-os#330, month one): sales_invoice kind opening (Saldo awal piutang), the balance of an invoice of the old
+# books: collected and aged like any invoice, without PPN or revenue (the accounting module books it against Ekuitas
+# saldo awal), and left out of Coretax and the PPN recap.
 # ledger.post_receivable is a core hook; this one is semantics fixed in docs/kernel-hooks.md.
 # invoicing.from_order is declared by the orders module, where the make_invoice action lives.
 hooks: [invoicing.reverse_receivable]

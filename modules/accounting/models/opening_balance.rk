@@ -26,18 +26,24 @@ fields:
   - {name: accumulated_depreciation, type: currency, label: {id: Akumulasi penyusutan}, default: '0'}
   - {name: payable, type: currency, label: {id: Utang usaha belum dibayar}, default: '0'}
   - {name: bank_loan, type: currency, label: {id: Utang bank}, default: '0'}
+  # month one (rangka-os#330): the taxes and BPJS of the last month of the old books, paid in the first month here
+  # (cash_entry): PPN kurang bayar, PPh 21 and PPh final withheld or owed, BPJS contributions not deposited yet
+  - {name: ppn_payable, type: currency, label: {id: Utang PPN (kurang bayar)}, default: '0'}
+  - {name: pph21_payable, type: currency, label: {id: Utang PPh 21}, default: '0'}
+  - {name: pph_final_payable, type: currency, label: {id: Utang PPh final}, default: '0'}
+  - {name: bpjs_payable, type: currency, label: {id: Utang BPJS}, default: '0'}
   - {name: other_liabilities, type: currency, label: {id: Utang lain-lain}, default: '0'}
   - {name: paid_in_capital, type: currency, label: {id: Modal disetor}, default: '0'}
   - name: opening_equity
     type: currency
     label: {id: Ekuitas saldo awal (selisih)}
-    compute: cash + bank + receivable + inventory + fixed_assets - accumulated_depreciation - payable - bank_loan - other_liabilities - paid_in_capital
+    compute: cash + bank + receivable + inventory + fixed_assets - accumulated_depreciation - payable - bank_loan - ppn_payable - pph21_payable - pph_final_payable - bpjs_payable - other_liabilities - paid_in_capital
     in_list: true
   - {name: notes, type: text, label: {id: Catatan}}
 rules:
   - name: amounts_not_negative
     on: save
-    check: cash >= 0 && bank >= 0 && receivable >= 0 && inventory >= 0 && fixed_assets >= 0 && accumulated_depreciation >= 0 && payable >= 0 && bank_loan >= 0 && other_liabilities >= 0 && paid_in_capital >= 0
+    check: cash >= 0 && bank >= 0 && receivable >= 0 && inventory >= 0 && fixed_assets >= 0 && accumulated_depreciation >= 0 && payable >= 0 && bank_loan >= 0 && ppn_payable >= 0 && pph21_payable >= 0 && pph_final_payable >= 0 && bpjs_payable >= 0 && other_liabilities >= 0 && paid_in_capital >= 0
     message: {id: Isi saldo sebagai angka positif; arah debit dan kredit diatur otomatis}
   - name: depreciation_within_assets
     on: save

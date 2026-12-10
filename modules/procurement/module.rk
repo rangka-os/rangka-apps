@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: procurement
-version: 1.7.0
+version: 1.8.0
 title: {id: Pembelian, en: Procurement}
 summary:
   id: Permintaan dan pesanan pembelian, barang datang dan tagihan pemasok.
@@ -16,6 +16,8 @@ optional: {outlets: ^1.0, currency: ^1.0, stock: ^1.8, projects: ^1.0, fixed_ass
 # perbandingan_penawaran, and purchase_return (stock out with reason return_out, stock 1.8; its nota retur reduces the
 # bill it names through payments.allocate and payments.unallocate, declared here as the return uses them: the kernel
 # hooks read the document's direction, vendor, amount and allocation rows, not the payment model).
+# 1.8 (rangka-os#330, month one): vendor_bill posting opening (Saldo awal utang), the balance of a bill of the old books,
+# without PPN, PO or receipt; the accounting module books it against Ekuitas saldo awal.
 hooks: [procurement.make_po, procurement.receive, procurement.post_payable, procurement.reverse_payable, stock.reverse_moves, payments.allocate, payments.unallocate]
 # What this module tells people (contract 0066 §1.1). reorder_draft: flow reorder_draft_po made a draft purchase order
 # for items below their reorder level; only roles that may read purchase orders are told.
