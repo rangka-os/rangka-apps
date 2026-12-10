@@ -159,6 +159,27 @@ Flow: `purchase_request` -> `purchase_order` -> `goods_receipt` -> `vendor_bill`
   Without the stock module installed (no `stock_move` model) the hook returns a message and writes nothing, so the receipt is only a document.
 - `stock.reverse_moves` is not a core hook, so `modules/procurement/module.rk` lists it in `hooks:`.
 
+### `purchase_return`: `stock.post_moves` + `payments.allocate` on submit, `stock.reverse_moves` + `payments.unallocate` on cancel (procurement 1.7, rangka-apps#170)
+- **Stock:** a declared document (`stock:` block, contract 0021): every line goes out of `outlet` with reason
+  `return_out` (stock 1.8), valued at the outlet's moving average; `cogs` per line and `stock_value` as `cogs_total`.
+  FIFO items take their oldest layers through the stock module's flow; the cancel reverses the moves at their own value
+  and the FIFO flow puts the same layer uses back ([stock-valuation.md](stock-valuation.md)).
+- **Payable:** the nota retur is applied to the bill it names with the payments hooks, which read only the document's
+  `direction` (`pay`, computed), `vendor`, `amount` (the allocation rows' sum) and `allocations` rows (`vendor_bill`,
+  `amount`, `applied_idr`): the bill's `paid_amount` and the vendor's `outstanding` move by `return_total`, refused
+  `409 over_allocation` above the bill's stored outstanding, `not_submitted` or `wrong_party` as for a payment. The row
+  is written by flow `purchase_return_allocation` on every save of the draft (one row for `return_total` when
+  `vendor_bill` is set, none otherwise; submit rule `allocation_matches`). A return without a bill moves no payable
+  (the goods are not billed yet; module accounting books it off Utang belum ditagih). `payments.unallocate` gives the
+  same amount back on cancel. The bill cannot be cancelled while the return reduces it (`409 has_payments`, its
+  `paid_amount` includes the return), exactly as when a payment pays it.
+- **Declared in** `modules/procurement/module.rk` `hooks:` (both payments hooks), as procurement does not require the
+  payments module: without it no `payment_allocation` model exists, the hook writes no `applied_idr` and
+  `payments.unallocate` gives back each row's `amount`, which a submitted return cannot change.
+- **Guards (flows, procurement_guard):** `purchase_return_guard` refuses a submit when the live returns of one goods
+  receipt would send back more of an item than it brought in (the rule `within_receipt` sees one return only);
+  `goods_receipt_return_guard` refuses to cancel a goods receipt a live return names.
+
 ### Not checkable in a rule
 - A `packing` must belong to the line's `item` (`uom_conversion.item == item`): CEL does not evaluate link lookups inside `map`, so no model rule can check it. **Not built:** no hook checks it (`packing_mismatch` does not exist in the kernel); a mismatched packing is only caught when someone reads the stock quantities.
 - A vendor's `bill_no` should be unique per vendor; **Not built:** `procurement.post_payable` does not check it (`duplicate_bill` does not exist in the kernel).

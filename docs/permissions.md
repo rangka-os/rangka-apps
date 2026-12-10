@@ -65,9 +65,12 @@ outlet_supervisor): their flows create guard records only those roles are grante
 | purchase_request | | | all | r c w s | all | r c w s | |
 | purchase_order | | r p | all | | all | | |
 | vendor_bill (finance exports it for the Coretax BPPU file) | | r s e p | all | | all | | |
+| supplier_rfq, supplier_quotation (rangka-apps#170; workflow: Kirim ke pemasok, Terima penawaran, Pilih penawaran ini, Tutup, Batalkan by purchasing and head office) | | r p | all | | all | | |
+| purchase_return (warehouse_staff: r p, the nota retur to hand over) | | r e p | all | | all | | |
+| procurement_guard (never stored; a flow's refusal on a purchase return's submit or a goods receipt's cancel) | | | c | | c | | |
 | tax_period (Coretax downloads: an export of the period's invoices and bills) | | r c w d e p | | | r c w d e p | | |
 | goods_receipt | | | all | | all + i (`opening_stock` import) | r c w s | |
-| stock_move, stock_balance (written by hooks only; sales_manager reads the moves of delivery notes and sales returns, for the accounting flow of a return) | r (stock_move only) | | | | r e | r | |
+| stock_move, stock_balance (written by hooks only; sales_manager reads the moves of delivery notes and sales returns, purchasing those of purchase returns, for the accounting flow of a return) | r (stock_move only) | | r (stock_move only) | | r e | r | |
 | stock_transfer | | | | | all | r | |
 | stock_reorder (written by flows `stock_low_alert` and `reorder_draft_po` only; docs/automation.md) | | | r e | | r e | | |
 | business_summary, summary_setting (the owner's summaries and their switches: `permissions: []`, no role) | | | | | | | |

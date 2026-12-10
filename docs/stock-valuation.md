@@ -51,8 +51,8 @@ Quantities are rounded to 6 decimals half away from zero, as the kernel rounds t
 **Order.** Layers are consumed in the order they were opened (their name, a counter), not by date: the kernel also
 posts moves in the order documents are submitted, and a back-dated receipt does not reorder stock already taken.
 
-**Out** (every move with `qty < 0` that is not the cancellation of a FIFO move): take from the oldest layers holding
-stock. A layer emptied by the move gives **all** its remaining value; a layer partly taken gives
+**Out** (every move with `qty < 0` that is not the cancellation of a FIFO move, a purchase return's `return_out`
+included): take from the oldest layers holding stock. A layer emptied by the move gives **all** its remaining value; a layer partly taken gives
 `round(value × qty taken / layer qty)`, half away from zero (the kernel's decimal arithmetic, four decimals, then
 rounded to the rupiah). A layer holding value but no quantity (a rounding remainder) goes out whole with the next
 outgoing move. What no layer holds (negative stock) opens a **negative layer** valued at the move's own unit cost:
@@ -91,6 +91,7 @@ The journal of each stock document adds the differences of its `stock_valuation`
 | --- | --- |
 | `outlet_sales`, `pos_sale`, `delivery_note` | HPP 5-1100 and Persediaan 1-1400: `cogs_total − Σ difference` |
 | `sales_return`, `outlet_return`, `stock_adjustment`, `stock_count`, `stock_transfer`, `stock_transfer_receipt`, `production_batch` | 1-1400 and its counter account: `Σ move value + Σ difference` |
+| `purchase_return` (rangka-apps#170) | 1-1400 `Σ move value + Σ difference`; the counter is 5-1200, the purchase price returned less that stock value ([purchasing.md](purchasing.md)) |
 | `goods_receipt` | none (a receipt's difference is always 0) |
 
 A document without FIFO items finds no rows and posts what it always did. A cancellation's reversal journal mirrors the

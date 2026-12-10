@@ -42,6 +42,7 @@ outlet's):
 | --- | --- | --- |
 | `sales_invoice` | `cost_center`; each line `sales_invoice_item.cost_center` (empty = the invoice's) | project's |
 | `vendor_bill` | `cost_center`; each line `vendor_bill_item.cost_center` | project's |
+| `purchase_return` (rangka-apps#170) | `cost_center` | the bill's it reduces, else empty |
 | `expense_claim` | `cost_center` | project's |
 | `payroll_run` (`payroll_close` copies it; the close's outlet is the run's) | `cost_center`; `payroll_profile.cost_center` per worker, copied to `payslip.cost_center` | project's (client run) |
 | `timesheet`, `project_expense` | `cost_center` (hidden, computed) | the project's |
