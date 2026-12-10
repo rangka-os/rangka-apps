@@ -44,7 +44,7 @@ menu:
   - group: {id: Pembelian}
     items: [supplier_rfq, supplier_quotation, purchase_order, goods_receipt, purchase_return, vendor_bill]
   - group: {id: Pembukuan}
-    items: [financial_report, gl_entry, cost_center, opening_balance, period_close]
+    items: [financial_report, gl_entry, cash_entry, cost_center, opening_balance, period_close]
   - group: {id: Pajak}
     items: [tax_period]
   - group: {id: Data induk}

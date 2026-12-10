@@ -548,6 +548,16 @@ POSTINGS = {
                 "event.proceeds"),
                ("'12100'", "0 - event.cost"),
                ("'49300'", "0 - (event.proceeds - event.book_value)")]),
+    "cash_entry": dict(
+        label="Jurnal kas dan bank lain-lain", date="event.entry_date",
+        description="Saat setoran pajak, BPJS, transfer gaji, biaya bank, bunga, modal atau pindah kas ke bank diajukan, uangnya keluar atau masuk Kas atau Bank lawan satu akun yang tetap untuk keperluannya.",
+        # month one (rangka-os#330): money with no invoice or bill behind it. Out: the purpose's account (a tax, BPJS or
+        # wages owed, the bank fee, a loan, the other cash account) against Kas or Bank; in: Kas or Bank against capital,
+        # a loan or other income. Setor PPN also moves the PPN masukan credited in the SPT (ppn_input) from 1-1500 to
+        # 2-1200, so only the kurang bayar leaves the bank.
+        lines=[("event.account", "event.direction == 'out' ? event.amount + event.ppn_input : 0 - event.amount"),
+               ("'11500'", "0 - event.ppn_input"),
+               ("event.cash_account", "event.direction == 'out' ? 0 - event.amount : event.amount")]),
     "opening_balance": dict(
         label="Jurnal saldo awal", date="event.opening_date",
         lines=[("'11100'", "event.cash"), ("'11200'", "event.bank"), ("'11300'", "event.receivable"),

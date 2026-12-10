@@ -1,0 +1,97 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/test.json
+# Kas dan bank lain-lain (month one, rangka-os#330): money with no invoice or bill behind it books one fixed account per
+# purpose against Kas or Bank; Setor PPN moves the PPN masukan credited from 1-1500 to 2-1200 so only the kurang bayar
+# leaves the bank; cash to the bank moves between 1-1100 and 1-1200; a cancel reverses every line on the same date.
+name: kas_bank_lain
+label: {id: Jurnal kas dan bank lain-lain}
+today: '2026-11-10'
+cases:
+  - name: setor PPh 21 keluar dari bank lawan utang PPh 21
+    steps:
+      - create: cash_entry
+        as: pph
+        submit: true
+        set: {entry_date: $today, purpose: pay_pph21, amount: 450000, tax_period: '2026-10', reference: NTPN-UJI-1}
+      - check: pph
+        fields: {direction: out, account: '21320', cash_account: '11200'}
+      - ledger: gl_entry
+        match: {voucher: $pph, entry: post}
+        by: account
+        sum: amount
+        equals: {'21320': 450000, '11200': -450000}
+  - name: setor PPN mengkreditkan PPN masukan, hanya kurang bayar keluar dari bank
+    steps:
+      - create: cash_entry
+        as: ppn
+        submit: true
+        set: {entry_date: $today, purpose: pay_ppn, amount: 1200000, ppn_input: 2100000, tax_period: '2026-10'}
+      - ledger: gl_entry
+        match: {voucher: $ppn, entry: post}
+        by: account
+        sum: amount
+        equals: {'21200': 3300000, '11500': -2100000, '11200': -1200000}
+      - create: cash_entry
+        set: {entry_date: $today, purpose: pay_ppn, amount: 0, ppn_input: 500000}
+        submit: true
+        as: lebih_bayar
+      - ledger: gl_entry
+        match: {voucher: $lebih_bayar, entry: post}
+        by: account
+        sum: amount
+        equals: {'21200': 500000, '11500': -500000}
+  - name: setor kas ke bank, bunga masuk dan biaya admin
+    steps:
+      - create: cash_entry
+        as: setor
+        submit: true
+        set: {entry_date: $today, purpose: to_bank, cash_account: '11100', amount: 3000000}
+      - ledger: gl_entry
+        match: {voucher: $setor, entry: post}
+        by: account
+        sum: amount
+        equals: {'11200': 3000000, '11100': -3000000}
+      - create: cash_entry
+        as: bunga
+        submit: true
+        set: {entry_date: $today, purpose: interest_in, amount: 37500}
+      - check: bunga
+        fields: {direction: in, account: '49100'}
+      - ledger: gl_entry
+        match: {voucher: $bunga, entry: post}
+        by: account
+        sum: amount
+        equals: {'11200': 37500, '49100': -37500}
+      - create: cash_entry
+        as: admin
+        submit: true
+        set: {entry_date: $today, purpose: bank_fee, amount: 25000}
+      - ledger: gl_entry
+        match: {voucher: $admin, entry: post}
+        by: account
+        sum: amount
+        equals: {'61200': 25000, '11200': -25000}
+  - name: aturan keperluan dan jumlah
+    steps:
+      - create: cash_entry
+        set: {entry_date: $today, purpose: to_bank, cash_account: '11200', amount: 1000000}
+        error: transfer_between_accounts
+      - create: cash_entry
+        set: {entry_date: $today, purpose: pay_bpjs, amount: 100000, ppn_input: 1000}
+        error: ppn_input_on_ppn_only
+      - create: cash_entry
+        set: {entry_date: $today, purpose: bank_fee, amount: 0}
+        error: amount_positive
+      - create: cash_entry
+        set: {entry_date: $today, purpose: pay_pph21, amount: 1000, tax_period: '10/2026'}
+        error: tax_period_format
+  - name: batal membalik setiap baris pada tanggalnya
+    steps:
+      - cancel: ppn
+      - count: gl_entry
+        match: {voucher: $ppn, entry: reverse, posting_date: '2026-11-10'}
+        equals: 3
+      - ledger: gl_entry
+        match: {voucher: $ppn}
+        by: account
+        sum: amount
+        equals: {}

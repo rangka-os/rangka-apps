@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: accounting
-version: 1.13.0
+version: 1.14.0
 title: {id: Akuntansi, en: Accounting}
 summary:
   id: Jurnal, saldo awal, tutup buku dan laporan keuangan dari transaksi yang sudah dicatat.
@@ -34,5 +34,12 @@ icon: book-2-line
 # 1.13: Pencairan DOKU (gateway_payout, payments_hosted 1.2): gl_gateway_payout_post books a submitted payout, Dr 1-1200
 # Bank received, Cr 1-1250 Saldo DOKU expected (the ledger's sum for its days), the difference on 6-1200 Biaya admin
 # pembayaran; gl_gateway_payout_reverse reverses it on cancel.
+# 1.14: a whole month in Rangka (rangka-os#330, tests/month_one.py): Kas dan bank lain-lain (cash_entry) books the money
+# with no invoice or bill behind it (setor PPN with the PPN masukan credited, PPh 21, PPh 23, PPh final, BPJS, salary
+# transfers, bank fees, loans, capital, interest, cash to bank), one fixed account per purpose; Saldo awal takes the last
+# month's taxes and BPJS owed (lines 12 to 15); an opening invoice (sales_invoice kind opening) or bill (vendor_bill
+# posting opening) books its balance against Ekuitas saldo awal; a payroll close books the employer cost on the run's
+# wage_account (6-1100 Beban gaji kantor for a business's own staff, payroll 2.10); query report Neraca saldo
+# (neraca_saldo, its account names written by scripts/gen_accounting_flows.py).
 requires: {rangka: '>=0.5', users: ^1.2}
-optional: {contacts: ^1.0, outlets: ^1.0, invoicing: ^1.0, payments: ^1.0, procurement: ^1.7, stock: ^1.7, outlet_sales: ^1.0, projects: ^1.0, delivery: ^1.0, production: ^1.0, consignment: ^1.0, rental: ^1.0, pos: ^1.0, fixed_assets: ^1.0, loyalty: ^1.0, reimbursement: ^1.0, payouts: ^1.0, payments_hosted: ^1.2}
+optional: {contacts: ^1.0, outlets: ^1.0, invoicing: ^1.0, payments: ^1.0, procurement: ^1.7, stock: ^1.7, outlet_sales: ^1.0, projects: ^1.0, delivery: ^1.0, production: ^1.0, consignment: ^1.0, rental: ^1.0, pos: ^1.0, fixed_assets: ^1.0, loyalty: ^1.0, reimbursement: ^1.0, payouts: ^1.0, payments_hosted: ^1.2, payroll: ^2.0}

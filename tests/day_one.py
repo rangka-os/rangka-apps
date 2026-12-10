@@ -3261,6 +3261,8 @@ MATRIX = {
     "period_close": {"finance_manager": _ALL, "head_office": _ALL, "sales_manager": _R, "purchasing_manager": _R,
                      "project_admin": _R, "outlet_staff": _R, "employee": _R, "outlet_supervisor": _R},
     "opening_balance": {"finance_manager": _ALL | {"import"}, "head_office": _ALL | {"import"}},
+    # month one (rangka-os#330): Kas dan bank lain-lain (taxes, BPJS, salaries, bank fees, cash to bank), finance and head office
+    "cash_entry": {"finance_manager": _ALL, "head_office": _ALL},
     # rangka-apps#166: finance keeps the cost center tree; every role that posts or picks one reads it
     "cost_center": {"finance_manager": {"read", "create", "write", "delete", "export", "print"},
                     "head_office": {"read", "create", "write", "delete", "export", "print"},
