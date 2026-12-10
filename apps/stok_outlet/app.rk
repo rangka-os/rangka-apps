@@ -22,7 +22,7 @@ roles: [head_office, outlet_staff, warehouse_staff]
 home: {dashboard: stok_ringkas}
 menu:
   - group: {id: Stok}
-    items: [stock_balance, stock_move, stock_request, stock_transfer, stock_transfer_receipt, stock_count, stock_adjustment, recipe]
+    items: [stock_balance, stock_move, stock_layer, stock_valuation, stock_request, stock_transfer, stock_transfer_receipt, stock_count, stock_adjustment, recipe, stock_setting, item_valuation]
   - group: {id: Data barang}
     items: [outlet, item, uom, uom_conversion]
 onboarding:
