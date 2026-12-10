@@ -1,31 +1,32 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
-# Shared steps (no on:, run by shipment_on_delivery_submitted and shipment_on_create through run_flow): book the courier
-# of one shipment with Biteship. event.shipment is the shipment's name.
-# The sender is the shipping_origin of the location the note ships from, copied onto the shipment; a location without
-# one refuses the whole write (shipment_guard no_origin), so a note never leaves "by courier" with nobody booked.
-# biteship.create_order is queued and runs after the write commits; its reference_id is the shipment's name, which
-# Biteship refuses to take twice (the action's idempotency key too), so a retried job never books two couriers. The
-# answer of the call never comes back to a flow: the order id, waybill, status and cost arrive with Biteship's first
-# confirmed order.status webhook (status confirmed, right after the order is made), flow shipment_apply_biteship.
-# The parcel goes as one package: the note's weight, its value (delivery_total) for Biteship's records, and that value
-# insured when the note asked for it. Empty values are sent as null, which leaves the key out of the request.
+# "Pesan kurir" on a shipment that is not booked yet (flow action pesan_kurir, rangka-os contract 0139; before shipping
+# 1.1 these were shared steps the submit ran). The courier and service on the shipment must be one of the rows "Cek
+# ongkir" wrote (shipment_guard rate_not_offered), and the location must still have its sender address (no_origin):
+# both refuse the press and nothing goes to Biteship.
+# The person then waits for Biteship's answer (biteship.create_order with answer:): the order id, tracking id, waybill
+# (instant couriers have one at once, others get it later by webhook), Biteship's price, its status (confirmed ->
+# Dipesan) and the price of the picked rate at booking (quoted_price) are written onto the shipment. Its
+# reference_id is the shipment's name, which Biteship refuses to take twice (the action's idempotency key too), so a
+# resent call never books two couriers; booking again after a failure or a cancel is a new shipment.
+# A booking Biteship refuses (keys missing, a 4xx, its last retry) writes why into book_error and the shipment stays
+# Belum dipesan. A person who ticked Minta batal while the answer was on its way gets the order id written and the
+# order cancelled at Biteship at once (the shipment stays Dibatalkan). Biteship's webhooks keep moving the shipment
+# afterwards (shipment_apply_biteship).
 name: shipment_book_biteship
 label: {id: Pesan kurir Biteship untuk pengiriman, en: Book the Biteship courier of a shipment}
 steps:
-  - {find: shipment, where: name == event.shipment, as: s}
+  - {find: shipment, where: name == event.name, as: s}
   - {find: shipping_origin, where: "s != null && outlet == s.outlet", as: o}
   - if: s != null && o == null
     create: shipment_guard
     set: {reason: "'no_origin'", document: s.outlet}
-  - return:
-    if: s == null || o == null
-  - update: s
-    set:
-      state: "'requested'"
-      origin_name: o.contact_name
-      origin_phone: o.contact_phone
-      origin_address: o.address
-      origin_postal_code: o.postal_code
+  - set:
+      pick: >-
+        s.rates.filter(r, r.courier_company == s.courier_company.trim().lowerAscii()
+        && r.courier_service == s.courier_service.trim().lowerAscii())
+  - if: size(pick) == 0
+    create: shipment_guard
+    set: {reason: "'rate_not_offered'", document: "s.courier_company + ' ' + s.courier_service"}
   - call: biteship.create_order
     with:
       reference: s.name
@@ -41,12 +42,44 @@ steps:
       destination_contact_phone: s.recipient_phone
       destination_address: s.destination_address
       destination_postal_code: int(s.destination_postal_code)
-      courier_company: s.courier_company
-      courier_type: s.courier_service
+      courier_company: pick[0].courier_company
+      courier_type: pick[0].courier_service
       insured_value: "s.insured_value > 0 ? int(s.insured_value) : null"
       delivery_type: "'now'"
       note: "'Surat jalan ' + s.delivery_note"
       items: "[{'name': 'Surat jalan ' + s.delivery_note, 'value': int(s.package_value), 'quantity': 1, 'weight': s.parcel_weight}]"
-    as: req
-  - update: s
-    set: {request_job: "'job' in req ? req.job : 0"}
+    answer: order
+    timeout: 15s
+    on_fail:
+      - update: s
+        set: {book_error: "'Pesan kurir gagal: ' + order.error.message"}
+      - return: "'Pesan kurir gagal: ' + order.error.message"
+  # the shipment as it is now: a person may have ticked Minta batal while Biteship answered
+  - {find: shipment, where: name == event.name, as: now_s}
+  - set:
+      st: >-
+        order.status in ['allocated', 'picking_up'] ? 'picking_up'
+        : order.status in ['picked', 'dropping_off'] ? 'on_the_way'
+        : 'booked'
+      cancelled: now_s.state == 'cancelled'
+  - update: now_s
+    set:
+      state: "cancelled ? 'cancelled' : st"
+      courier_status: "order.status != null ? order.status : ''"
+      shipment_ref: "order.shipment_ref != null ? order.shipment_ref : ''"
+      tracking_id: "order.tracking_id != null ? order.tracking_id : ''"
+      waybill: "order.waybill != null ? order.waybill : ''"
+      price: "order.price != null ? order.price : pick[0].price"
+      quoted_price: pick[0].price
+      book_error: "''"
+      updated_from_biteship: now()
+  - call: biteship.cancel_order
+    if: "cancelled && order.shipment_ref != null && order.shipment_ref != ''"
+    with:
+      shipment_ref: order.shipment_ref
+      reason_code: "'others'"
+      reason: "'Dibatalkan dari Rangka sebelum Biteship menjawab pesanan'"
+  - return: >-
+      cancelled ? 'Pesanan Biteship dibatalkan lagi karena pengiriman ini sudah diminta batal'
+      : 'Kurir dipesan: ' + pick[0].courier_company + ' ' + pick[0].courier_service + ', ongkir Rp ' + string(int(pick[0].price))
+      + (order.waybill != null && order.waybill != '' ? ', resi ' + order.waybill : '')

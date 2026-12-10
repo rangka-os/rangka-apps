@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Shared steps (no on:, run by shipment_on_delivery_submitted and shipment_on_create through run_flow): a new shipment
+# gets the sender of the location it ships from (its shipping_origin), copied so a later change of the address never
+# rewrites a parcel. A location without one refuses the whole write (shipment_guard no_origin), so a note never leaves
+# "by courier" with nobody to pick it up. event.shipment is the shipment's name.
+# Nothing is sent to Biteship here (shipping 1.1): the shipment waits as Belum dipesan until a person presses Cek ongkir
+# and Pesan kurir (flows shipment_rates_biteship and shipment_book_biteship).
+name: shipment_prepare
+label: {id: Alamat pengirim ke pengiriman kurir baru, en: Sender address onto a new shipment}
+steps:
+  - {find: shipment, where: name == event.shipment, as: s}
+  - {find: shipping_origin, where: "s != null && outlet == s.outlet", as: o}
+  - if: s != null && o == null
+    create: shipment_guard
+    set: {reason: "'no_origin'", document: s.outlet}
+  - return:
+    if: s == null || o == null
+  - update: s
+    set:
+      origin_name: o.contact_name
+      origin_phone: o.contact_phone
+      origin_address: o.address
+      origin_postal_code: o.postal_code

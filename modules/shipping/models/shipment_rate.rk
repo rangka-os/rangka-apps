@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# One courier service Biteship offered for a shipment, written by "Cek ongkir" (flow shipment_rates_biteship) from
+# biteship.get_rates' pricing rows: courier_code, courier_name, courier_service_code, courier_service_name, duration and
+# price (Biteship's final price, insurance included when the shipment is insured). Only the flow writes these rows; the
+# person copies a courier and service from them onto the shipment, and "Pesan kurir" books only a pick that is one of
+# them.
+name: shipment_rate
+label: {id: Pilihan kurir, en: Courier rate}
+is_child: true
+fields:
+  - {name: courier_company, type: data, label: {id: Kode kurir}, read_only: true}
+  - {name: courier_name, type: data, label: {id: Kurir}, read_only: true}
+  - {name: courier_service, type: data, label: {id: Kode layanan}, read_only: true}
+  - {name: service_name, type: data, label: {id: Layanan}, read_only: true}
+  - {name: duration, type: data, label: {id: Lama kirim}, read_only: true}
+  - {name: price, type: currency, label: {id: Ongkir}, read_only: true}

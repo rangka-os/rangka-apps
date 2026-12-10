@@ -3,10 +3,18 @@
 # shipment_on_delivery_submitted when the note is submitted, or by staff to book again after a failed or cancelled
 # one (flow shipment_on_create). Its name is the reference_id Biteship keeps and gives back on every confirmed webhook,
 # so it is unique per booking and never changes (a draft note's DRAFT- name does).
+# Booking (shipping 1.1, rangka-os contract 0139): the shipment starts Belum dipesan. "Cek ongkir" (action cek_ongkir,
+# flow shipment_rates_biteship) writes Biteship's rates into rates; the person copies a courier and service from them
+# (the note's typed courier is the first pick); "Pesan kurir" (action pesan_kurir, flow shipment_book_biteship) books
+# that pick, refused when it is not one of the rates, and writes Biteship's order back at once: order id, waybill,
+# price, status and quoted_price (the picked rate's price). Both buttons show only while the shipment has no Biteship
+# order and is Belum dipesan. Courier and service stay editable until Biteship has the order, then a save that changes
+# them is refused (flow shipment_courier_locked, shipment_guard courier_locked).
 # Not a submittable document: Biteship's webhooks keep writing it (state, waybill, driver, cost, delivered_at) after
-# the note it ships is submitted and immutable; the note shows its shipments under Terkait. What was booked (courier,
-# service, weight, addresses) is set once; what Biteship reports is read-only for people.
-# state, from Biteship's status (connector biteship, confirmed with Biteship): confirmed, scheduled -> booked;
+# the note it ships is submitted and immutable; the note shows its shipments under Terkait. Weight and addresses are set
+# once; what Biteship reports is read-only for people.
+# state: new (Belum dipesan) until Pesan kurir; requested is the state of shipments booked by a submit before 1.1, still
+# waiting for Biteship's first webhook. Then from Biteship's status (connector biteship, confirmed with Biteship): confirmed, scheduled -> booked;
 # allocated, picking_up -> picking_up; picked, dropping_off -> on_the_way; delivered -> delivered; on_hold -> on_hold;
 # return_in_transit -> returning; returned -> returned; courier_not_found, rejected, disposed -> failed;
 # cancelled -> cancelled. Any other status keeps the state and is shown in courier_status.
@@ -29,12 +37,13 @@ fields:
   - name: state
     type: select
     label: {id: Status}
-    default: "'requested'"
+    default: "'new'"
     read_only: true
     in_list: true
     in_filter: true
     chip: true
     options:
+      - {value: new, label: {id: Belum dipesan, en: Not booked}}
       - {value: requested, label: {id: Menunggu Biteship, en: Waiting for Biteship}}
       - {value: booked, label: {id: Dipesan, en: Booked}}
       - {value: picking_up, label: {id: Kurir menjemput, en: Picking up}}
@@ -46,9 +55,10 @@ fields:
       - {value: failed, label: {id: Gagal, en: Failed}}
       - {value: cancelled, label: {id: Dibatalkan, en: Cancelled}}
   - {name: courier_status, type: data, label: {id: Status dari Biteship}, read_only: true}
-  # what was booked, from the note (set once: a booking is never changed, it is cancelled and booked again)
-  - {name: courier_company, type: data, label: {id: Kurir}, default: "delivery_note.courier_company.trim().lowerAscii()", required: true, set_once: true, in_list: true}
-  - {name: courier_service, type: data, label: {id: Layanan}, default: "delivery_note.courier_service.trim().lowerAscii()", required: true, set_once: true, in_list: true}
+  # the pick: from the note at first, then one of the rates of Cek ongkir; locked once Biteship has the order (flow
+  # shipment_courier_locked: a booking is never changed, it is cancelled and booked again)
+  - {name: courier_company, type: data, label: {id: Kurir}, help: {id: 'Kode kurir dari Pilihan kurir, mis. jne'}, default: "delivery_note.courier_company.trim().lowerAscii()", required: true, in_list: true}
+  - {name: courier_service, type: data, label: {id: Layanan}, help: {id: 'Kode layanan dari Pilihan kurir, mis. reg'}, default: "delivery_note.courier_service.trim().lowerAscii()", required: true, in_list: true}
   - {name: parcel_weight, type: int, label: {id: Berat paket (gram)}, default: delivery_note.parcel_weight, required: true, read_only: true}
   - {name: total_qty, type: float, label: {id: Jumlah barang}, default: delivery_note.total_qty, read_only: true}
   - {name: package_value, type: currency, label: {id: Nilai kiriman}, default: delivery_note.delivery_total, read_only: true}
@@ -57,7 +67,11 @@ fields:
   - {name: recipient_phone, type: phone, label: {id: No. HP penerima}, default: delivery_note.recipient_phone, required: true, set_once: true}
   - {name: destination_address, type: text, label: {id: Alamat tujuan}, default: delivery_note.ship_to, required: true, set_once: true}
   - {name: destination_postal_code, type: data, label: {id: Kode pos tujuan}, default: delivery_note.destination_postal_code, required: true, set_once: true}
-  # the sender, copied from the location's shipping_origin by the booking flow
+  # Cek ongkir: Biteship's rates for this parcel (flow shipment_rates_biteship), or why there are none
+  - {name: rates, type: table, of: shipment_rate, label: {id: Pilihan kurir}, read_only: true}
+  - {name: rates_error, type: data, label: {id: Hasil cek ongkir}, read_only: true}
+  - {name: rates_checked_at, type: datetime, label: {id: Ongkir dicek pada}, read_only: true}
+  # the sender, copied from the location's shipping_origin when the shipment is made (flow shipment_prepare)
   - {name: origin_name, type: data, label: {id: Nama pengirim}, read_only: true}
   - {name: origin_phone, type: phone, label: {id: No. HP pengirim}, read_only: true}
   - {name: origin_address, type: text, label: {id: Alamat jemput}, read_only: true}
@@ -71,13 +85,19 @@ fields:
   - {name: driver_phone, type: data, label: {id: No. HP kurir}, read_only: true}
   - {name: driver_plate, type: data, label: {id: Plat kendaraan kurir}, read_only: true}
   - {name: price, type: currency, label: {id: Ongkir}, help: {id: 'Yang kamu bayar ke Biteship, dari konfirmasi pesanan; berubah kalau kurir menimbang ulang'}, read_only: true, in_list: true}
+  - {name: quoted_price, type: currency, label: {id: Ongkir saat dipesan}, help: {id: 'Harga pilihan kurir dari Cek ongkir saat Pesan kurir ditekan'}, read_only: true}
+  - {name: book_error, type: data, label: {id: Pesan kurir gagal}, read_only: true}
   - {name: delivered_at, type: datetime, label: {id: Terkirim pada}, read_only: true, in_list: true}
   - {name: updated_from_biteship, type: datetime, label: {id: Kabar terakhir dari Biteship}, read_only: true}
+  # shipments booked by a submit before shipping 1.1: the queued create_order
   - {name: request_job, type: int, label: {id: Nomor antrean pemesanan}, read_only: true}
   # Minta batal: before the courier picks the parcel up, ticking it asks Biteship to cancel (flow shipment_cancel)
   - {name: cancel_requested, type: check, label: {id: Minta batal}, help: {id: 'Centang dan simpan untuk membatalkan pesanan kurir sebelum paket dijemput'}}
   - {name: cancel_reason, type: data, label: {id: Alasan batal}, max_length: 140}
   - {name: cancel_job, type: int, label: {id: Nomor antrean pembatalan}, read_only: true}
+actions:
+  - {name: cek_ongkir, label: {id: Cek ongkir, en: Check rates}, icon: search-line, flow: shipment_rates_biteship, if: "state == 'new' && shipment_ref == ''"}
+  - {name: pesan_kurir, label: {id: Pesan kurir, en: Book courier}, icon: truck-line, flow: shipment_book_biteship, if: "state == 'new' && shipment_ref == '' && size(rates) > 0"}
 views:
   list:
     columns: [name, delivery_note, customer, courier_company, courier_service, waybill, state, price, delivered_at]
@@ -88,7 +108,9 @@ views:
       - section: {id: Pengiriman}
         columns:
           - [delivery_note, customer, outlet, state, courier_status]
-          - [courier_company, courier_service, waybill, tracking_link, price, delivered_at]
+          - [courier_company, courier_service, waybill, tracking_link, price, quoted_price, delivered_at, book_error]
+      - section: {id: Ongkir}
+        fields: [rates, rates_error, rates_checked_at]
       - section: {id: Paket}
         columns:
           - [parcel_weight, total_qty, package_value, insured_value]

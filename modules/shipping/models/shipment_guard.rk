@@ -23,6 +23,8 @@ fields:
       - {value: not_by_courier, label: {id: Surat jalan tidak dikirim lewat kurir}}
       - {value: cancel_too_late, label: {id: Paket sudah dijemput kurir}}
       - {value: cancel_unconfirmed, label: {id: Biteship belum mengonfirmasi pesanan}}
+      - {value: rate_not_offered, label: {id: Kurir tidak ada di hasil cek ongkir}}
+      - {value: courier_locked, label: {id: Kurir sudah dipesan}}
   - name: document
     type: data
     label: {id: Dokumen}
@@ -55,3 +57,11 @@ rules:
     on: save
     check: reason != 'cancel_unconfirmed'
     message: {id: 'Biteship belum mengonfirmasi pesanan ini; tunggu sebentar lalu minta batal lagi'}
+  - name: rate_not_offered
+    on: save
+    check: reason != 'rate_not_offered'
+    message: {id: 'Kurir dan layanan ini tidak ada di Pilihan kurir; tekan Cek ongkir lalu salin kode dari salah satu barisnya'}
+  - name: courier_locked
+    on: save
+    check: reason != 'courier_locked'
+    message: {id: 'Kurir pengiriman ini sudah dipesan di Biteship; minta batal dulu, lalu buat pengiriman kurir baru dengan kurir lain'}

@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# "Cek ongkir" on a shipment that is not booked yet (flow action cek_ongkir, rangka-os contract 0139): the person waits
+# for Biteship's rates (biteship.get_rates with answer:) and they land on the shipment as rows of Pilihan kurir, one per
+# courier service: code and name of the courier and of the service, how long it takes and Biteship's final price
+# (insurance included when the shipment is insured). The rates are asked for the shipment's sender (the location's
+# Biteship area id, else its postal code), the destination postal code and the parcel as one package, exactly as
+# "Pesan kurir" books it. A refused or failed call (keys missing, Biteship's 4xx, its last retry) writes why into
+# rates_error and empties the rows; an answer without rates says so. Pressing again replaces the rows.
+name: shipment_rates_biteship
+label: {id: Cek ongkir Biteship untuk pengiriman, en: Biteship rates for a shipment}
+steps:
+  - {find: shipment, where: name == event.name, as: s}
+  - {find: shipping_origin, where: "s != null && outlet == s.outlet", as: o}
+  - call: biteship.get_rates
+    with:
+      origin_area_id: "o != null && o.area_id != null && o.area_id != '' ? o.area_id : null"
+      origin_postal_code: "s.origin_postal_code != null && s.origin_postal_code != '' ? int(s.origin_postal_code) : (o != null ? int(o.postal_code) : null)"
+      destination_postal_code: int(s.destination_postal_code)
+      insured_value: "s.insured_value > 0 ? int(s.insured_value) : null"
+      items: "[{'name': 'Surat jalan ' + s.delivery_note, 'value': int(s.package_value), 'quantity': 1, 'weight': s.parcel_weight}]"
+    answer: rates
+    timeout: 10s
+    on_fail:
+      - update: s
+        set:
+          rates: '[]'
+          rates_error: "'Cek ongkir gagal: ' + rates.error.message"
+          rates_checked_at: now()
+      - return: "'Cek ongkir gagal: ' + rates.error.message"
+  - set:
+      pricing: "rates.pricing != null ? rates.pricing : []"
+  - update: s
+    set:
+      rates: >-
+        pricing.map(p, {'courier_company': string(p.courier_code).lowerAscii(),
+        'courier_name': 'courier_name' in p && p.courier_name != null ? p.courier_name : p.courier_code,
+        'courier_service': string(p.courier_service_code).lowerAscii(),
+        'service_name': 'courier_service_name' in p && p.courier_service_name != null ? p.courier_service_name : p.courier_service_code,
+        'duration': 'duration' in p && p.duration != null ? p.duration : '',
+        'price': p.price})
+      rates_error: "size(pricing) == 0 ? 'Biteship tidak punya kurir untuk paket dan tujuan ini' : ''"
+      rates_checked_at: now()
+  - return: "size(pricing) == 0 ? 'Biteship tidak punya kurir untuk paket dan tujuan ini' : 'Ada ' + string(size(pricing)) + ' pilihan kurir; isi kurir dan layanan dari salah satunya, lalu Pesan kurir'"
