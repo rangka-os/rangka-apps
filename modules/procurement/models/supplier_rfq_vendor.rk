@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# One supplier asked to quote. wa_number is the supplier's phone in one form, digits with the country code (62812...),
+# computed as customer.wa_number is (module contacts); empty when the phone does not read as a number.
+name: supplier_rfq_vendor
+is_child: true
+fields:
+  - name: vendor
+    type: link
+    to: vendor
+    label: {id: Pemasok}
+    required: true
+  - name: vendor_name
+    type: data
+    label: {id: Nama pemasok}
+    read_only: true
+    compute: vendor.vendor_name
+  - name: phone
+    type: data
+    label: {id: Telepon}
+    read_only: true
+    compute: vendor.phone
+  - name: wa_number
+    type: data
+    label: {id: Nomor WhatsApp}
+    read_only: true
+    hidden: true
+    compute: "(phone.trim().startsWith('+') ? ('x' + phone.replace(' ', '').replace('-', '').replace('.', '').replace('(', '').replace(')', '').replace('+', '')).replace('x620', 'x62').replace('x', '') : ('x' + phone.replace(' ', '').replace('-', '').replace('.', '').replace('(', '').replace(')', '').replace('+', '')).replace('x8', 'x628').replace('x00', 'x').replace('x0', 'x62').replace('x620', 'x62').replace('x', '')).matches('^[1-9][0-9]{7,14}$') ? (phone.trim().startsWith('+') ? ('x' + phone.replace(' ', '').replace('-', '').replace('.', '').replace('(', '').replace(')', '').replace('+', '')).replace('x620', 'x62').replace('x', '') : ('x' + phone.replace(' ', '').replace('-', '').replace('.', '').replace('(', '').replace(')', '').replace('+', '')).replace('x8', 'x628').replace('x00', 'x').replace('x0', 'x62').replace('x620', 'x62').replace('x', '')) : ''"

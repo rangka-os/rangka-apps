@@ -1,0 +1,152 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Permintaan penawaran (request for quotation, rangka-apps#170): the goods a business wants priced, sent to several
+# suppliers before it orders. Sending it ("Kirim ke pemasok") submits it: the suppliers get it through the RFQ's
+# portal link (portal/permintaan_penawaran.rk, a token link purchasing shares) or WhatsApp (send_links: one wa.me
+# link per supplier with the RFQ written out, opened by the person; nothing is sent automatically). Each supplier's
+# answer is recorded as a supplier_quotation; Perbandingan penawaran (reports/perbandingan_penawaran.rk) puts them side
+# by side, and choosing one (supplier_quotation transition pilih) drafts the purchase order (flow
+# supplier_quotation_awarded) and moves this RFQ to Sudah dipilih (auto transition pilih), so one RFQ has one winner.
+name: supplier_rfq
+label: {id: Permintaan penawaran, en: Request for quotation}
+icon: mail-send
+is_submittable: true
+naming: RFQ-{YYYY}-{#####}
+title_field: subject
+permissions:
+  - {role: purchasing_manager, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+  - {role: head_office, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+  - {role: finance_manager, read: true, print: true}
+fields:
+  - name: subject
+    type: data
+    label: {id: Perihal}
+    required: true
+    in_list: true
+  - name: purchase_request
+    type: link
+    to: purchase_request
+    label: {id: Permintaan pembelian}
+  - name: outlet
+    type: link
+    to: outlet
+    label: {id: Kirim ke}
+    default: purchase_request.outlet
+    in_list: true
+  - name: rfq_date
+    type: date
+    label: {id: Tanggal permintaan}
+    default: today()
+    required: true
+    in_list: true
+  - name: reply_by
+    type: date
+    label: {id: Batas penawaran masuk}
+    required: true
+    in_list: true
+  - name: needed_by
+    type: date
+    label: {id: Barang dibutuhkan tanggal}
+    default: purchase_request.needed_by
+  - name: items
+    type: table
+    of: supplier_rfq_item
+    label: {id: Barang yang diminta harganya}
+    min_rows: 1
+  - name: vendors
+    type: table
+    of: supplier_rfq_vendor
+    label: {id: Pemasok yang diminta penawaran}
+    min_rows: 1
+  - name: terms
+    type: text
+    label: {id: Syarat untuk pemasok}
+    help: {id: 'Mis. harga sudah termasuk ongkos kirim, cara bayar, masa berlaku penawaran'}
+  - name: state
+    type: select
+    label: {id: Tahap}
+    default: "'draft'"
+    in_list: true
+    chip: true
+    options:
+      - {value: draft, label: {id: Draft}}
+      - {value: open, label: {id: Menunggu penawaran}}
+      - {value: awarded, label: {id: Sudah dipilih}}
+      - {value: closed, label: {id: Ditutup tanpa pemenang}}
+      - {value: cancelled, label: {id: Dibatalkan}}
+  # The RFQ written out for a WhatsApp message: what, how many, by when. Read by each supplier's link in send_links.
+  # Without the RFQ's number: computes run before submit gives the number (the supplier quotes the date and subject).
+  - name: message_text
+    type: text
+    label: {id: Isi pesan ke pemasok}
+    hidden: true
+    compute: >-
+      'Permintaan penawaran dari ' + org.name + ' (' + rfq_date + '): ' + subject + '. ' +
+      items.map(i, i.description + ' ' + string(i.qty) + ' ' + i.uom_name + (i.spec != '' ? ' (' + i.spec + ')' : '')).join('; ') +
+      '. Mohon kirim harga satuan, masa berlaku dan lama kirim paling lambat ' + reply_by +
+      (terms != '' ? '. Syarat: ' + terms : '') + '. Terima kasih.'
+  - name: send_links
+    type: markdown
+    label: {id: Kirim lewat WhatsApp}
+    help: {id: 'Ketuk nama pemasok untuk membuka WhatsApp dengan permintaan ini sudah tertulis. Pemasok tanpa nomor HP tidak punya tautan.'}
+    compute: >-
+      vendors.map(v, v.wa_number != ''
+        ? '- [' + v.vendor_name + '](https://wa.me/' + v.wa_number + '?text=' + url_encode(message_text) + ')'
+        : '- ' + v.vendor_name + ' (tanpa nomor WhatsApp)').join('\n')
+  - name: notes
+    type: text
+    label: {id: Catatan internal}
+rules:
+  - name: reply_after_rfq
+    on: save
+    check: reply_by >= rfq_date
+    message: {id: Batas penawaran tidak boleh sebelum tanggal permintaan}
+  - name: qty_positive
+    on: save
+    check: "items.map(i, i.qty <= 0 ? 1 : 0).sum() == 0"
+    message: {id: Jumlah barang harus lebih dari 0}
+  - name: item_once
+    on: save
+    check: "items.map(i, items.map(x, x.item == i.item ? 1 : 0).sum() > 1 ? 1 : 0).sum() == 0"
+    message: {id: 'Satu barang cukup satu baris; gabungkan jumlahnya'}
+  - name: vendor_once
+    on: save
+    check: "vendors.map(v, vendors.map(x, x.vendor == v.vendor ? 1 : 0).sum() > 1 ? 1 : 0).sum() == 0"
+    message: {id: Pemasok yang sama tercantum dua kali}
+  - name: request_submitted
+    on: save
+    check: purchase_request == '' || purchase_request.docstatus == 1
+    message: {id: Permintaan pembelian harus sudah diajukan}
+workflow:
+  field: state
+  initial: draft
+  states:
+    - {name: draft, label: Draft, docstatus: 0}
+    - {name: open, label: Menunggu penawaran, docstatus: 1}
+    - {name: awarded, label: Sudah dipilih, docstatus: 1}
+    - {name: closed, label: Ditutup tanpa pemenang, docstatus: 1}
+    - {name: cancelled, label: Dibatalkan, docstatus: 2}
+  transitions:
+    - {name: kirim, label: Kirim ke pemasok, from: [draft], to: open, roles: [purchasing_manager, head_office]}
+    # run only by flow supplier_quotation_awarded when a quotation of this RFQ is chosen; a second choice finds the RFQ
+    # no longer open and is refused (409 state_changed), so one RFQ has one winner
+    - {name: pilih, label: Pemenang dipilih, from: [open], to: awarded, auto: true}
+    - {name: tutup, label: Tutup tanpa pemenang, from: [open], to: closed, roles: [purchasing_manager, head_office]}
+    - {name: batalkan, label: Batalkan, from: [open, closed], to: cancelled, roles: [purchasing_manager, head_office]}
+views:
+  list:
+    columns: [name, subject, outlet, rfq_date, reply_by, state]
+    sort: -rfq_date
+  form:
+    layout:
+      - section: {id: Permintaan}
+        columns:
+          - [subject, purchase_request, outlet]
+          - [rfq_date, reply_by, needed_by, state]
+      - section: {id: Barang}
+        fields: [items]
+      - section: {id: Pemasok}
+        fields: [vendors, send_links]
+      - section: {id: Syarat}
+        fields: [terms]
+      - section: {id: Catatan}
+        fields: [notes]

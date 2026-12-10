@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: procurement
-version: 1.6.0
+version: 1.7.0
 title: {id: Pembelian, en: Procurement}
 summary:
   id: Permintaan dan pesanan pembelian, barang datang dan tagihan pemasok.
@@ -11,6 +11,9 @@ requires: {rangka: '>=0.5', users: ^1.0, contacts: ^1.0, catalogue: ^1.6}
 optional: {outlets: ^1.0, currency: ^1.0, stock: ^1.4, projects: ^1.0, fixed_assets: ^1.0, accounting: ^1.8}
 # Semantics fixed in docs/kernel-hooks.md (section procurement). stock.post_moves is a core hook (goods_receipt.on_submit);
 # stock.reverse_moves (goods_receipt.on_cancel) is declared here too, since stock is optional for procurement (a no-op without it).
+# 1.7 (rangka-apps#170): supplier_rfq (permintaan penawaran to several suppliers, portal page permintaan_penawaran and
+# WhatsApp links), supplier_quotation (workflow; choosing one drafts the PO, flow supplier_quotation_awarded), report
+# perbandingan_penawaran.
 hooks: [procurement.make_po, procurement.receive, procurement.post_payable, procurement.reverse_payable, stock.reverse_moves]
 # What this module tells people (contract 0066 §1.1). reorder_draft: flow reorder_draft_po made a draft purchase order
 # for items below their reorder level; only roles that may read purchase orders are told.
@@ -19,5 +22,12 @@ notices:
     label: {id: Draft pesanan pembelian stok menipis, en: Draft purchase order for low stock}
     description: {id: 'Draft pesanan pembelian dibuat untuk barang di bawah batas stok minimum. Draft menunggu kamu periksa dan ajukan.'}
     severity: warn
+    to: [owner, purchasing_manager, head_office]
+    can: {model: purchase_order, action: read}
+  # flow supplier_quotation_awarded drafted a purchase order from the quotation just chosen
+  - name: po_from_quotation
+    label: {id: Draft pesanan pembelian dari penawaran terpilih, en: Draft purchase order from the chosen quotation}
+    description: {id: 'Penawaran pemasok dipilih dan draft pesanan pembeliannya sudah dibuat. Draft menunggu kamu periksa dan ajukan.'}
+    severity: info
     to: [owner, purchasing_manager, head_office]
     can: {model: purchase_order, action: read}

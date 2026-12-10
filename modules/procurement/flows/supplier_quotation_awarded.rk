@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# A quotation is chosen (supplier_quotation transition pilih, inside that transition, as the person who chose it):
+#   1. every other quotation of the RFQ still Diterima becomes Tidak dipilih (auto transition kalah);
+#   2. the RFQ moves to Sudah dipilih (auto transition pilih). It must still be Menunggu penawaran: a second choice on
+#      the same RFQ, also one made at the same moment, finds it moved and the whole choice is refused (409
+#      state_changed), so one RFQ has one winner;
+#   3. a DRAFT purchase order is made from the quotation: its supplier, prices, PPN rate and DPP factor, payment terms,
+#      the RFQ's outlet and purchase request, delivery on the RFQ's needed-by date (when not past), and a link back
+#      (purchase_order.supplier_quotation). The flow never submits it: the site's own PO approval applies as for any PO;
+#   4. purchasing is told (notice po_from_quotation) with a link to the draft.
+name: supplier_quotation_awarded
+label: {id: Penawaran terpilih jadi draft pesanan pembelian, en: Chosen quotation becomes a draft purchase order}
+description: {id: 'Saat penawaran pemasok dipilih, penawaran lain untuk permintaan yang sama ditandai tidak dipilih, permintaan penawaran ditutup, dan draft pesanan pembelian dibuat dari harga penawaran itu. Draft tidak diajukan otomatis.'}
+on: supplier_quotation.transitioned
+if: event.to == 'awarded'
+steps:
+  - {find: supplier_rfq, where: name == event.supplier_rfq, as: rfq}
+  - find_all: supplier_quotation
+    where: "supplier_rfq == event.supplier_rfq && state == 'received' && name != event.name"
+    as: others
+  - for_each: others
+    as: q
+    do:
+      - transition: {model: supplier_quotation, name: q.name, transition: kalah}
+  - transition: {model: supplier_rfq, name: event.supplier_rfq, transition: pilih}
+  - create: purchase_order
+    set:
+      vendor: event.vendor
+      supplier_quotation: event.name
+      purchase_request: rfq.purchase_request
+      outlet: rfq.outlet
+      order_date: today()
+      delivery_date: "rfq.needed_by != '' && rfq.needed_by >= today() ? rfq.needed_by : ''"
+      tax_rate: event.tax_rate
+      dpp_num: event.dpp_num
+      dpp_den: event.dpp_den
+      payment_terms: event.payment_terms
+      notes: "'Dibuat dari penawaran ' + event.name + ' untuk permintaan penawaran ' + event.supplier_rfq + '. Periksa sebelum diajukan.'"
+      items: "event.items.map(l, {'item': l.item, 'description': l.description, 'qty': l.qty, 'uom': l.uom, 'packing': l.packing, 'rate': l.rate})"
+    as: po
+  - notify: purchasing_manager
+    notice: po_from_quotation
+    channel: in_app
+    record: po
+    outlet: rfq.outlet
+    id: "'po:' + po.name"
+    title: 'Draft pesanan pembelian dari penawaran {event.name}'
+    template: >-
+      Penawaran {event.name} dipilih untuk {rfq.subject}. Draft {po.name} sudah dibuat dengan harga penawaran itu.
+      Periksa lalu ajukan kalau sudah benar.

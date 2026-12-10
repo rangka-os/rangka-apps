@@ -1,0 +1,67 @@
+{{/* Permintaan penawaran (request for quotation), rangka-apps#170. Reference layout, contract 0008 §6. Lists what is
+   wanted and by when; never prices or the other suppliers asked, so one print goes to every supplier. */}}
+{{define "style"}}
+.doc-title{font-size:15pt;margin:0 0 4mm}
+.fields{width:auto;margin-bottom:5mm}
+.fields th,.fields td{border:0;padding:.4mm 4mm .4mm 0}
+.fields th{font-weight:400;color:#57534E;white-space:nowrap}
+.pre{white-space:pre-line}
+.items{margin:3mm 0}
+.items thead th{border-bottom:1px solid #1C1917}
+.items .no{width:9mm}
+.items tr{break-inside:avoid}
+.note{margin:0 0 2mm}
+.approval{margin-top:8mm;width:60mm;break-inside:avoid}
+.approval .space{height:18mm}
+{{end}}
+{{template "letterhead" .}}
+<h1 class="doc-title">Permintaan penawaran</h1>
+<table class="fields">
+  <tr><th>Nomor</th><td>{{.Doc.name}}</td></tr>
+  <tr><th>Perihal</th><td>{{.Doc.subject}}</td></tr>
+  <tr><th>Tanggal</th><td>{{date .Doc.rfq_date}}</td></tr>
+  <tr><th>Penawaran paling lambat</th><td>{{date .Doc.reply_by}}</td></tr>
+  {{- with .Doc.needed_by}}
+  <tr><th>Barang dibutuhkan</th><td>{{date .}}</td></tr>
+  {{- end}}
+  {{- with .Links.outlet}}
+  <tr><th>Kirim ke</th><td>{{.outlet_name}}{{with .address}}, {{.}}{{end}}</td></tr>
+  {{- end}}
+</table>
+
+<p>Mohon kirimkan penawaran harga untuk barang berikut: harga satuan, masa berlaku penawaran dan lama pengiriman.</p>
+
+<table class="items">
+  <thead>
+    <tr><th class="no">No</th><th>Uraian</th><th>Spesifikasi</th><th class="num">Qty</th><th>Satuan</th></tr>
+  </thead>
+  <tbody>
+    {{- range $i, $row := .Doc.items}}
+    <tr>
+      <td>{{sub $i -1}}</td>
+      <td class="pre">{{or $row.description $row.item}}</td>
+      <td class="pre">{{$row.spec}}</td>
+      <td class="num">{{number $row.qty}}</td>
+      <td>{{or $row.uom_name $row.uom}}</td>
+    </tr>
+    {{- end}}
+  </tbody>
+</table>
+{{- with .Doc.terms}}
+<p class="note"><strong>Syarat</strong></p>
+<p class="note pre">{{.}}</p>
+{{- end}}
+<p class="note">Mohon cantumkan nomor permintaan ini pada penawaran Anda.</p>
+
+<div class="approval">
+  <div>Hormat kami,</div>
+  <div class="space"></div>
+  {{- with .Letterhead.signatory}}
+  <div>{{.name}}</div>
+  {{- with .title}}
+  <div class="muted">{{.}}</div>
+  {{- end}}
+  {{- else}}
+  <div>{{.Letterhead.legal_name}}</div>
+  {{- end}}
+</div>

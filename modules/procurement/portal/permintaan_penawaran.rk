@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/portal.json
+# "Permintaan penawaran" (rangka-os contract 0073, rangka-apps#170): purchasing shares one link of a sent RFQ with the
+# suppliers it asks (by WhatsApp or email), and each opens it without signing in: what is wanted, how many, the
+# specification, by when the quotation must arrive, and the terms, with the printable RFQ. Only the fields listed
+# here reach the supplier: never the other suppliers asked, internal notes or prices. A draft RFQ is not shown.
+type: document
+model: supplier_rfq
+label: {id: Permintaan penawaran, en: Request for quotation}
+due: reply_by
+fields: [subject, rfq_date, reply_by, needed_by, terms]
+lines: {field: items, columns: [description, qty, uom, spec]}
+print: supplier_rfq
+share: [purchasing_manager, head_office]
+lifetime_days: 30

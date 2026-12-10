@@ -1,0 +1,180 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Penawaran pemasok (rangka-apps#170): one supplier's prices for an RFQ (supplier_rfq), recorded by purchasing from
+# the supplier's reply (WhatsApp, email, the portal page or paper). Rupiah only. PPN follows the purchase order's
+# rules: the rate is stored on the document (tax.ppn_rate when the supplier is PKP, else 0), so the comparison and the
+# purchase order made from it use the rate quoted.
+# Stages (workflow): Draft -> Diterima (Terima penawaran: submits it) -> Dipilih (Pilih penawaran ini) or Tidak dipilih
+# (set by flow supplier_quotation_awarded on every other quotation of the RFQ when one is chosen). Choosing drafts the
+# purchase order from the quotation (vendor, prices, PPN, the RFQ's outlet and purchase request) and closes the RFQ;
+# the RFQ must still be waiting for quotations, so a second choice on the same RFQ is refused.
+name: supplier_quotation
+label: {id: Penawaran pemasok, en: Supplier quotation}
+icon: file-list
+is_submittable: true
+naming: SQ-{YYYY}-{#####}
+title_field: vendor
+permissions:
+  - {role: purchasing_manager, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+  - {role: head_office, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+  - {role: finance_manager, read: true, print: true}
+fields:
+  - name: supplier_rfq
+    type: link
+    to: supplier_rfq
+    label: {id: Permintaan penawaran}
+    required: true
+    in_list: true
+    peek: [subject, reply_by]
+  - name: vendor
+    type: link
+    to: vendor
+    label: {id: Pemasok}
+    required: true
+    in_list: true
+    peek: [payment_days, npwp]
+  - name: quote_ref
+    type: data
+    label: {id: No. penawaran pemasok}
+  - name: quote_date
+    type: date
+    label: {id: Tanggal penawaran}
+    default: today()
+    required: true
+    in_list: true
+  - name: valid_until
+    type: date
+    label: {id: Berlaku sampai}
+    in_list: true
+  - name: lead_time_days
+    type: int
+    label: {id: Lama kirim (hari)}
+    in_list: true
+  - name: items
+    type: table
+    of: supplier_quotation_item
+    label: {id: Harga yang ditawarkan}
+    min_rows: 1
+  - name: subtotal
+    type: currency
+    label: {id: Subtotal}
+    compute: items.map(i, i.amount).sum()
+  - name: dpp
+    type: currency
+    label: {id: DPP}
+    compute: subtotal
+  - name: tax_rate
+    type: percent
+    label: {id: Tarif PPN}
+    help: {id: 'Dari config tax.ppn_rate; 0 bila pemasok bukan PKP. Tersimpan di dokumen.'}
+    default: "vendor.pkp ? tax.ppn_rate : 0"
+  # Not read_only: a generic amend zeroes read-only fields, and a zero dpp_den would break ppn (as purchase_order).
+  - {name: dpp_num, type: int, label: {id: DPP nilai lain (pembilang)}, default: 'tax.dpp_num'}
+  - {name: dpp_den, type: int, label: {id: DPP nilai lain (penyebut)}, default: 'tax.dpp_den'}
+  - name: ppn
+    type: currency
+    label: {id: PPN (DPP x rasio DPP nilai lain x tarif)}
+    compute: "round(dpp * dpp_num / dpp_den * tax_rate / 100)"
+  - name: grand_total
+    type: currency
+    label: {id: Total}
+    compute: dpp + ppn
+    in_list: true
+  - name: payment_terms
+    type: text
+    label: {id: Syarat pembayaran}
+  - name: state
+    type: select
+    label: {id: Tahap}
+    default: "'draft'"
+    in_list: true
+    chip: true
+    options:
+      - {value: draft, label: {id: Draft}}
+      - {value: received, label: {id: Diterima}}
+      - {value: awarded, label: {id: Dipilih}}
+      - {value: lost, label: {id: Tidak dipilih}}
+      - {value: cancelled, label: {id: Dibatalkan}}
+  - name: notes
+    type: text
+    label: {id: Catatan}
+rules:
+  - name: rfq_open
+    on: save
+    check: supplier_rfq.docstatus == 1 && supplier_rfq.state == 'open'
+    message: {id: 'Penawaran hanya untuk permintaan penawaran yang sudah dikirim dan masih menunggu penawaran'}
+  - name: items_on_rfq
+    on: save
+    check: "items.map(l, supplier_rfq.items.map(r, r.item == l.item ? 1 : 0).sum() > 0 ? 0 : 1).sum() == 0"
+    message: {id: Ada barang yang tidak diminta di permintaan penawaran}
+  - name: item_once
+    on: save
+    check: "items.map(i, items.map(x, x.item == i.item ? 1 : 0).sum() > 1 ? 1 : 0).sum() == 0"
+    message: {id: 'Satu barang cukup satu baris'}
+  - name: valid_after_quote
+    on: save
+    check: valid_until == '' || valid_until >= quote_date
+    message: {id: Masa berlaku tidak boleh sebelum tanggal penawaran}
+  - name: lead_time_not_negative
+    on: save
+    check: lead_time_days >= 0
+    message: {id: Lama kirim tidak boleh negatif}
+  - name: qty_positive
+    on: save
+    check: "items.map(i, i.qty <= 0 ? 1 : 0).sum() == 0"
+    message: {id: Jumlah barang harus lebih dari 0}
+  - name: rate_not_negative
+    on: save
+    check: "items.map(i, i.rate < 0 ? 1 : 0).sum() == 0"
+    message: {id: Harga tidak boleh negatif}
+  - name: tax_valid
+    on: save
+    check: dpp_den > 0 && dpp_num > 0 && dpp_num <= dpp_den && tax_rate >= 0 && tax_rate <= 100
+    message: {id: Tarif PPN atau faktor DPP tidak valid}
+  - name: tax_rate_at_most_config
+    on: save
+    check: "tax_rate <= tax.ppn_rate"
+    message: {id: 'Tarif PPN tidak boleh melebihi tarif di pengaturan pajak usaha'}
+  - name: ppn_needs_pkp
+    on: save
+    check: vendor.pkp || tax_rate == 0
+    message: {id: 'Pemasok bukan PKP: tarif PPN harus 0. Status PKP pemasok diatur pemilik atau bagian keuangan'}
+workflow:
+  field: state
+  initial: draft
+  states:
+    - {name: draft, label: Draft, docstatus: 0}
+    - {name: received, label: Diterima, docstatus: 1}
+    - {name: awarded, label: Dipilih, docstatus: 1}
+    - {name: lost, label: Tidak dipilih, docstatus: 1}
+    - {name: cancelled, label: Dibatalkan, docstatus: 2}
+  transitions:
+    - {name: terima, label: Terima penawaran, from: [draft], to: received, roles: [purchasing_manager, head_office]}
+    - name: pilih
+      label: Pilih penawaran ini
+      from: [received]
+      to: awarded
+      roles: [purchasing_manager, head_office]
+      if: "supplier_rfq.state == 'open' && (valid_until == '' || valid_until >= today())"
+      primary: true
+    # run by flow supplier_quotation_awarded on the other quotations of the RFQ
+    - {name: kalah, label: Tidak dipilih, from: [received], to: lost, auto: true}
+    - {name: batalkan, label: Batalkan, from: [received, lost], to: cancelled, roles: [purchasing_manager, head_office]}
+views:
+  list:
+    columns: [name, supplier_rfq, vendor, quote_date, valid_until, lead_time_days, grand_total, state]
+    sort: -quote_date
+  form:
+    layout:
+      - section: {id: Penawaran}
+        columns:
+          - [supplier_rfq, vendor, quote_ref]
+          - [quote_date, valid_until, lead_time_days, state]
+      - section: {id: Harga}
+        fields: [items]
+      - section: {id: Total}
+        columns:
+          - [subtotal, dpp, tax_rate, dpp_num, dpp_den, ppn, grand_total]
+      - section: {id: Syarat}
+        fields: [payment_terms]
+      - section: {id: Catatan}
+        fields: [notes]

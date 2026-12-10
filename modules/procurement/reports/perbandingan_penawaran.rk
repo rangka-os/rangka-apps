@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/report.json
+# Perbandingan penawaran (rangka-apps#170): the quotations of one RFQ side by side, one row per item and supplier, the
+# cheapest first. Prices compare per stock unit (supplier_quotation_item.unit_cost), so offers in different packings
+# line up; peringkat 1 is the cheapest for that item (ties share a rank), selisih is how much more than the cheapest
+# per stock unit. Quotations received, chosen or not chosen count; drafts and cancelled ones do not. The total, the
+# validity and the delivery time of each quotation are on every row of it, to weigh price against the rest.
+name: perbandingan_penawaran
+label: {id: Perbandingan penawaran, en: Quotation comparison}
+description: {id: 'Harga tiap pemasok untuk satu permintaan penawaran, per barang, dari yang termurah per satuan stok.'}
+type: query
+models: [supplier_quotation, supplier_quotation_item]
+roles: [purchasing_manager, head_office, finance_manager]
+params:
+  - {name: rfq, label: {id: Permintaan penawaran}, type: link, to: supplier_rfq, required: true}
+query: |
+  with l as (
+    select q.name as quotation, q.vendor, q.state, q.grand_total, q.valid_until, q.lead_time_days,
+           i.item, i.description, i.qty, i.uom, i.rate, i.unit_cost, i.amount
+    from supplier_quotation q
+    join supplier_quotation_item i on i.parent = q.name
+    where q.supplier_rfq = :rfq and q.docstatus = 1
+  )
+  select l.item, l.description, l.vendor, l.quotation,
+         case l.state when 'awarded' then 'Dipilih' when 'lost' then 'Tidak dipilih' else 'Diterima' end as tahap,
+         l.qty, l.uom, l.rate, l.unit_cost,
+         rank() over (partition by l.item order by l.unit_cost) as peringkat,
+         l.unit_cost - min(l.unit_cost) over (partition by l.item) as selisih,
+         l.amount, l.grand_total, l.valid_until, l.lead_time_days
+  from l
+  order by l.item, l.unit_cost, l.vendor
+columns:
+  - {name: item, label: {id: Barang}, format: link, to: item}
+  - {name: description, label: {id: Uraian}}
+  - {name: vendor, label: {id: Pemasok}, format: link, to: vendor}
+  - {name: quotation, label: {id: Penawaran}, format: link, to: supplier_quotation}
+  - {name: tahap, label: {id: Tahap}}
+  - {name: qty, label: {id: Qty}, format: number}
+  - {name: uom, label: {id: Satuan}, format: link, to: uom}
+  - {name: rate, label: {id: Harga satuan}, format: currency}
+  - {name: unit_cost, label: {id: Harga per satuan stok}, format: currency}
+  - {name: peringkat, label: {id: Peringkat}, format: int}
+  - {name: selisih, label: {id: Selisih dari termurah}, format: currency}
+  - {name: amount, label: {id: Jumlah}, format: currency}
+  - {name: grand_total, label: {id: Total penawaran (dengan PPN)}, format: currency}
+  - {name: valid_until, label: {id: Berlaku sampai}, format: date}
+  - {name: lead_time_days, label: {id: Lama kirim (hari)}, format: int}

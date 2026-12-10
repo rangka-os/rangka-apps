@@ -1,0 +1,33 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+name: supplier_rfq_item
+is_child: true
+fields:
+  - name: item
+    type: link
+    to: item
+    label: {id: Barang}
+    required: true
+  - name: description
+    type: text
+    label: {id: Uraian}
+    default: item.item_name
+  - name: qty
+    type: float
+    label: {id: Qty}
+    required: true
+  - name: uom
+    type: link
+    to: uom
+    label: {id: Satuan}
+    default: "packing != '' ? packing.uom : item.stock_uom"
+  # the unit's name for the WhatsApp message and the printed RFQ (a print reads only top-level links)
+  - {name: uom_name, type: data, label: {id: Nama satuan}, hidden: true, compute: "uom != '' ? uom.uom_name : ''"}
+  - name: packing
+    type: link
+    to: uom_conversion
+    label: {id: Kemasan}
+    help: {id: 'Isi bila qty dalam kemasan (mis. karung); pemasok menawar harga per kemasan'}
+  - name: spec
+    type: text
+    label: {id: Spesifikasi}
+    help: {id: 'Merek, ukuran atau mutu yang diminta'}

@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/print.json
+name: supplier_rfq
+model: supplier_rfq
+label: {id: Permintaan penawaran, en: Request for quotation}
+paper: A4
+template: supplier_rfq.html
+default: true
