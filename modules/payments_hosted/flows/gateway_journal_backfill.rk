@@ -1,0 +1,41 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Jurnal susulan DOKU (gateway_journal_backfill, see the model): every ledger row of doku_hosted in the chosen WIB days
+# whose kind 1-1250 holds (the same list as gateway_payout_expected) and that has no journal yet gets one, through
+# gl_gateway_entry_post, which reads the row back, skips it when it is booked (size(booked) == 0) and dates it on its
+# WIB day or the day after the last Tutup buku. A row is booked when it has its line 1 (1-1250, never 0 for these
+# kinds). The rows are read before the journal (gateway_entry, then gl_entry, as the ledger flow does: contract 0025
+# read locks taken in the same order never deadlock), at most 2001: more than 2000 is refused by the model's rule
+# window_size and nothing is written. found and booked are written back with an update step (a flow's writes start no
+# record flows, so this does not run again).
+name: gateway_journal_backfill
+label: {id: Jurnal susulan buku besar DOKU}
+description: {id: 'Saat Jurnal susulan DOKU disimpan, mutasi DOKU yang belum punya jurnal di tanggal yang dipilih dijurnal di pembukuan.'}
+on: gateway_journal_backfill.created
+if: app_installed('accounting')
+steps:
+  - set:
+      win_from: "event.from_date == null || event.from_date == '' ? 0 : epoch(event.from_date) - 25200"
+      win_to: epoch(event.until_date) + 61200
+  - find_all: gateway_entry
+    where: "gateway == 'doku_hosted' && kind in ['capture', 'refund', 'fee', 'chargeback', 'adjustment'] && epoch(occurred_at) >= win_from && epoch(occurred_at) < win_to"
+    limit: 2001
+    as: rows
+  - find_all: gl_entry
+    where: "rows.size() <= 2000 && voucher_type == 'gateway_entry' && entry == 'post' && line == '1' && voucher in rows.map(r, r.name)"
+    as: lines
+  - set:
+      done: lines.map(l, l.voucher)
+  - set:
+      todo: "rows.size() <= 2000 ? rows.filter(r, !(r.name in done)) : []"
+  - for_each: todo
+    as: r
+    do:
+      - run_flow: gl_gateway_entry_post
+        with: {name: r.name}
+  - find: gateway_journal_backfill
+    where: name == event.name
+    as: me
+  - update: me
+    set:
+      found: "rows.size() <= 2000 ? todo.size() : rows.size()"
+      booked: todo.size()

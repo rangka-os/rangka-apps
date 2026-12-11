@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: payments_hosted
-version: 1.2.1
+version: 1.3.0
 title: {id: Pembayaran dari Rangka Cloud, en: Payments from Rangka Cloud}
 summary:
   id: Terima QRIS dan link bayar lewat akun DOKU usahamu yang disiapkan Rangka Cloud, dengan buku besar gateway.
@@ -16,7 +16,8 @@ icon: secure-payment-line
 # - A capture for a submitted sales invoice drafts its payment, gateway doku, with the gateway_ref_claim guard, as the
 #   owner-keys flow payment_from_doku does: flow payment_from_doku_hosted. A capture for a cashier receipt is in the
 #   ledger only for now; the owner is told.
-# - A refund tells the owner (flow payment_refund_from_doku_hosted); nothing is cancelled.
+# - A refund or chargeback tells the owner (flow payment_refund_from_doku_hosted); nothing is cancelled. An adjustment
+#   tells the owner its amount and DOKU's note (flow gateway_adjustment_from_doku_hosted).
 # - Staff ask for a payment page with a pay_link record (core payments): flow pay_link_doku_hosted.
 # Phase 1 has no refund, statement or balance action (contract 0063 Open 2); the daily reconciliation comes with them.
 # 1.1: with module accounting, every ledger row of doku_hosted is booked as it is recorded (run_flow
@@ -27,13 +28,18 @@ icon: secure-payment-line
 # day (rule after_previous on save, gateway_payout_submit_guard on submit). With accounting 1.13 the submit books Dr
 # 1-1200 Bank received, Cr 1-1250 expected, the difference on 6-1200 (gl_gateway_payout_post); cancel reverses.
 # 1.2.1: the expected amount and the submit guard sum capture, refund and fee rows only, the kinds 1-1250 holds; a
-# chargeback or adjustment row in a window is left out. Known limits of Pencairan DOKU:
+# chargeback or adjustment row in a window is left out.
+# 1.3: with accounting 1.14, 1-1250 also holds chargeback and adjustment rows (payout and payout_returned stay out: this
+# module's Pencairan DOKU books them), so the expected amount, the submit guard and the books all count capture,
+# refund, fee, chargeback and adjustment (one list, checked by scripts/gen_accounting_flows.py). A chargeback or an
+# adjustment tells the owner. A payout cannot be cancelled while a later one is submitted (gateway_payout_cancel_guard,
+# reason later): cancelled under a later one, its days would be in no payout. Jurnal susulan DOKU
+# (gateway_journal_backfill) books the ledger rows that have no journal (recorded before accounting, or before it
+# booked their kind), up to 2000 per request; a closed period dates them after the lock. Known limits of Pencairan DOKU:
 # - A row that arrives late (occurred_at on or before an already submitted payout's covers_until) is in no payout and
 #   stays in 1-1250 until it is handled by hand.
-# - Cancel payouts in reverse order: cancelling an earlier one under a later one leaves its days unpayable.
-# - Ledger rows recorded before accounting 1.12 have no journal: install accounting before go-live, or book them by hand.
 # - after_previous catches an overlap only from the second save; the submit guard always catches it.
 requires: {rangka: '>=0.5', users: ^1.0, contacts: ^1.0, invoicing: ^1.0, payments: ^1.8}
 # a capture whose document is a cashier receipt (pos_sale) is recognised, ledger only for now; with accounting the
-# ledger is booked (accounting 1.12), and a payout (accounting 1.13)
-optional: {pos: ^1.0, accounting: ^1.13}
+# ledger is booked (accounting 1.12), a payout (accounting 1.13), chargebacks and adjustments (accounting 1.14)
+optional: {pos: ^1.0, accounting: ^1.14}

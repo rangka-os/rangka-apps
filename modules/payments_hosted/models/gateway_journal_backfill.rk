@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Jurnal susulan DOKU: finance asks for the journals of the DOKU ledger rows that have none, rows recorded before module
+# accounting was installed or before it booked their kind (chargeback and adjustment, accounting 1.14). Saving one
+# runs flow gateway_journal_backfill, which runs gl_gateway_entry_post for each such row of doku_hosted in the chosen
+# WIB days (a row already booked is skipped there too) and writes back how many it found and booked. The kernel has
+# no data step that runs a flow on install or upgrade (rangka-os contract 0004 §6.4), and the journal is append-only
+# (contract 0026), so a flow run by hand may not write it: a record whose save starts the flow is the way to ask.
+# A closed period is no obstacle: the journal is dated the day after the last Tutup buku, as for a late row.
+# A run that finds more than 2000 rows is refused (rule window_size): one flow walks at most 2000 rows, so the days
+# are split over several requests. Asking again over the same days books nothing twice.
+name: gateway_journal_backfill
+label: {id: Jurnal susulan DOKU, en: DOKU journal backfill}
+icon: history
+naming: JSD-{YYYY}-{####}
+title_field: until_date
+permissions:
+  - {role: finance_manager, read: true, create: true, write: true}
+  - {role: head_office, read: true, create: true, write: true}
+fields:
+  - {name: from_date, type: date, label: {id: Transaksi dari tanggal}, help: {id: 'Kosongkan untuk sejak mutasi DOKU pertama'}, set_once: true, in_list: true}
+  - {name: until_date, type: date, label: {id: Sampai tanggal}, required: true, default: today(), set_once: true, in_list: true}
+  # filled by flow gateway_journal_backfill
+  - {name: found, type: int, label: {id: Mutasi tanpa jurnal}, read_only: true, in_list: true}
+  - {name: booked, type: int, label: {id: Mutasi yang dijurnal}, read_only: true, in_list: true}
+rules:
+  - name: window_order
+    on: save
+    check: from_date == null || from_date == '' || from_date <= until_date
+    message: {id: Tanggal awal harus sebelum tanggal akhir}
+  - name: window_size
+    on: save
+    check: found == null || found <= 2000
+    message: {id: 'Lebih dari 2000 mutasi DOKU dalam tanggal ini. Persempit tanggalnya, lalu simpan lagi per bagian.'}
+views:
+  list:
+    columns: [name, from_date, until_date, found, booked]
+    sort: -name
+  form:
+    layout:
+      - section: {id: Jurnal susulan}
+        columns:
+          - [from_date, until_date]
+          - [found, booked]
