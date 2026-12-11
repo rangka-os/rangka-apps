@@ -231,8 +231,14 @@ def scenario_grosir_credit_hold(api):
         st, resp = wawan.verb("customer_order", so["name"], "submit")
         pol = [a.get("policy") for a in (resp or {}).get("approvals", [])] if isinstance(resp, dict) else []
         check("order of a customer on hold is held -> 202 (policy credit_hold)", st == 202 and "credit_hold" in pol, (st, pol))
-    st, resp = asep.patch("customer", "CUST-0001", {"credit_hold": False})
-    check("a salesman cannot change a customer's credit -> 403", denied(st, resp), (st, resp))
+    # month one: a salesman writes customers (a delivery's flow keeps their uninvoiced deliveries), but every credit and
+    # terms field is read_only_for him: a save of his keeps the stored values
+    before = api.get("customer", "CUST-0001")
+    st, resp = asep.patch("customer", "CUST-0001", {"credit_hold": not before.get("credit_hold"), "credit_limit": 1, "payment_days": 99})
+    after = api.get("customer", "CUST-0001")
+    check("a salesman cannot change a customer's credit (refused, or the stored credit, hold and terms kept)",
+          denied(st, resp) or (st == 200 and [after.get(f) for f in ("credit_hold", "credit_limit", "payment_days")]
+                               == [before.get(f) for f in ("credit_hold", "credit_limit", "payment_days")]), (st, before, after))
     fm.patch("customer", "CUST-0005", {"credit_hold": False, "credit_hold_reason": ""})
 
 

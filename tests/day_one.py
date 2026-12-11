@@ -3263,6 +3263,12 @@ MATRIX = {
     "opening_balance": {"finance_manager": _ALL | {"import"}, "head_office": _ALL | {"import"}},
     # month one (rangka-os#330): Kas dan bank lain-lain (taxes, BPJS, salaries, bank fees, cash to bank), finance and head office
     "cash_entry": {"finance_manager": _ALL, "head_office": _ALL},
+    # month one: Pengaturan pajak (PP 55), read by every role that submits sales; Pencairan QRIS and its claims
+    "tax_setting": {"finance_manager": {"read", "create", "write"}, "head_office": {"read", "create", "write"},
+                    **{r: _R for r in ("sales_manager", "sales_rep", "cashier", "outlet_staff", "outlet_supervisor", "project_admin",
+                                       "course_admin", "service_staff")}},
+    "qris_settlement": {"finance_manager": _ALL, "head_office": _ALL},
+    "qris_settlement_claim": {"finance_manager": {"read", "create", "write", "export"}, "head_office": {"read", "create", "write", "export"}},
     # rangka-apps#166: finance keeps the cost center tree; every role that posts or picks one reads it
     "cost_center": {"finance_manager": {"read", "create", "write", "delete", "export", "print"},
                     "head_office": {"read", "create", "write", "delete", "export", "print"},
@@ -3349,8 +3355,36 @@ MEMBER = {"payslip": _RP, "pph21_annual": _RP, "attendance_summary": _R, "staff_
           "leave_request": _R, "leave_balance": _R, "leave_profile": _R, "attendance_day": _R, "expense_claim": _R, "claim_settlement": _R, "shift_assignment": _R, "shift_swap": _R}
 
 
+# Month one (rangka-os#330): finance presses Buat faktur on a submitted order (write while docstatus == 1); warehouse
+# staff and salesmen clock in, claim expenses and record deliveries, with what the delivery's flows write as them. On
+# top of every row (also of rows a scenario module sets), so a module's own MATRIX.update cannot drop them.
+_DELIVERS = {"read", "create", "write", "delete", "submit", "print"}
+MONTH_ONE = {
+    "customer_order": {"finance_manager": {"write"}},
+    "customer": {"field_sales": {"write"}, "warehouse_staff": {"read", "write"}},
+    "delivery_note": {"field_sales": _DELIVERS, "warehouse_staff": _DELIVERS},
+    "order_fulfilment": {"warehouse_staff": {"read", "write"}},
+    "credit_guard": {"field_sales": {"create"}, "warehouse_staff": {"create"}},
+    "gl_entry": {"field_sales": {"read"}},
+    "period_close": {"field_sales": {"read"}},
+    "stock_move": {"field_sales": {"read"}},
+    "stock_valuation": {"field_sales": {"read", "create"}},
+    "stock_layer": {"field_sales": {"read", "create", "write"}},
+    "stock_layer_use": {"field_sales": {"read", "create"}},
+    **{m: {"field_sales": {"read"}} for m in ("stock_setting", "stock_balance", "stock_lot_balance", "serial_no", "item_valuation",
+                                              "stock_expiry", "uom_conversion")},
+    "staff_attendance": {r: {"read", "create", "write", "submit"} for r in ("field_sales", "warehouse_staff")},
+    "attendance_day": {r: {"create"} for r in ("field_sales", "warehouse_staff")},
+    "staff_attendance_guard": {r: {"create"} for r in ("field_sales", "warehouse_staff")},
+    "attendance_period": {r: {"read"} for r in ("field_sales", "warehouse_staff")},
+    "expense_claim": {r: {"read", "create", "write", "delete", "submit"} for r in ("field_sales", "warehouse_staff")},
+    "expense_category": {r: {"read"} for r in ("field_sales", "warehouse_staff")},
+    "claim_settlement": {r: {"read", "create"} for r in ("field_sales", "warehouse_staff")},
+}
+
+
 def granted(role, model):
-    g = MATRIX.get(model, {}).get(role, set()) | (MEMBER.get(model, set()) if role != "owner" else set())
+    g = MATRIX.get(model, {}).get(role, set()) | MONTH_ONE.get(model, {}).get(role, set()) | (MEMBER.get(model, set()) if role != "owner" else set())
     return g - {"create", "write", "delete", "import"} if model in APPEND_ONLY else g
 
 
