@@ -519,5 +519,114 @@ def scenario_dh_payout(api):
         eq("saved again, its expected is today's", api.get("gateway_payout", b["name"]).get("expected"), expected)
 
 
+def instant(row):
+    return datetime.datetime.fromisoformat(row["occurred_at"].replace("Z", "+00:00"))
+
+
+def held_in_window(api, lo, hi, skip_prefix=""):
+    """What 1-1250 Saldo DOKU holds for rows in [lo, hi): the ledger's capture, refund and fee rows only (the kinds the
+    books post), optionally without the rows of this scenario (external_id starting with skip_prefix)."""
+    return sum(r["amount"] for r in every(api, "gateway_entry", "gateway == 'doku_hosted'")
+               if r["kind"] in ("capture", "refund", "fee") and lo <= instant(r) < hi
+               and not (skip_prefix and r.get("external_id", "").startswith(skip_prefix)))
+
+
+def scenario_dh_payout_chain(api):
+    """Pencairan DOKU in a chain (payments_hosted 1.2.1), on days ten to seven days ago so it stays clear of the other
+    scenarios' rows (their sums are taken as they are, the oracle is the ledger itself):
+    - the window is [end of previous_until, end of covers_until) in WIB: a row at <covers_until>T16:59:59Z is in, one at
+      T17:00:00Z is the next day's; a chargeback inside the window is not what Saldo DOKU holds and is left out;
+    - a second payout starts after the first one's covers_until; received above expected books a credit on 6-1200;
+    - two drafts saved before either is submitted: once one is submitted the other is stale and must be saved again."""
+    if not CTX.get("dh_webhook_key"):
+        fail("doku_hosted payout chain", "no webhook key (scenario_dh_host_keys)")
+        return
+    today = kernel_today()
+    d1, d2, d3, d4 = [(today - datetime.timedelta(days=n)).isoformat() for n in (10, 9, 8, 7)]
+    utc = datetime.timezone.utc
+
+    def end_of(day):   # the end of a WIB day, as an instant
+        return datetime.datetime.combine(datetime.date.fromisoformat(day), datetime.time(17, 0), utc)
+
+    far = datetime.datetime(2000, 1, 1, tzinfo=utc)
+    st, p1 = api.create("gateway_payout", {"covers_until": d1, "received_on": today.isoformat(), "received": 1})
+    p1 = record(p1)
+    if not check("chain: a draft covering the first day saves", st in (200, 201) and p1.get("name"), (st, str(p1)[:300])):
+        return
+    base1 = api.get("gateway_payout", p1["name"]).get("expected")
+
+    rows = [("INV-CH-1", "capture", 100_000, f"{d1}T16:59:59Z", None),          # the last second of D1 in WIB: in
+            ("INV-CH-2", "capture", 7_000, f"{d1}T17:00:00Z", None),            # the first second of D2: out of P1
+            ("INV-CH-CB", "chargeback", -9_000, f"{d1}T05:00:00Z", "doku:INV-CH-CB:chargeback:CB-1"),
+            ("INV-CH-3", "capture", 30_000, f"{d2}T10:00:00+07:00", None),
+            ("INV-CH-3", "fee", -210, f"{d2}T10:00:00+07:00", "doku:INV-CH-3:fee")]
+    for ext, kind, amount, at, key in rows:
+        e = entry(ext, kind=kind, amount=amount, occurred_at=at, **({"entry_key": key} if key else {}))
+        hook(e)
+        check(f"chain: {kind} {amount} at {at} recorded", wait_for(lambda: entries(api, f"entry_key == '{e['entry_key']}'")), e)
+
+    st, r = api.patch("gateway_payout", p1["name"], {"note": "Pencairan pertama"})
+    check("chain: the first draft saves again", st == 200, (st, str(r)[:300]))
+    p1 = api.get("gateway_payout", p1["name"])
+    eq("P1 expected grows by 100.000 only: the T16:59:59Z row is in, T17:00:00Z and the chargeback are not",
+       p1.get("expected") - base1, 100_000)
+    eq("P1 expected is what 1-1250 holds in its window", p1.get("expected"), held_in_window(api, far, end_of(d1)))
+    e1 = p1["expected"]
+    bal0 = balance(api, "11250")
+    st, s1 = api.verb("gateway_payout", p1["name"], "submit")
+    if not check("P1 submits", st == 200, (st, str(s1)[:300])):
+        return
+    n1 = record(s1).get("name") or p1["name"]
+    eq("1-1250 after P1: down by what it expected", balance(api, "11250"), bal0 - e1)
+
+    st, p2 = api.create("gateway_payout", {"covers_until": d2, "received_on": today.isoformat(), "received": 1})
+    p2 = record(p2)
+    if not check("chain: a second draft covering the next day saves", st in (200, 201) and p2.get("name"), (st, str(p2)[:300])):
+        return
+    p2 = api.get("gateway_payout", p2["name"])
+    eq("P2 previous_until is P1's covers_until", p2.get("previous_until"), d1)
+    eq("P2 expected counts only rows after P1's window end", p2.get("expected"), held_in_window(api, end_of(d1), end_of(d2)))
+    eq("P2 expected: this scenario's 7.000 + 30.000 - 210 on top of whatever else those days hold",
+       p2["expected"] - held_in_window(api, end_of(d1), end_of(d2), "INV-CH"), 7_000 + 30_000 - 210)
+    e2, received = p2["expected"], p2["expected"] + 500
+    st, r = api.patch("gateway_payout", p2["name"], {"received": received})
+    bal1 = balance(api, "11250")
+    st, s2 = api.verb("gateway_payout", p2["name"], "submit")
+    if not check("P2 submits", st == 200, (st, str(s2)[:300])):
+        return
+    n2 = record(s2).get("name") or p2["name"]
+    lines = gl_of(api, "gateway_payout", n2)
+    eq("received 500 above expected: Dr 1-1200 received, Cr 1-1250 expected, a credit line of 500 on 6-1200",
+       lines, sorted([("11200", received, today.isoformat()), ("11250", -e2, today.isoformat()),
+                      ("61200", -500, today.isoformat())]))
+    eq("that journal balances", sum(a for _, a, _ in lines), 0)
+    eq("1-1250 after P2: down by P2's expected only", balance(api, "11250"), bal1 - e2)
+
+    # Two drafts for consecutive days, both saved while P2 is the last submitted payout
+    st, a = api.create("gateway_payout", {"covers_until": d3, "received_on": today.isoformat(), "received": 1})
+    st2, b = api.create("gateway_payout", {"covers_until": d4, "received_on": today.isoformat(), "received": 1})
+    a, b = record(a), record(b)
+    if not check("chain: two drafts for D3 and D4 save", st in (200, 201) and st2 in (200, 201) and a.get("name") and b.get("name"),
+                 (st, st2, str(a)[:200], str(b)[:200])):
+        return
+    a, b = api.get("gateway_payout", a["name"]), api.get("gateway_payout", b["name"])
+    eq("both start after P2", (a.get("previous_until"), b.get("previous_until")), (d2, d2))
+    api.patch("gateway_payout", a["name"], {"received": a["expected"]})
+    st, s3 = api.verb("gateway_payout", a["name"], "submit")
+    check("the first of the two submits", st == 200, (st, str(s3)[:300]))
+    st, r = api.verb("gateway_payout", b["name"], "submit")
+    check("the other is stale (another payout was submitted after it was saved): refused, told to save again",
+          st == 422 and any("simpan ulang" in m.lower() for m in messages(r)), (st, str(r)[:300]))
+    eq("the refused submit booked nothing", gl_of(api, "gateway_payout", b["name"]), [])
+    api.patch("gateway_payout", b["name"], {"note": "disimpan ulang"})
+    eq("saved again, its previous_until is the one just submitted", api.get("gateway_payout", b["name"]).get("previous_until"), d3)
+
+    # Cancel in reverse order, leaving the site as found
+    for n in (record(s3).get("name") or a["name"], n2, n1):
+        st, x = api.verb("gateway_payout", n, "cancel")
+        check(f"chain: {n} cancels", st == 200, (st, str(x)[:300]))
+    eq("1-1250 back to what it held before P1", balance(api, "11250"), bal0 + 0)
+
+
 SCENARIOS = [scenario_dh_host_keys, scenario_dh_capture, scenario_dh_unknown, scenario_dh_refund, scenario_dh_unreadable, scenario_dh_pay_link,
-             scenario_dh_books, scenario_dh_payout]
+             scenario_dh_books, scenario_dh_payout, scenario_dh_payout_chain]

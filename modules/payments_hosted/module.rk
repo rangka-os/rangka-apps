@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: payments_hosted
-version: 1.2.0
+version: 1.2.1
 title: {id: Pembayaran dari Rangka Cloud, en: Payments from Rangka Cloud}
 summary:
   id: Terima QRIS dan link bayar lewat akun DOKU usahamu yang disiapkan Rangka Cloud, dengan buku besar gateway.
@@ -26,6 +26,13 @@ icon: secure-payment-line
 # ledger's sum for the days it covers (flow gateway_payout_expected, on save); submitted payouts never cover the same
 # day (rule after_previous on save, gateway_payout_submit_guard on submit). With accounting 1.13 the submit books Dr
 # 1-1200 Bank received, Cr 1-1250 expected, the difference on 6-1200 (gl_gateway_payout_post); cancel reverses.
+# 1.2.1: the expected amount and the submit guard sum capture, refund and fee rows only, the kinds 1-1250 holds; a
+# chargeback or adjustment row in a window is left out. Known limits of Pencairan DOKU:
+# - A row that arrives late (occurred_at on or before an already submitted payout's covers_until) is in no payout and
+#   stays in 1-1250 until it is handled by hand.
+# - Cancel payouts in reverse order: cancelling an earlier one under a later one leaves its days unpayable.
+# - Ledger rows recorded before accounting 1.12 have no journal: install accounting before go-live, or book them by hand.
+# - after_previous catches an overlap only from the second save; the submit guard always catches it.
 requires: {rangka: '>=0.5', users: ^1.0, contacts: ^1.0, invoicing: ^1.0, payments: ^1.8}
 # a capture whose document is a cashier receipt (pos_sale) is recognised, ledger only for now; with accounting the
 # ledger is booked (accounting 1.12), and a payout (accounting 1.13)

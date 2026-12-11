@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
 # What a draft Pencairan DOKU should bring (run by gateway_payout_expected_on_create and _on_update; a flow has one
 # trigger): previous_until is the last submitted payout's covers_until, expected the ledger's sum for doku_hosted over
-# the rows after the end of previous_until up to the end of covers_until, both days ending at 24:00 WIB. A date is
+# the capture, refund and fee rows (the kinds 1-1250 holds) after the end of previous_until up to the end of covers_until, both days ending at 24:00 WIB. A date is
 # midnight UTC to epoch(); + 61200 s (24 h - 7 h) is the end of that day in WIB. The ledger's occurred_at keeps DOKU's
 # offset, so it is compared as an instant. Written back with an update step: a flow's writes start no record flows, so
 # this does not run again, and the model's rules see the new previous_until (a payout over days already paid out is
@@ -26,7 +26,7 @@ steps:
       win_from: "prev_until == '' ? 0 : epoch(prev_until) + 61200"
       win_to: epoch(p.covers_until) + 61200
   - find_all: gateway_entry
-    where: "gateway == 'doku_hosted' && epoch(occurred_at) >= win_from && epoch(occurred_at) < win_to"
+    where: "gateway == 'doku_hosted' && (kind == 'capture' || kind == 'refund' || kind == 'fee') && epoch(occurred_at) >= win_from && epoch(occurred_at) < win_to"
     as: rows
   - update: p
     set:
