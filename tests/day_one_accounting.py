@@ -48,9 +48,14 @@ def docs(api, model, where="docstatus == 1"):
 
 
 def pp55(api):
-    """The business pays PPh final 0,5% (tax_setting.pph_final_pp55): only then do its sales book it (month one)."""
+    """PPh final 0,5% of PP 55 (tax_setting.pph_final_pp55), as (receipts, invoices): whether cashier receipts and days
+    of outlet sales book it, and whether regular invoices do. Without the record receipts do and invoices do not, as
+    before accounting 1.15 (accounting 1.18); with it, the setting decides both."""
     cfg = docs(api, "tax_setting", "key == 'usaha'")
-    return bool(cfg and cfg[0].get("pph_final_pp55"))
+    if not cfg:
+        return True, False
+    on = bool(cfg[0].get("pph_final_pp55"))
+    return on, on
 
 
 def fifo_rows(api):
@@ -85,7 +90,7 @@ def expected_pl(api, d0, d1):
     inm = lambda d: d0 <= (d or "") <= d1
     e = defaultdict(int)
     fifo, fdiff = fifo_rows(api)
-    final = pp55(api)
+    final, final_invoice = pp55(api)
     for s in docs(api, "outlet_sales"):
         if inm(s["date"]):
             e["revenue"] += s["net_total"] - s["ppn_in_sales"]
@@ -112,7 +117,7 @@ def expected_pl(api, d0, d1):
         if inm(i["posting_date"]) and i["kind"] == "regular":
             e["revenue"] += i["subtotal"] - i["discount_amount"]
             # PPh final 0,5% of PP 55 on a regular invoice's revenue, when the business pays it (half up, as CEL round())
-            e["tax_expense"] += math.floor((i["subtotal"] - i["discount_amount"]) * 5 / 1000 + 0.5) if final else 0
+            e["tax_expense"] += math.floor((i["subtotal"] - i["discount_amount"]) * 5 / 1000 + 0.5) if final_invoice else 0
     returns = {r["name"]: r for r in docs(api, "sales_return")}
     for p in docs(api, "payment"):
         if inm(p["payment_date"]) and p["direction"] == "receive" and p["method"] == "sales_return":

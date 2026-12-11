@@ -1,0 +1,64 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/test.json
+# PPh final 0,5% on cashier receipts (accounting 1.18): a business without Pengaturan pajak books it as it did before
+# accounting 1.15 (the receipt's pph_final on 6-9100 against 2-1310; the amounts are the site's, PKP or not, so the
+# lines are counted here and summed by tests/day_one_accounting.py); with the setting on it still does; with the
+# setting off no receipt books it. A void reverses what the receipt booked. Invoices are covered by pph_final_pp55.
+name: pph_final_struk
+label: {id: 'PPh final 0,5% di struk kasir, dengan dan tanpa pengaturan pajak'}
+needs: [pos, accounting]
+today: '2026-11-09'
+records:
+  uom:
+    - {name: UOM-P1, uom_name: Paket uji PPh final}
+  outlet:
+    - {name: OUT-P1, outlet_name: Toko Uji PPh Final, code: TUP, location_type: store, sales_source: kasir, active: true}
+  item:
+    - {name: BRG-P1, item_name: Jasa uji PPh final, kind: service, stock_uom: UOM-P1, sales_uom: UOM-P1, rate: 250000}
+cases:
+  - name: tanpa pengaturan pajak struk tetap mencatat PPh final seperti sebelumnya
+    steps:
+      - create: pos_shift
+        as: sesi
+        set: {outlet: OUT-P1, opening_cash: 0}
+      - create: pos_sale
+        as: tanpa
+        submit: true
+        set: {shift: $sesi, items: [{item: BRG-P1, qty: 4}], payments: [{method: cash, amount: 1000000}]}
+      - count: gl_entry
+        match: {voucher: $tanpa, entry: post, account: '69100'}
+        equals: 1
+      - count: gl_entry
+        match: {voucher: $tanpa, entry: post, account: '21310'}
+        equals: 1
+      - cancel: tanpa
+      - ledger: gl_entry
+        match: {voucher: $tanpa}
+        by: account
+        sum: amount
+        equals: {}
+  - name: PP 55 menyala, struk mencatat PPh final
+    steps:
+      - create: tax_setting
+        as: cfg
+        set: {pph_final_pp55: true, prior_year_turnover: 1200000000}
+      - create: pos_sale
+        as: nyala
+        submit: true
+        set: {shift: $sesi, items: [{item: BRG-P1, qty: 2}], payments: [{method: cash, amount: 500000}]}
+      - count: gl_entry
+        match: {voucher: $nyala, entry: post, account: '69100'}
+        equals: 1
+  - name: PP 55 dimatikan, struk tidak mencatat PPh final
+    steps:
+      - update: cfg
+        set: {pph_final_pp55: false}
+      - create: pos_sale
+        as: mati
+        submit: true
+        set: {shift: $sesi, items: [{item: BRG-P1, qty: 2}], payments: [{method: cash, amount: 500000}]}
+      - count: gl_entry
+        match: {voucher: $mati, account: '69100'}
+        equals: 0
+      - count: gl_entry
+        match: {voucher: $mati, account: '21310'}
+        equals: 0

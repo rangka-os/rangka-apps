@@ -5,8 +5,9 @@
 # every sale that books revenue books its 0,5% (6-9100 Beban pajak against 2-1310 Utang PPh final): a cashier receipt
 # and a day of outlet sales on their price without PPN and PBJT (pos_sale.pph_final, outlet_sales.pph_final), a regular
 # sales invoice on its revenue (subtotal less discount; a down payment, retention or opening invoice books no revenue
-# and no PPh final). Off, or without this record, no sale books PPh final: the business pays PPh under the normal
-# rates at the yearly return, and the receipts' pph_final figure stays a figure only.
+# and no PPh final). Off, no sale books PPh final: the business pays PPh under the normal rates at the yearly return,
+# and the receipts' pph_final figure stays a figure only. Without this record the books stay as they were before
+# accounting 1.15: cashier receipts and days of outlet sales book PPh final 0,5%, invoices do not (accounting 1.18).
 # The limit is the previous year's turnover: a business whose turnover last year was above it may not use PP 55 this
 # year (rule pp55_turnover). Turnover above the limit during the year keeps 0,5% until the year ends (PP
 # 55/2022); the report pph_final_pp55 shows the year's turnover against the limit month by month.
@@ -34,7 +35,7 @@ fields:
   - name: pph_final_pp55
     type: check
     label: {id: 'PPh final 0,5% dari omzet (PP 55)'}
-    help: {id: 'Nyalakan bila usaha kamu bayar PPh final 0,5% dari omzet tiap bulan: struk kasir, penjualan harian dan faktur reguler mencatatnya.'}
+    help: {id: 'Nyala: struk, penjualan harian dan faktur mencatat PPh final 0,5%. Mati: tidak ada. Belum disimpan: hanya struk dan penjualan harian.'}
     default: 'false'
   - name: turnover_limit
     type: currency

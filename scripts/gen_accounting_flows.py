@@ -145,11 +145,15 @@ PPN_OF_ROUNDING = "(event.grand_total != 0 ? round(event.ppn_in_sales * event.ro
 LATE = "(device.event && late != null && late.closed_at != null && event.sold_at <= late.closed_at)"
 LATE_DATE = "late.close_date != null ? late.close_date : event.date"
 
-# PPh final 0,5% of PP 55 (month one, rangka-os#330): booked only when the business's tax_setting says it pays it, on
-# every sale that books revenue (a cashier receipt, a day of outlet sales, a regular invoice), never otherwise. The
-# setting is read first (before the period lock), as the person who submits the sale (tax_setting grants member read).
+# PPh final 0,5% of PP 55 (month one, rangka-os#330): the business's tax_setting says whether it pays it; when it does,
+# every sale that books revenue books it (a cashier receipt, a day of outlet sales, a regular invoice), and when it
+# says it does not, none does. A business without the record books as before accounting 1.15 (PP55_RETAIL): its
+# cashier receipts and days of outlet sales book PPh final, its invoices do not, so an upgrade changes no live site's
+# books until it saves Pengaturan pajak. The setting is read first (before the period lock), as the person who submits
+# the sale (tax_setting grants read to every role that submits sales).
 PP55_FIND = ["  - find: tax_setting", "    where: key == 'usaha'", "    as: pp55"]
 PP55 = "(pp55 != null && pp55.pph_final_pp55)"
+PP55_RETAIL = "(pp55 == null || pp55.pph_final_pp55)"
 PPH_FINAL_INVOICE = "(" + PP55 + " && event.kind == 'regular' ? round((event.subtotal - event.discount_amount) * 5.0 / 1000) : 0)"
 
 # The share of an invoice's or bill's posted line that belongs to one of its rows: the line's amount in the proportion
@@ -244,8 +248,8 @@ POSTINGS = {
         lines=[("'11150'", "event.net_total"),
                ("'41100'", "0 - (event.net_total - event.ppn_in_sales)"),
                ("'21200'", "0 - event.ppn_in_sales"),
-               ("'69100'", PP55 + " ? event.pph_final : 0"),
-               ("'21310'", PP55 + " ? 0 - event.pph_final : 0"),
+               ("'69100'", PP55_RETAIL + " ? event.pph_final : 0"),
+               ("'21310'", PP55_RETAIL + " ? 0 - event.pph_final : 0"),
                ("'51100'", COGS_F),
                ("'11400'", "0 - " + COGS_F)]),
     "pos_sale": dict(
@@ -266,8 +270,8 @@ POSTINGS = {
         lines=[("'11150'", "event.grand_total - event.deposit_used"),
                ("'41100'", "0 - (event.net_before_charges - (event.ppn_in_sales - " + PPN_OF_SERVICE + " - " + PPN_OF_ROUNDING + "))"),
                ("'21200'", "0 - event.ppn_in_sales"),
-               ("'69100'", PP55 + " ? event.pph_final : 0"),
-               ("'21310'", PP55 + " ? 0 - event.pph_final : 0"),
+               ("'69100'", PP55_RETAIL + " ? event.pph_final : 0"),
+               ("'21310'", PP55_RETAIL + " ? 0 - event.pph_final : 0"),
                ("'51100'", COGS_F),
                ("'11400'", "0 - " + COGS_F),
                ("'21400'", "event.deposit_used", {"party": "event.member"}),
