@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
 # Jurnal susulan DOKU: finance asks for the journals of the DOKU ledger rows that have none, rows recorded before module
-# accounting was installed or before it booked their kind (chargeback and adjustment, accounting 1.18). Saving one
+# accounting was installed or before it booked their kind (chargeback and adjustment, accounting 1.21). Saving one
 # runs flow gateway_journal_backfill, which runs gl_gateway_entry_post for each such row of doku_hosted in the chosen
 # WIB days (a row already booked is skipped there too) and writes back how many it found and booked. The kernel has
 # no data step that runs a flow on install or upgrade (rangka-os contract 0004 §6.4), and the journal is append-only

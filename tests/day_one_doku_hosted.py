@@ -436,7 +436,7 @@ def scenario_dh_books(api):
 
 
 def scenario_dh_books_kinds(api):
-    """accounting 1.18 / payments_hosted 1.3: every kind 1-1250 Saldo DOKU holds is booked, payouts are not.
+    """accounting 1.21 / payments_hosted 1.3: every kind 1-1250 Saldo DOKU holds is booked, payouts are not.
     - a capture at 23:30 WIB (16:30Z) is booked on that WIB day, not the next;
     - a chargeback: Dr 2-1450, Cr 1-1250, like a refund, and the owner is told with the payment;
     - an adjustment, either sign: 1-1250 against 6-1200 (a positive one reduces the fee expense), the owner is told;
