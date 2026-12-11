@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Inside a Pencairan DOKU's submit: two submitted payouts never cover the same day, and what is booked is the ledger as
+# it is now. Refused (gateway_payout_guard, which rolls the submit back with its journal) when a submitted payout
+# already covers covers_until, or when previous_until or expected no longer match the ledger: another payout was
+# submitted, or a late row arrived, after this draft was saved. Saving it again recomputes them
+# (gateway_payout_expected). Runs before gl_gateway_payout_post (flows of one event run in name order); either way the
+# refusal rolls back the whole submit.
+name: gateway_payout_submit_guard
+label: {id: Pencairan DOKU tidak boleh tumpang tindih}
+on: gateway_payout.submitted
+steps:
+  - find_all: gateway_payout
+    where: docstatus == 1 && gateway == event.gateway && name != event.name
+    sort: -covers_until
+    limit: 1
+    as: last
+  - set:
+      prev_until: "last.size() > 0 ? last[0].covers_until : ''"
+  - create: gateway_payout_guard
+    if: prev_until != '' && prev_until >= event.covers_until
+    set: {reason: "'overlap'", document: "last[0].name"}
+  - set:
+      win_from: "prev_until == '' ? 0 : epoch(prev_until) + 61200"
+      win_to: epoch(event.covers_until) + 61200
+  - find_all: gateway_entry
+    where: "gateway == 'doku_hosted' && epoch(occurred_at) >= win_from && epoch(occurred_at) < win_to"
+    as: rows
+  - create: gateway_payout_guard
+    if: >-
+      prev_until != (event.previous_until == null ? '' : event.previous_until) ||
+      rows.map(e, e.amount).sum() != event.expected
+    set: {reason: "'stale'", document: event.name}

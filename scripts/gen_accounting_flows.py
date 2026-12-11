@@ -482,6 +482,17 @@ POSTINGS = {
         lines=[("'11250'", "g.kind in ['capture', 'refund', 'fee'] ? g.amount : 0"),
                ("'21450'", "g.kind in ['capture', 'refund'] ? 0 - g.amount : 0"),
                ("'61200'", "g.kind == 'fee' ? 0 - g.amount : 0")]),
+    "gateway_payout": dict(
+        label="Jurnal pencairan DOKU", date="event.received_on", cond="app_installed('payments_hosted')",
+        description="Saat pemilik mengonfirmasi pencairan DOKU yang masuk ke rekening, saldo DOKU pindah ke bank, dan selisih dengan perkiraan masuk biaya admin pembayaran.",
+        # module payments_hosted (Pencairan DOKU): the owner confirms the money DOKU paid into the bank. expected is the
+        # ledger's sum for the days the payout covers (flow gateway_payout_expected), which is what 1-1250 holds for
+        # them, so it leaves 1-1250 whole; received is Bank; the difference is DOKU's real fee against Rangka Cloud's
+        # estimate on 6-1200 (a debit when DOKU paid less). Overlapping or stale payouts are refused before this runs
+        # (gateway_payout_submit_guard, same submit). Cancel reverses.
+        lines=[("'11200'", "event.received"),
+               ("'11250'", "0 - event.expected"),
+               ("'61200'", "event.expected - event.received")]),
     "rental_booking": dict(
         label="Jurnal deposit sewa", date="event.booking_date", party="event.customer",
         # The deposit received when the booking is made is the customer's money held (uang muka pelanggan), not revenue.

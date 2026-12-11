@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# A draft Pencairan DOKU saved again: its expected amount from the ledger as it is now (gateway_payout_expected holds
+# the steps).
+name: gateway_payout_expected_on_update
+label: {id: Hitung ulang pencairan DOKU}
+description: {id: 'Saat draft pencairan DOKU disimpan lagi, nilai seharusnya dihitung ulang dari buku besar DOKU.'}
+on: gateway_payout.updated
+if: event.docstatus == 0
+steps:
+  - run_flow: gateway_payout_expected
+    with: {name: event.name}

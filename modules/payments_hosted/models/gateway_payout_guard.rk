@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Never stored: flow gateway_payout_submit_guard creates one when the payout being submitted must be refused (the
+# pattern of payout_guard); the matching rule fails with the reason's message, which rolls the submit back (the flow
+# runs inside it), journal included. Create is granted to the roles that submit a payout.
+name: gateway_payout_guard
+label: {id: Penjaga pencairan DOKU, en: DOKU payout guard}
+icon: check
+naming: CGD-{######}
+title_field: reason
+permissions:
+  - {role: finance_manager, create: true}
+  - {role: head_office, create: true}
+fields:
+  - name: reason
+    type: select
+    label: {id: Alasan}
+    required: true
+    options:
+      - {value: overlap, label: {id: Periode sudah tercakup}}
+      - {value: stale, label: {id: Nilai seharusnya berubah}}
+  - {name: document, type: data, label: {id: Dokumen}}
+rules:
+  - name: overlap
+    on: save
+    check: reason != 'overlap'
+    message: {id: Periode ini sudah tercakup pencairan sebelumnya.}
+  - name: stale
+    on: save
+    check: reason != 'stale'
+    message: {id: 'Buku besar DOKU berubah sejak pencairan ini disimpan. Simpan ulang dulu, lalu ajukan.'}

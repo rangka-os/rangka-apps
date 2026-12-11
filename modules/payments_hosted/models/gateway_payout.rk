@@ -1,0 +1,61 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Pencairan DOKU: the owner confirms the money DOKU paid out to the bank account. DOKU sends no payout notification and
+# the ledger (gateway_entry) is written only from DOKU's signed events, so a payout is this document, not a ledger row.
+# Saved as a draft, flow gateway_payout_expected fills previous_until (the last submitted payout's covers_until) and
+# expected: the ledger's sum for doku_hosted after the end of previous_until up to the end of covers_until, both in WIB.
+# 1-1250 Saldo DOKU is driven by the ledger only, so expected is also what 1-1250 holds for those days. Submitted
+# (module accounting, gl_gateway_payout_post): Dr 1-1200 Bank received, Cr 1-1250 expected, the difference on 6-1200
+# Biaya admin pembayaran (a debit when DOKU paid less than estimated). Flow gateway_payout_submit_guard refuses a
+# submit whose days a submitted payout already covers, or whose expected no longer matches the ledger (saved before
+# another payout was submitted or before a late row arrived): it is saved again first. Cancel reverses the journal.
+name: gateway_payout
+label: {id: Pencairan DOKU, en: DOKU payout}
+icon: bank-line
+is_submittable: true
+naming: CAIR-{YYYY}-{####}
+title_field: covers_until
+permissions:
+  - {role: finance_manager, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+  - {role: head_office, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+fields:
+  - name: gateway
+    type: select
+    label: {id: Gateway}
+    required: true
+    default: "'doku_hosted'"
+    options:
+      - {value: doku_hosted, label: {id: DOKU dari Rangka Cloud}}
+  - {name: covers_until, type: date, label: {id: Transaksi sampai tanggal}, help: {id: 'Tanggal terakhir transaksi yang ikut pencairan ini, seperti tertulis di email settlement DOKU'}, required: true, in_list: true}
+  # filled by flow gateway_payout_expected
+  - {name: previous_until, type: date, label: {id: Pencairan sebelumnya sampai}, read_only: true, hidden: true}
+  # whole rupiah, as the ledger
+  - {name: expected, type: currency, label: {id: Seharusnya diterima}, help: {id: 'Jumlah buku besar DOKU untuk tanggal-tanggal ini, dihitung saat disimpan'}, read_only: true, in_list: true}
+  - {name: received_on, type: date, label: {id: Tanggal masuk rekening}, required: true, in_list: true}
+  - {name: received, type: currency, label: {id: Diterima di rekening}, required: true, in_list: true}
+  - {name: difference, type: currency, label: {id: Selisih}, help: {id: 'Diterima dikurangi seharusnya; minus berarti DOKU memotong lebih dari perkiraan biaya'}, compute: received - expected, in_list: true}
+  - {name: note, type: text, label: {id: Catatan}}
+rules:
+  - name: received_positive
+    on: save
+    check: received > 0
+    message: {id: Jumlah yang diterima harus lebih dari 0}
+  - name: covers_until_past
+    on: save
+    check: covers_until < today()
+    message: {id: 'Pencairan hanya untuk transaksi sampai kemarin'}
+  - name: after_previous
+    on: save
+    check: previous_until == null || previous_until == '' || covers_until > previous_until
+    message: {id: Periode ini sudah tercakup pencairan sebelumnya.}
+views:
+  list:
+    columns: [name, covers_until, expected, received, difference, received_on, status]
+    sort: -covers_until
+  form:
+    layout:
+      - section: {id: Pencairan}
+        columns:
+          - [gateway, covers_until, expected]
+          - [received_on, received, difference]
+      - section: {id: Catatan}
+        fields: [note]

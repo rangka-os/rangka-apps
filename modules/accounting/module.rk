@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: accounting
-version: 1.12.0
+version: 1.13.0
 title: {id: Akuntansi, en: Accounting}
 summary:
   id: Jurnal, saldo awal, tutup buku dan laporan keuangan dari transaksi yang sudah dicatat.
@@ -31,5 +31,8 @@ icon: book-2-line
 # gateway_entry of doku_hosted: capture Dr 1-1250 / Cr 2-1450, refund the other way, fee Dr 6-1200 / Cr 1-1250, dated
 # on DOKU's day in WIB, or the day after the last Tutup buku when that day is closed. A payment with gateway
 # doku_hosted debits 2-1450 instead of Bank (the owner's own doku keys stay on Bank).
+# 1.13: Pencairan DOKU (gateway_payout, payments_hosted 1.2): gl_gateway_payout_post books a submitted payout, Dr 1-1200
+# Bank received, Cr 1-1250 Saldo DOKU expected (the ledger's sum for its days), the difference on 6-1200 Biaya admin
+# pembayaran; gl_gateway_payout_reverse reverses it on cancel.
 requires: {rangka: '>=0.5', users: ^1.2}
-optional: {contacts: ^1.0, outlets: ^1.0, invoicing: ^1.0, payments: ^1.0, procurement: ^1.7, stock: ^1.7, outlet_sales: ^1.0, projects: ^1.0, delivery: ^1.0, production: ^1.0, consignment: ^1.0, rental: ^1.0, pos: ^1.0, fixed_assets: ^1.0, loyalty: ^1.0, reimbursement: ^1.0, payouts: ^1.0, payments_hosted: ^1.1}
+optional: {contacts: ^1.0, outlets: ^1.0, invoicing: ^1.0, payments: ^1.0, procurement: ^1.7, stock: ^1.7, outlet_sales: ^1.0, projects: ^1.0, delivery: ^1.0, production: ^1.0, consignment: ^1.0, rental: ^1.0, pos: ^1.0, fixed_assets: ^1.0, loyalty: ^1.0, reimbursement: ^1.0, payouts: ^1.0, payments_hosted: ^1.2}

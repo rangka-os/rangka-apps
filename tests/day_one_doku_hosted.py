@@ -32,7 +32,7 @@ ORG = "warung_contoh"   # demo-whatsapp's org (day_one_whatsapp)
 
 
 def bind(m):
-    for k in ("ok", "fail", "check", "eq", "CTX", "Api", "invoice_body", "kernel_today"):
+    for k in ("ok", "fail", "check", "eq", "CTX", "Api", "invoice_body", "kernel_today", "messages"):
         H[k] = getattr(m, k)
     globals().update(H)
 
@@ -421,5 +421,103 @@ def scenario_dh_books(api):
         check("Tutup buku cancelled again", st == 200, (st, str(c)[:300]))
 
 
+WIB = datetime.timezone(datetime.timedelta(hours=7))
+
+
+def ledger_before(api, day):
+    """The ledger's sum for doku_hosted over the rows that happened before `day` started in WIB."""
+    start = datetime.datetime.combine(day, datetime.time(), WIB)
+    return sum(r["amount"] for r in every(api, "gateway_entry", "gateway == 'doku_hosted'")
+               if datetime.datetime.fromisoformat(r["occurred_at"].replace("Z", "+00:00")) < start)
+
+
+def record(resp):
+    return ((resp or {}).get("record", resp) or {}) if isinstance(resp, dict) else {}
+
+
+def scenario_dh_payout(api):
+    """Pencairan DOKU (gateway_payout, payments_hosted 1.2): the owner confirms the money DOKU paid into the bank.
+    Saved as a draft, it computes `expected`, the ledger's sum for doku_hosted after the last submitted payout's day up
+    to the end of covers_until (WIB); submitted, it books Dr 1-1200 Bank received, Cr 1-1250 Saldo DOKU expected, the
+    difference on 6-1200. A payout covering a day already covered is refused on save and on submit; cancel reverses.
+    The earlier scenarios left ledger rows on days this payout covers too, so the draft is saved first (their sum),
+    then this scenario's four rows arrive and the draft is saved again: it must grow by exactly 228.390."""
+    if not CTX.get("dh_webhook_key"):
+        fail("doku_hosted payout", "no webhook key (scenario_dh_host_keys)")
+        return
+    today = kernel_today()
+    yesterday = (today - datetime.timedelta(days=1)).isoformat()
+    two_ago, three_ago = (today - datetime.timedelta(days=2)).isoformat(), (today - datetime.timedelta(days=3)).isoformat()
+    body = {"covers_until": yesterday, "received_on": today.isoformat(), "received": 1}
+
+    st, a = api.create("gateway_payout", body)
+    a = record(a)
+    if not check("a draft Pencairan DOKU covering up to yesterday saves", st in (200, 201) and a.get("name"), (st, str(a)[:300])):
+        return
+    st, b = api.create("gateway_payout", body)     # a second draft before either is submitted
+    b = record(b)
+    check("a second draft for the same days also saves (only submitted payouts may not overlap)", st in (200, 201), (st, str(b)[:300]))
+    before = ledger_before(api, today)
+    eq("expected: the ledger's sum up to the end of yesterday (WIB), rows of earlier scenarios included",
+       api.get("gateway_payout", a["name"]).get("expected"), before)
+
+    for ext, kind, amount, day, key in (("INV-CAIR-1", "capture", 150_000, three_ago, None),
+                                        ("INV-CAIR-1", "fee", -1_050, three_ago, "doku:INV-CAIR-1:fee"),
+                                        ("INV-CAIR-2", "capture", 80_000, two_ago, None),
+                                        ("INV-CAIR-2", "fee", -560, two_ago, "doku:INV-CAIR-2:fee")):
+        e = entry(ext, kind=kind, amount=amount, occurred_at=f"{day}T10:00:00+07:00", **({"entry_key": key} if key else {}))
+        hook(e)
+        check(f"payout: {kind} {amount} of {day} recorded", wait_for(lambda: entries(api, f"entry_key == '{e['entry_key']}'")), e)
+    # today's row is not in a payout up to yesterday (17:00 UTC yesterday is 00:00 WIB today)
+    late = entry("INV-CAIR-3", amount=40_000, occurred_at=f"{yesterday}T17:00:00Z")
+    hook(late)
+    wait_for(lambda: entries(api, f"entry_key == '{late['entry_key']}'"))
+
+    st, r = api.patch("gateway_payout", a["name"], {"note": "Email settlement DOKU"})
+    check("the draft saves again", st == 200, (st, str(r)[:300]))
+    a = api.get("gateway_payout", a["name"])
+    eq("expected grows by the four rows: 150.000 + 80.000 - 1.050 - 560 = 228.390", a.get("expected") - before, 228_390)
+    expected = a.get("expected")
+
+    received = expected - 390
+    st, r = api.patch("gateway_payout", a["name"], {"received": received})
+    eq("difference = received - expected", api.get("gateway_payout", a["name"]).get("difference"), -390)
+    bal = balance(api, "11250")
+    st, s = api.verb("gateway_payout", a["name"], "submit")
+    if not check("the payout submits", st == 200, (st, str(s)[:400])):
+        return
+    aname = record(s).get("name") or a["name"]
+    eq("its journal: Dr 1-1200 Bank received, Cr 1-1250 expected, Dr 6-1200 the 390 DOKU took more",
+       gl_of(api, "gateway_payout", aname),
+       sorted([("11200", received, today.isoformat()), ("11250", -expected, today.isoformat()),
+               ("61200", 390, today.isoformat())]))
+    ledger = sum(r["amount"] for r in every(api, "gateway_entry", "gateway == 'doku_hosted'"))
+    eq("1-1250 Saldo DOKU: what the payout covered is gone, only today's rows stay (the ledger after yesterday, WIB)",
+       (balance(api, "11250"), balance(api, "11250")), (bal - expected, ledger - ledger_before(api, today)))
+
+    st, c = api.create("gateway_payout", body)
+    check("a new draft covering yesterday again is refused on save",
+          st == 422 and any("sudah tercakup" in m for m in messages(c)), (st, str(c)[:300]))
+    if b.get("name"):
+        st, r = api.verb("gateway_payout", b["name"], "submit")
+        check("the other draft (saved before the first was submitted) cannot be submitted: the days overlap",
+              st == 422 and any("sudah tercakup" in m for m in messages(r)), (st, str(r)[:300]))
+        eq("the refused submit booked nothing", gl_of(api, "gateway_payout", b["name"]), [])
+
+    st, x = api.verb("gateway_payout", aname, "cancel")
+    check("the payout cancels", st == 200, (st, str(x)[:300]))
+    rev = api.find("gl_entry", f"voucher_type == 'gateway_payout' && voucher == '{aname}' && entry == 'reverse'")
+    eq("cancel reverses its journal", sorted((r["account"], r["amount"]) for r in rev),
+       sorted([("11200", -received), ("11250", expected), ("61200", -390)]))
+    eq("1-1250 back to what it held before the payout", balance(api, "11250"), bal)
+
+    if b.get("name"):
+        st, r = api.verb("gateway_payout", b["name"], "submit")
+        check("a draft saved before the ledger changed cannot be submitted until it is saved again",
+              st == 422 and any("simpan ulang" in m.lower() for m in messages(r)), (st, str(r)[:300]))
+        api.patch("gateway_payout", b["name"], {"received": expected})
+        eq("saved again, its expected is today's", api.get("gateway_payout", b["name"]).get("expected"), expected)
+
+
 SCENARIOS = [scenario_dh_host_keys, scenario_dh_capture, scenario_dh_unknown, scenario_dh_refund, scenario_dh_unreadable, scenario_dh_pay_link,
-             scenario_dh_books]
+             scenario_dh_books, scenario_dh_payout]
