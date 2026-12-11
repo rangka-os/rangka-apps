@@ -1,6 +1,7 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
 # A QRIS settlement is cancelled (its fee journal is reversed by gl_qris_settlement_reverse): its shift closes are given
-# back, so a new settlement may bring them in, and the statement line booked against it goes back to Belum cocok.
+# back (and its late receipts, claimed the same way), so a new settlement may bring them in, and the statement line
+# booked against it goes back to Belum cocok.
 name: qris_settlement_release
 label: {id: 'Pencairan QRIS dibatalkan: tutup sesinya dilepas'}
 on: qris_settlement.cancelled

@@ -31,3 +31,30 @@ steps:
       entry: "'post'"
       line: "'2'"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - for_each: "event.late_sales"
+    as: l
+    do:
+      - create: gl_entry
+        if: "(l.kind == 'after_count' ? l.qris_total : 0) != 0"
+        set:
+          posting_date: "event.settlement_date"
+          account: "'11200'"
+          amount: "l.kind == 'after_count' ? l.qris_total : 0"
+          voucher_type: event.model
+          voucher: event.name
+          entry: "'post'"
+          line: "'3-' + string(l.idx)"
+          outlet: "l.outlet"
+          lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+      - create: gl_entry
+        if: "(l.kind == 'after_count' ? 0 - l.qris_total : 0) != 0"
+        set:
+          posting_date: "event.settlement_date"
+          account: "'11150'"
+          amount: "l.kind == 'after_count' ? 0 - l.qris_total : 0"
+          voucher_type: event.model
+          voucher: event.name
+          entry: "'post'"
+          line: "'4-' + string(l.idx)"
+          outlet: "l.outlet"
+          lock_date: "locks.size() > 0 ? locks[0].closed_until : null"

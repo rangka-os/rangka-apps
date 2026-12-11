@@ -372,7 +372,14 @@ POSTINGS = {
         label="Jurnal pencairan QRIS", date="event.settlement_date",
         # module bank_statement 1.3: the acquirer credits a cashier's QRIS net of its fee (MDR); the shift close booked the
         # QRIS to Bank at its full amount, so the settlement books the fee out of Bank (Biaya admin pembayaran).
-        lines=[("'61200'", "event.mdr"), ("'11200'", "0 - event.mdr")]),
+        lines=[("'61200'", "event.mdr"), ("'11200'", "0 - event.mdr")],
+        # bank_statement 1.4: a late device receipt paid after its shift's count (pos_late_sale kind after_count) left
+        # its QRIS in 1-1150 Kas outlet belum disetor; the acquirer credited it with this settlement, so it moves to
+        # Bank here, per receipt and on its outlet (lines '3-<row>' and '4-<row>'). A late receipt paid before the
+        # count booked its QRIS to Bank itself (gl_pos_sale_post line 13): only its fee is in mdr.
+        row_lines=dict(over="event.late_sales", var="l",
+                       lines=[("'11200'", "l.kind == 'after_count' ? l.qris_total : 0", {"outlet": "l.outlet"}),
+                              ("'11150'", "l.kind == 'after_count' ? 0 - l.qris_total : 0", {"outlet": "l.outlet"})])),
     "timesheet": dict(
         label="Jurnal upah proyek", date="event.work_date", project="event.project", cc="event.cost_center",
         lines=[("'51300'", "event.cost_amount"), ("'21500'", "0 - event.cost_amount")]),
@@ -688,7 +695,41 @@ def post_flow(model, p):
         out.append(f"      lock_date: {q(LOCK_DATE)}")
     for sp in p.get("splits", []):
         out += split_steps(p, sp)
+    if p.get("row_lines"):
+        out += extra_row_steps(p, len(p["lines"]))
     return "\n".join(out) + "\n"
+
+
+def extra_row_steps(p, after):
+    """Lines per row of a table, after the document's own lines (row_lines=dict(over, var, lines)): a for_each over the
+    rows, one create step per line and row, keyed '<line>-<row idx>' with the line numbers going on from the
+    document's, so its own lines keep theirs."""
+    r = p["row_lines"]
+    out = [f"  - for_each: {q(r['over'])}",
+           f"    as: {r['var']}",
+           "    do:"]
+    for i, ln in enumerate(r["lines"], after + 1):
+        acct, amt = ln[0], ln[1]
+        own = ln[2] if len(ln) > 2 else {}
+        out += ["      - create: gl_entry",
+                f"        if: {q('(' + amt + ') != 0')}",
+                "        set:",
+                f"          posting_date: {q(p['date'])}",
+                f"          account: {q(acct)}",
+                f"          amount: {q(amt)}",
+                "          voucher_type: event.model",
+                "          voucher: event.name",
+                "          entry: \"'post'\"",
+                f"          line: {q(chr(39) + str(i) + '-' + chr(39) + ' + string(' + r['var'] + '.idx)')}"]
+        for f in ("outlet", "project", "party"):
+            v = own.get(f, p.get(f))
+            if v:
+                out.append(f"          {f}: {q(v)}")
+        v = own.get("cc", doc_cc(p))
+        if v:
+            out.append(f"          cost_center: {q(v)}")
+        out.append(f"          lock_date: {q(LOCK_DATE)}")
+    return out
 
 
 def split_steps(p, sp):
@@ -782,7 +823,7 @@ def reverse_flow(model, p):
                 "    sort: line",
                 "    as: posts"]
     out += LOCK
-    if p.get("rows") or p.get("splits"):
+    if p.get("rows") or p.get("splits") or p.get("row_lines"):
         # one reverse line per post line, however many rows the document had
         out += ["  - for_each: posts",
                 "    as: p",

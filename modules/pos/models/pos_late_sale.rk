@@ -24,6 +24,9 @@ permissions:
   # the flows run as the cashier whose device sent the receipt (create) or who voids it (write)
   - {role: head_office, read: true, create: true, write: true, export: true}
   - {role: cashier, read: true, create: true, write: true}
+  # finance brings a late receipt's QRIS into a Pencairan QRIS (module bank_statement 1.4, pos 1.16): its flows read
+  # these rows as finance, and the settlement's rows read them through their link
+  - {role: finance_manager, read: true, export: true}
 fields:
   - {name: sale, type: link, to: pos_sale, label: {id: Struk}, required: true, unique: true, read_only: true, in_list: true}
   - {name: shift, type: link, to: pos_shift, label: {id: Sesi kasir}, required: true, read_only: true, in_list: true}

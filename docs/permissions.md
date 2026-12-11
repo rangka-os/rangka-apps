@@ -61,7 +61,7 @@ outlet_supervisor): their flows create guard records only those roles are grante
 | gateway_ref_claim (written by the payment flows) | r c w e | r c w e | | | r c w | | |
 | gateway_entry (gateway ledger, `append_only`, contract 0026: rows come only from the gateway's signed events, so nobody creates, edits or deletes one; the owner reads all) | | r e | | | r e | | |
 | pay_link (a payment page for a submitted invoice; write: its flow notes attempt and request_job as the person who saves it) | r c w e | r c w e | | | r | | |
-| qris_settlement (Pencairan QRIS, bank_statement 1.3; qris_settlement_claim is written by its flows, people read it) | | all | | | all | | |
+| qris_settlement (Pencairan QRIS, bank_statement 1.3; qris_settlement_claim is written by its flows, people read it; 1.4: its flows read pos_late_sale, which grants finance_manager r e, pos 1.16) | | all | | | all | | |
 | bank_transaction_claim (written by the bank_statement flows) | r c w e | r c w e | | | r c w | | |
 | payout_batch (module payouts; workflow: Ajukan ke pemilik and Tolak by finance and the owner, the owner approves in Persetujuan, the rest by flows; net pay and accounts: not for head office, as on the payroll profile) | | r c w d s x a e | | | | | |
 | payout_line (made and closed by the payout flows only: every field is read only, so finance cannot make or change one by hand; write lets finance press Cek rekening, whose flow writes Flip's answer) | | r c w e | | | | | |
@@ -275,6 +275,7 @@ a receipt waits for head office (approval `big_discount`). `MATRIX` rows live in
 | pos_sale (void = cancel, same day, shift open, own shift; partial return = cancel + amend; outlet_staff: r) | all but e (own outlet) | all |
 | pos_shift_close (cancel = reopen the shift) | r c w d s p (own outlet) | all but a |
 | pos_guard (never stored; a flow's refusal; outlet_staff: c) | c | c |
+| pos_late_sale (Struk terlambat, written by flows; finance_manager: r e, for Pencairan QRIS) | r c w | r c w e |
 | item, item_category (the counter's category tabs), uom, uom_conversion, outlet, stock_balance, period_close, outlet_sales, outlet_takings | r | (as above) |
 | gl_entry | r (lines of `pos_sale`; `pos_shift_close` lines created, not read) | (as above) |
 | customer (pick or sign up at the counter's checkout; money, credit and tax identity hidden, credit and terms read-only) | r c | (as before) |

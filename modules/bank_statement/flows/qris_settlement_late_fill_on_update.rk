@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# A draft QRIS settlement is saved (updated): it takes in the late device receipts (module pos, pos_late_sale) of the
+# outlets of its closes that the acquirer credited with them: paid on a closed shift (kind settled or after_count), not
+# voided, with QRIS, their shift closed on or before the settlement date, and held by no live settlement
+# (qris_settlement_claim), and that belong to the settlements' run: its shift was closed on or after the earliest close
+# named here or the earliest close of the first live settlement (closes_from). So a late receipt goes into its own close's
+# settlement while that is a draft, else into the next settlement of its outlet, never into two (the claim at submit
+# refuses a second), and a late receipt of a shift from before the business used Pencairan QRIS is not swept in. Rows
+# already there are kept.
+# A flow's own write starts no flow, so this runs once per save. Runs as finance (pos_late_sale grants finance read).
+name: qris_settlement_late_fill_on_update
+label: {id: 'Pencairan QRIS disimpan: struk terlambat ikut'}
+on: qris_settlement.updated
+if: "event.docstatus == 0 && app_installed('pos') && event.closes.size() > 0"
+steps:
+  - find_all: pos_late_sale
+    where: "outlet in event.closes.map(c, c.outlet) && (kind == 'settled' || kind == 'after_count') && !voided && qris_amount > 0 && close_date <= event.settlement_date"
+    sort: name
+    as: lates
+  - find_all: qris_settlement_claim
+    where: shift_close in lates.map(l, l.name)
+    as: held
+  - find_all: qris_settlement
+    where: docstatus == 1 && closes_from != null
+    sort: closes_from
+    limit: 1
+    as: first
+  - set:
+      fresh: "lates.filter(l, !(l.name in held.map(h, h.shift_close)) && !(l.name in event.late_sales.map(x, x.late_sale)) && (event.closes.exists(c, c.close_date <= l.close_date) || first.exists(x, x.closes_from <= l.close_date)))"
+  - find: qris_settlement
+    where: name == event.name
+    as: me
+  - update: me
+    if: "me != null && fresh.size() > 0"
+    set:
+      late_sales: "event.late_sales.map(x, {'name': x.name, 'late_sale': x.late_sale}) + fresh.map(l, {'late_sale': l.name})"

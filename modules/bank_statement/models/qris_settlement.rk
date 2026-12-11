@@ -8,6 +8,12 @@
 # booked against it (bank_transaction.booked_qris, the line's amount = received), and the reconciliation counts the
 # closes' QRIS as cleared by that line. A shift close is settled once: its claim (qris_settlement_claim) is held by
 # one live settlement and given back when the settlement is cancelled.
+# 1.4: late device receipts (late_sales, qris_settlement_late): a receipt a paired device sent after its shift was
+# closed is not in the close's qris_total, but the acquirer credits its QRIS with the rest. Saving a draft adds the
+# late receipts with QRIS of the outlets of its closes, closed on or before the settlement date, that no live
+# settlement holds (flows qris_settlement_late_fill*): the close's own settlement while it is a draft, else the next
+# one of that outlet. Each is claimed like a close (one live settlement only). gross counts them; the QRIS of a
+# receipt paid after the count (still in 1-1150) is moved to Bank by the settlement's journal (late_outlet_qris).
 name: qris_settlement
 label: {id: Pencairan QRIS, en: QRIS settlement}
 icon: qr-code-line
@@ -28,12 +34,28 @@ fields:
     type: table
     of: qris_settlement_close
     label: {id: Tutup sesi yang dicairkan}
-    min_rows: 1
+  - name: late_sales
+    type: table
+    of: qris_settlement_late
+    label: {id: Struk terlambat yang ikut cair}
+    help: {id: 'Struk dari perangkat kasir yang masuk setelah sesinya ditutup. Terisi sendiri saat disimpan dari outlet tutup sesi di atas.'}
   - name: gross
     type: currency
     label: {id: QRIS menurut kasir}
-    compute: closes.map(c, c.qris_total).sum()
+    compute: closes.map(c, c.qris_total).sum() + late_sales.map(l, l.qris_total).sum()
     in_list: true
+  # the earliest close date this settlement names: a late receipt of a shift closed since the first live settlement
+  # belongs to the settlements' run (flows qris_settlement_late_fill*); one closed before it is not swept in
+  - name: closes_from
+    type: date
+    label: {id: Tutup sesi paling awal}
+    hidden: true
+    compute: "closes.size() > 0 ? closes.filter(c, closes.all(d, c.close_date <= d.close_date))[0].close_date : null"
+  - name: late_outlet_qris
+    type: currency
+    label: {id: QRIS struk terlambat dari kas outlet}
+    help: {id: 'QRIS struk yang dibayar setelah laci dihitung: masih di kas outlet belum disetor, pencairan ini memindahkannya ke bank.'}
+    compute: "late_sales.map(l, l.kind == 'after_count' ? l.qris_total : 0).sum()"
   - name: received
     type: currency
     label: {id: Masuk ke rekening}
@@ -56,21 +78,39 @@ fields:
     type: text
     label: {id: Catatan}
 rules:
+  # checked at submit (1.4): a draft is saved with the bank's credit before its late receipts are added by the flow,
+  # so on save the credit may still be above the closes' QRIS
   - name: received_within_gross
-    on: save
+    on: submit
     check: received > 0 && received <= gross
     message: {id: 'Uang masuk harus lebih dari 0 dan tidak melebihi QRIS menurut kasir'}
+  - name: received_positive
+    on: save
+    check: received > 0
+    message: {id: 'Uang masuk harus lebih dari 0'}
   - name: closes_submitted
     on: save
     check: "closes.map(c, c.close_submitted && c.qris_total > 0 ? 0 : 1).sum() == 0"
     message: {id: 'Pilih tutup sesi kasir yang sudah diajukan dan punya QRIS'}
+  - name: has_qris
+    on: save
+    check: closes.size() + late_sales.size() > 0
+    message: {id: 'Pilih tutup sesi kasir atau struk terlambat yang dicairkan'}
+  - name: late_sales_usable
+    on: save
+    check: "late_sales.all(l, l.usable && l.qris_total > 0)"
+    message: {id: 'Struk terlambat yang dicairkan harus punya QRIS, belum dibatalkan, dan belum masuk sesi yang dibuka lagi'}
+  - name: late_sales_once
+    on: save
+    check: "late_sales.all(l, late_sales.filter(m, m.late_sale == l.late_sale).size() == 1)"
+    message: {id: 'Satu struk terlambat hanya sekali di satu pencairan'}
   - name: closes_once
     on: save
     check: "closes.all(c, closes.filter(d, d.shift_close == c.shift_close).size() == 1)"
     message: {id: 'Satu tutup sesi hanya sekali di satu pencairan'}
   - name: settled_after_close
     on: save
-    check: "closes.all(c, c.close_date <= settlement_date)"
+    check: "closes.all(c, c.close_date <= settlement_date) && late_sales.all(l, l.close_date <= settlement_date)"
     message: {id: 'Pencairan tidak bisa sebelum tanggal tutup sesinya'}
 views:
   list:
@@ -84,5 +124,7 @@ views:
           - [gross, received, mdr, mdr_permille]
       - section: {id: Tutup sesi kasir}
         fields: [closes]
+      - section: {id: Struk terlambat}
+        fields: [late_sales, late_outlet_qris]
       - section: {id: Catatan}
         fields: [notes]

@@ -34,8 +34,11 @@ cases:
         sum: amount
         equals: {'11200': 1000000}
       - create: qris_settlement
-        error: received_within_gross
+        as: lebih
         set: {settlement_date: '2026-11-10', received: 1000001, closes: [{shift_close: $tutup}]}
+      - submit: lebih
+        error: received_within_gross
+      - delete: lebih
       - create: qris_settlement
         as: cair
         submit: true

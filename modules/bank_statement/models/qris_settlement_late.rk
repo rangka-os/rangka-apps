@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# One late device receipt whose QRIS a settlement brings in (qris_settlement, bank_statement 1.4): a receipt a paired
+# cashier device paid and sent after its shift was closed (module pos, pos_late_sale), so its close's qris_total never
+# held it, while the acquirer credits it with the rest of the day. Kind settled (paid before the count): its own
+# journal booked its QRIS to Bank on the close's date. Kind after_count: its QRIS is still in 1-1150 Kas outlet belum
+# disetor, and the settlement moves it to Bank. A receipt counted by a reopened shift is the next close's, and a voided
+# one is not money the bank receives: neither belongs here (rule late_sales_usable). Read while the settlement is a
+# draft and frozen at submit, like the closes.
+name: qris_settlement_late
+is_child: true
+fields:
+  - {name: late_sale, type: link, to: pos_late_sale, label: {id: Struk terlambat}, required: true, peek: [sale, outlet, kind, qris_amount]}
+  - {name: sale, type: data, label: {id: Struk}, compute: late_sale.sale}
+  - {name: outlet, type: data, label: {id: Outlet}, compute: late_sale.outlet}
+  - {name: close_date, type: date, label: {id: Tanggal tutup sesi}, compute: late_sale.close_date}
+  - {name: kind, type: data, label: {id: Jenis}, hidden: true, compute: late_sale.kind}
+  - {name: qris_total, type: currency, label: {id: QRIS struk ini}, compute: late_sale.qris_amount}
+  - name: usable
+    type: check
+    label: {id: Bisa dicairkan}
+    hidden: true
+    compute: "!late_sale.voided && (late_sale.kind == 'settled' || late_sale.kind == 'after_count')"

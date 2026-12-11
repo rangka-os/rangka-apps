@@ -1,0 +1,93 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/test.json
+# Late device receipts in Pencairan QRIS (bank_statement 1.4): a receipt a paired device sent after its shift was
+# closed (pos_late_sale; seeded here, since a test cannot send device events: the real path is tests/month_one.py) is
+# not in its close's qris_total. Saving a draft settlement takes in the late receipts of its closes' outlets that no
+# live settlement holds; gross counts them; one paid after the count moves its QRIS from 1-1150 to Bank in the
+# settlement's journal; each is claimed once, a cancel gives it back, and a voided or counted one cannot be added. A
+# late receipt of a shift closed before the settlements' run (TLMB-900005, 1 November) is not swept in.
+name: pencairan_qris_terlambat
+label: {id: Pencairan QRIS dengan struk terlambat dari perangkat kasir}
+needs: [pos, accounting, bank_statement]
+today: '2026-11-09'
+records:
+  uom:
+    - {name: UOM-L1, uom_name: Paket uji terlambat}
+  outlet:
+    - {name: OUT-L1, outlet_name: Toko Uji Terlambat, code: TUT, location_type: store, sales_source: kasir, active: true}
+  item:
+    - {name: BRG-L1, item_name: Jasa uji terlambat, kind: service, stock_uom: UOM-L1, sales_uom: UOM-L1, rate: 100000}
+  pos_shift:
+    - {name: SESI-TUT-LAMA, outlet: OUT-L1, opening_cash: 0, state: closed, close_date: '2026-11-09', closed_at: '2026-11-09T06:00:00Z'}
+    - {name: SESI-TUT-TUA, outlet: OUT-L1, opening_cash: 0, state: closed, close_date: '2026-11-01', closed_at: '2026-11-01T06:00:00Z'}
+  pos_sale:
+    - {name: STRK-TUT-L1, shift: SESI-TUT-LAMA, outlet: OUT-L1, date: '2026-11-09', docstatus: 1, items: [{item: BRG-L1, qty: 2}], payments: [{method: qris, amount: 200000}]}
+    - {name: STRK-TUT-L2, shift: SESI-TUT-LAMA, outlet: OUT-L1, date: '2026-11-09', docstatus: 1, items: [{item: BRG-L1, qty: 3}], payments: [{method: qris, amount: 300000}]}
+    - {name: STRK-TUT-L3, shift: SESI-TUT-LAMA, outlet: OUT-L1, date: '2026-11-09', docstatus: 1, items: [{item: BRG-L1, qty: 1}], payments: [{method: qris, amount: 100000}]}
+    - {name: STRK-TUT-L5, shift: SESI-TUT-TUA, outlet: OUT-L1, date: '2026-11-01', docstatus: 1, items: [{item: BRG-L1, qty: 5}], payments: [{method: qris, amount: 500000}]}
+    - {name: STRK-TUT-L4, shift: SESI-TUT-LAMA, outlet: OUT-L1, date: '2026-11-09', docstatus: 1, items: [{item: BRG-L1, qty: 4}], payments: [{method: qris, amount: 400000}]}
+  pos_late_sale:
+    - {name: TLMB-900001, sale: STRK-TUT-L1, shift: SESI-TUT-LAMA, outlet: OUT-L1, kind: settled, close_date: '2026-11-09', cash_amount: 0, qris_amount: 200000, voided: false}
+    - {name: TLMB-900002, sale: STRK-TUT-L2, shift: SESI-TUT-LAMA, outlet: OUT-L1, kind: after_count, close_date: '2026-11-09', cash_amount: 0, qris_amount: 300000, voided: false}
+    - {name: TLMB-900003, sale: STRK-TUT-L3, shift: SESI-TUT-LAMA, outlet: OUT-L1, kind: settled, close_date: '2026-11-09', cash_amount: 0, qris_amount: 100000, voided: true}
+    - {name: TLMB-900005, sale: STRK-TUT-L5, shift: SESI-TUT-TUA, outlet: OUT-L1, kind: settled, close_date: '2026-11-01', cash_amount: 0, qris_amount: 500000, voided: false}
+    - {name: TLMB-900004, sale: STRK-TUT-L4, shift: SESI-TUT-LAMA, outlet: OUT-L1, kind: counted, close_date: '2026-11-09', cash_amount: 0, qris_amount: 400000, voided: false}
+cases:
+  - name: pencairan tutup sesi ikut membawa struk terlambat outletnya
+    steps:
+      - create: pos_shift
+        as: sesi
+        set: {outlet: OUT-L1, opening_cash: 0}
+      - create: pos_sale
+        submit: true
+        set: {shift: $sesi, items: [{item: BRG-L1, qty: 10}], payments: [{method: qris, amount: 1000000}]}
+      - create: pos_shift_close
+        as: tutup
+        submit: true
+        set: {shift: $sesi, counted_cash: 0}
+      - create: qris_settlement
+        as: cair
+        set: {settlement_date: '2026-11-10', received: 1489500, closes: [{shift_close: $tutup}]}
+      - check: cair
+        fields: {gross: 1500000, late_outlet_qris: 300000, late_sales: [{late_sale: TLMB-900001, qris_total: 200000}, {late_sale: TLMB-900002, qris_total: 300000}]}
+      - submit: cair
+      - check: cair
+        fields: {docstatus: 1, gross: 1500000, mdr: 10500}
+      - ledger: gl_entry
+        match: {voucher: $cair, entry: post}
+        by: account
+        sum: amount
+        equals: {'61200': 10500, '11200': 289500, '11150': -300000}
+  - name: struk terlambat yang sudah dicairkan tidak ikut lagi, yang batal atau masuk sesi dibuka lagi ditolak
+    steps:
+      - create: qris_settlement
+        as: kedua
+        set: {settlement_date: '2026-11-11', received: 1000000, closes: [{shift_close: $tutup}]}
+      - check: kedua
+        fields: {gross: 1000000, late_sales: []}
+      - delete: kedua
+      - create: qris_settlement
+        error: late_sales_usable
+        set: {settlement_date: '2026-11-11', received: 50000, late_sales: [{late_sale: TLMB-900003}]}
+      - create: qris_settlement
+        error: late_sales_usable
+        set: {settlement_date: '2026-11-11', received: 50000, late_sales: [{late_sale: TLMB-900004}]}
+      - create: qris_settlement
+        as: dobel
+        set: {settlement_date: '2026-11-11', received: 190000, late_sales: [{late_sale: TLMB-900001}]}
+      - submit: dobel
+        error: true
+      - delete: dobel
+  - name: batal melepas struk terlambat, pencairan berikutnya membawanya lagi
+    steps:
+      - cancel: cair
+      - ledger: gl_entry
+        match: {voucher: $cair}
+        by: account
+        sum: amount
+        equals: {}
+      - create: qris_settlement
+        as: ulang
+        set: {settlement_date: '2026-11-11', received: 1489500, closes: [{shift_close: $tutup}]}
+      - submit: ulang
+      - check: ulang
+        fields: {docstatus: 1, gross: 1500000, late_outlet_qris: 300000}

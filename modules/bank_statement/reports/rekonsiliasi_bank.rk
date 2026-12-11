@@ -7,12 +7,13 @@
 # the difference, which is 0 when the bank is reconciled. Journals dated before the statement's first line are in its
 # opening balance. A line holds a journal through its payment (matched), booked_payment or booked_entry; a line booked
 # against a QRIS settlement (booked_qris, 1.3) holds the settlement's fee journal and the shift closes it names, whose
-# QRIS the close booked to Bank at its full amount.
+# QRIS the close booked to Bank at its full amount, and (1.4) the late device receipts it names, whose QRIS their own
+# journal booked to Bank (paid before the count) or the settlement moved there (paid after it).
 name: rekonsiliasi_bank
 label: {id: Rekonsiliasi bank, en: Bank reconciliation}
 description: {id: 'Saldo akhir menurut mutasi bank dibandingkan saldo Bank di pembukuan, dengan mutasi yang belum dicatat dan catatan yang belum muncul di mutasi.'}
 type: query
-models: [bank_transaction, gl_entry, qris_settlement, qris_settlement_close]
+models: [bank_transaction, gl_entry, qris_settlement, qris_settlement_close, qris_settlement_late]
 roles: [finance_manager, head_office]
 params:
   - {name: per_tanggal, label: {id: Per tanggal}, type: date, required: true, default: today}
@@ -33,6 +34,7 @@ query: |
     union select booked_entry from st where booked_entry is not null and booked_entry <> ''
     union select booked_qris from st where booked_qris is not null and booked_qris <> ''
     union select c.shift_close from qris_settlement_close c where c.parent in (select booked_qris from st where booked_qris is not null and booked_qris <> '')
+    union select l.sale from qris_settlement_late l where l.parent in (select booked_qris from st where booked_qris is not null and booked_qris <> '')
   ),
   book as (
     select voucher_type, voucher, min(posting_date) as posting_date, sum(amount) as amount

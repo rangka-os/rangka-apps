@@ -613,6 +613,7 @@ def pos_day(n, receipts, cash_diff, qris=()):
         CTX.setdefault("pos_total", 0)
         CTX["pos_total"] += total
         CTX[f"close{n}"] = (c["name"], qris_t)
+        CTX[f"shift{n}"] = shift
     run.__name__ = f"pos_day_{n}"
     return run
 
@@ -1037,6 +1038,110 @@ def december_return(api, day, before):
        (st, [(x["bulan"], x["omzet"], x["pph_final"]) for x in rows]), (200, [("2026-12", omzet, rpph - pph)]))
 
 
+class Device:
+    """A browser paired as the shop's cashier device (rangka-os contract 0058): its rk_device cookie and the receipts
+    it sends from its queue (screen.write events), as tests/day_one_offline.py drives one."""
+
+    def __init__(self, base):
+        import http.cookiejar
+        import json
+        self.json, self.base, self.seq = json, base, 0
+        self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+    def call(self, method, path, body=None, edge=False):
+        h = {"Content-Type": "application/json", "Accept": "application/json"}
+        if edge:
+            h["Rangka-Edge-Sync"] = "v1"
+        req = urllib.request.Request(self.base + path, method=method, headers=h, data=None if body is None else self.json.dumps(body).encode())
+        try:
+            with self.op.open(req, timeout=30) as r:
+                raw = r.read()
+                return r.status, (self.json.loads(raw) if raw else None)
+        except urllib.error.HTTPError as e:
+            return e.code, {"raw": e.read().decode(errors="replace")[:300]}
+
+    def send(self, payload, actor, at):
+        self.seq += 1
+        ev = {"key": "k-" + secrets.token_hex(8), "kind": "screen.write", "seq": self.seq,
+              "occurred_at": at.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z", "actor": str(actor), "payload": payload}
+        st, r = self.call("POST", "/api/v1/edge/events", {"events": [ev]}, edge=True)
+        return ((r or {}).get("results") or [{}])[0] if st == 200 else {"status": f"http_{st}", "message": str(r)}
+
+
+def late_receipts(api, k):
+    """3 to 5 December: the shop's cashier device sends receipts from its queue after the shift was closed (late
+    receipts, rangka-os contract 0058 §10). Their QRIS reached the acquirer with the day's other QRIS, so Pencairan QRIS
+    brings them in (bank_statement 1.4): one that arrived before its close's settlement goes into that settlement, the
+    ones after it into the next settlement of the shop; none is counted twice. One was paid after the drawer was counted,
+    so its QRIS waited in 1-1150 until its settlement moved it to Bank."""
+    k.on("2026-12-03")
+    ayu, lina = CTX["ayu"], CTX["lina"]
+    st, r = ayu.call("PUT", "/auth/pin", {"pin": "2468"})
+    must("Ayu sets her cashier PIN", st == 204, (st, r))
+    st, c = api.call("POST", "/api/v1/devices/codes", {"outlet": TOKO})
+    dev = Device(k.base)
+    st2, info = dev.call("POST", "/auth/device/pair", {"code": (c or {}).get("code", ""), "name": "Kasir toko"})
+    must("the shop's cashier device is paired", st == 201 and st2 == 201 and (info or {}).get("code"), (st, c, st2, info))
+    st, staff = dev.call("GET", "/auth/device/staff")
+    actor = next((x["id"] for x in (staff or []) if x.get("name") == "Ayu Contoh"), None) if st == 200 else None
+    must("Ayu is on the device's staff list", actor, (st, staff))
+    code, shop = info["code"], api.get("outlet", TOKO)["code"]
+    pos_day(27, [[(MI, 1)]], 0, qris=(0,))(api, "2026-12-03")
+    shift, (close, close_qris) = CTX["shift27"], CTX["close27"]
+    closed_at = datetime.datetime.fromisoformat(api.get("pos_shift", shift)["closed_at"].replace("Z", "+00:00"))
+
+    def late(n, qty, minutes, label):
+        g = RETAIL[MI] * qty
+        st, body = CTX["ayu"].call("POST", "/api/v1/compute/pos_sale", {"shift": shift, "outlet": TOKO, "date": "2026-12-03", "items": [{"item": MI, "qty": qty}],
+                                                                 "payments": [{"method": "qris", "amount": g, "ref": f"QR-DEV-{n}"}]})
+        body = dict({"shift": shift, "outlet": TOKO, "date": "2026-12-03", "items": [{"item": MI, "qty": qty}], "payments": [{"method": "qris", "amount": g, "ref": f"QR-DEV-{n}"}]},
+                    **{f: v for f, v in ((body or {}).get("record") or {}).items() if f not in ("name", "docstatus")})
+        name = f"STRK-{shop}-{code}-2612-{n:05d}"
+        r = dev.send({"screen": "kasir", "model": "pos_sale", "op": "create", "submit": True, "name": name, "body": body}, actor,
+                     closed_at + datetime.timedelta(minutes=minutes))
+        must(f"{label}: the device's receipt {name} is accepted after the close", r.get("status") == "accepted", r)
+        rows = api.find("pos_late_sale", f"sale == '{name}'")
+        eq(f"{label}: tracked as a late receipt with its QRIS", [(x["kind"], x["qris_amount"], x["close_date"]) for x in rows],
+           [("settled" if minutes < 0 else "after_count", g, "2026-12-03")])
+        EXP_STOCK.take(TOKO, MI, qty)
+        return name, rows[0]["name"], g
+
+    a, la, ga = late(1, 2, -3, "late receipt A (paid before the count)")
+    eq("late receipt A: its own journal books its QRIS to Bank on the close's date", gl(api, a).get("11200"), ga)
+    # 4 December: the acquirer's credit of 3 December holds the close's QRIS and late receipt A's
+    k.on("2026-12-04")
+    lina = CTX["lina"]
+    gross = close_qris + ga
+    mdr = oracle.rnd(oracle.Decimal(gross) * QRIS_MDR_PERMILLE / 1000)
+    st, r = lina.create("qris_settlement", {"settlement_date": "2026-12-04", "received": gross - mdr, "reference": "STL-TKO-2026-12-04",
+                                            "closes": [{"shift_close": close}]})
+    must("QRIS of 3 December: the draft takes the bank's credit", st == 201, (st, str(r)[:300]))
+    sa = submit(lina, "qris_settlement", rec(r)["name"], "QRIS of 3 December settled")
+    eq("QRIS of 3 December: the close and late receipt A, less MDR 0,7%", (sa["gross"], sa["mdr"], [x["late_sale"] for x in sa.get("late_sales", [])], sa["late_outlet_qris"]),
+       (gross, mdr, [la], 0))
+    eq("QRIS of 3 December: only the fee is booked (A's QRIS is in Bank already)", gl(api, sa["name"]), {"61200": mdr, "11200": -mdr})
+    # two more receipts of 3 December arrive after that settlement: B paid before the count, C after it
+    b, lb, gb = late(2, 1, -1, "late receipt B (paid before the count, arrives after the settlement)")
+    c, lc, gc = late(3, 3, 4, "late receipt C (paid after the count)")
+    eq("late receipt C: its QRIS waits in Kas outlet belum disetor", (gl(api, c).get("11150"), gl(api, c).get("11200")), (gc, None))
+    pos_day(28, [[(MI, 1)]], 0, qris=(0,))(api, "2026-12-04")
+    close28, q28 = CTX["close28"]
+    # 5 December: the next settlement of the shop brings in 4 December's close and B and C, not A again
+    k.on("2026-12-05")
+    lina = CTX["lina"]
+    gross = q28 + gb + gc
+    mdr = oracle.rnd(oracle.Decimal(gross) * QRIS_MDR_PERMILLE / 1000)
+    st, r = lina.create("qris_settlement", {"settlement_date": "2026-12-05", "received": gross - mdr, "reference": "STL-TKO-2026-12-05",
+                                            "closes": [{"shift_close": close28}]})
+    must("QRIS of 4 December: the draft takes the bank's credit", st == 201, (st, str(r)[:300]))
+    sb = submit(lina, "qris_settlement", rec(r)["name"], "QRIS of 4 December settled")
+    eq("QRIS of 4 December: its close, late receipts B and C (A is settled already), less MDR 0,7%",
+       (sb["gross"], sb["mdr"], sorted(x["late_sale"] for x in sb.get("late_sales", [])), sb["late_outlet_qris"]), (gross, mdr, sorted([lb, lc]), gc))
+    eq("QRIS of 4 December: the fee, and C's QRIS from Kas outlet belum disetor to Bank", gl(api, sb["name"]), {"61200": mdr, "11200": gc - mdr, "11150": -gc})
+    held = {x["shift_close"]: x["settlement"] for x in api.find("qris_settlement_claim", f"shift_close in ['{la}', '{lb}', '{lc}']")}
+    eq("each late receipt is claimed by one settlement", held, {la: sa["name"], lb: sb["name"], lc: sb["name"]})
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--keep", action="store_true", help="keep the kernel and its data running after the month (Ctrl-C stops it)")
@@ -1084,6 +1189,7 @@ def main():
         pph_final_month(api, "2026-12-02")
         close_month(api, "2026-12-02")
         after_close(api, "2026-12-02")
+        late_receipts(api, k)
     except Abort as e:
         fail("month one stopped", f"a step the rest depends on failed: {e}")
     print(f"month one: {time.time() - t0:.0f}s")
