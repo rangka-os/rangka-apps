@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Inside a Pencairan DOKU's cancel: payouts are cancelled newest first. A later submitted payout starts after this
+# one's covers_until (its previous_until), so cancelling this one under it would leave this one's days in no payout
+# and unbookable: 1-1250 would keep them for good. Refused (gateway_payout_guard reason later, which rolls the cancel
+# back with its reversing journal: the cancelled flows run inside the cancel) while another submitted payout of the
+# same gateway covers a later day. The find_all holds the model's read lock to commit (rangka-os contract 0025), so a
+# submit running at the same time reads this cancel's outcome, not the state before it.
+name: gateway_payout_cancel_guard
+label: {id: Pencairan DOKU dibatalkan dari yang terbaru}
+description: {id: 'Pencairan DOKU hanya bisa dibatalkan kalau tidak ada pencairan lebih baru yang sudah diajukan.'}
+on: gateway_payout.cancelled
+steps:
+  - find_all: gateway_payout
+    where: docstatus == 1 && gateway == event.gateway && name != event.name && covers_until > event.covers_until
+    limit: 1
+    as: later
+  - create: gateway_payout_guard
+    if: later.size() > 0
+    set: {reason: "'later'", document: "later[0].name"}

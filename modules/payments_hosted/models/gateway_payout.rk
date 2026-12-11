@@ -7,7 +7,8 @@
 # (module accounting, gl_gateway_payout_post): Dr 1-1200 Bank received, Cr 1-1250 expected, the difference on 6-1200
 # Biaya admin pembayaran (a debit when DOKU paid less than estimated). Flow gateway_payout_submit_guard refuses a
 # submit whose days a submitted payout already covers, or whose expected no longer matches the ledger (saved before
-# another payout was submitted or before a late row arrived): it is saved again first. Cancel reverses the journal.
+# another payout was submitted or before a late row arrived): it is saved again first. Cancel reverses the journal;
+# payouts are cancelled newest first (gateway_payout_cancel_guard), so no day is left between two payouts.
 name: gateway_payout
 label: {id: Pencairan DOKU, en: DOKU payout}
 icon: bank-line

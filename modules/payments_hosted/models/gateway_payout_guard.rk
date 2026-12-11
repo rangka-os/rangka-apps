@@ -1,7 +1,8 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
-# Never stored: flow gateway_payout_submit_guard creates one when the payout being submitted must be refused (the
-# pattern of payout_guard); the matching rule fails with the reason's message, which rolls the submit back (the flow
-# runs inside it), journal included. Create is granted to the roles that submit a payout.
+# Never stored: flow gateway_payout_submit_guard creates one when the payout being submitted must be refused, flow
+# gateway_payout_cancel_guard when the payout being cancelled must stay (the pattern of payout_guard); the matching
+# rule fails with the reason's message, which rolls the submit or cancel back (the flow runs inside it), journal
+# included. Create is granted to the roles that submit and cancel a payout.
 name: gateway_payout_guard
 label: {id: Penjaga pencairan DOKU, en: DOKU payout guard}
 icon: check
@@ -18,6 +19,7 @@ fields:
     options:
       - {value: overlap, label: {id: Periode sudah tercakup}}
       - {value: stale, label: {id: Nilai seharusnya berubah}}
+      - {value: later, label: {id: Ada pencairan yang lebih baru}}
   - {name: document, type: data, label: {id: Dokumen}}
 rules:
   - name: overlap
@@ -28,3 +30,7 @@ rules:
     on: save
     check: reason != 'stale'
     message: {id: 'Buku besar DOKU berubah sejak pencairan ini disimpan. Simpan ulang dulu, lalu ajukan.'}
+  - name: later
+    on: save
+    check: reason != 'later'
+    message: {id: 'Batalkan dulu pencairan yang lebih baru.'}
