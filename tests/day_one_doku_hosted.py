@@ -16,7 +16,10 @@ partial, card and void); a capture for an unknown invoice posts the row, makes n
 for a cashier receipt is ledger only and tells the owner; a refund posts a negative row linked to the payment, tells
 the owner and cancels nothing; an entry whose sign does not match its kind is not posted and the owner is told; nobody
 writes the ledger through the API; a pay_link asks doku_hosted (or the owner's own doku keys) for a page, one attempt
-more for each new link of the same invoice and amount, and a draft invoice gets none.
+more for each new link of the same invoice and amount, and a draft invoice gets none. The books (module accounting):
+every kind 1-1250 Saldo DOKU holds is journaled on its WIB day (chargebacks and adjustments too, and the owner is told),
+payout rows are not, Jurnal susulan DOKU books a row left without a journal, and Pencairan DOKU moves what a payout
+covers to the bank, refusing overlaps, stale drafts and cancelling an earlier payout under a later one.
 """
 import datetime
 import hashlib
@@ -32,7 +35,7 @@ ORG = "warung_contoh"   # demo-whatsapp's org (day_one_whatsapp)
 
 
 def bind(m):
-    for k in ("ok", "fail", "check", "eq", "CTX", "Api", "invoice_body", "kernel_today", "messages"):
+    for k in ("ok", "fail", "check", "eq", "CTX", "Api", "invoice_body", "kernel_today", "messages", "sql"):
         H[k] = getattr(m, k)
     globals().update(H)
 
@@ -334,13 +337,24 @@ def every(api, model, where):
         offset += 500
 
 
+# The ledger kinds 1-1250 Saldo DOKU holds (GW_HELD in scripts/gen_accounting_flows.py): payout and payout_returned
+# rows post no journal, the Pencairan DOKU document books the money reaching the bank.
+HELD = ("capture", "refund", "fee", "chargeback", "adjustment")
+
+
+def held(api):
+    """The ledger rows of doku_hosted whose kind 1-1250 holds."""
+    return [r for r in every(api, "gateway_entry", "gateway == 'doku_hosted'") if r["kind"] in HELD]
+
+
 def balance(api, account):
     return sum(r["amount"] for r in every(api, "gl_entry", f"account == '{account}'"))
 
 
 def books_match_ledger(api, step):
-    """1-1250 Saldo DOKU is driven by the ledger only: its GL balance equals the ledger's sum for doku_hosted."""
-    ledger = sum(r["amount"] for r in every(api, "gateway_entry", "gateway == 'doku_hosted'"))
+    """1-1250 Saldo DOKU is driven by the ledger only: its GL balance equals the ledger's sum for doku_hosted over the
+    kinds it holds (payout rows are booked by Pencairan DOKU, not by the ledger)."""
+    ledger = sum(r["amount"] for r in held(api))
     eq(f"books: after {step}, 1-1250 Saldo DOKU equals the ledger sum", balance(api, "11250"), ledger)
 
 
@@ -421,13 +435,89 @@ def scenario_dh_books(api):
         check("Tutup buku cancelled again", st == 200, (st, str(c)[:300]))
 
 
+def scenario_dh_books_kinds(api):
+    """accounting 1.14 / payments_hosted 1.3: every kind 1-1250 Saldo DOKU holds is booked, payouts are not.
+    - a capture at 23:30 WIB (16:30Z) is booked on that WIB day, not the next;
+    - a chargeback: Dr 2-1450, Cr 1-1250, like a refund, and the owner is told with the payment;
+    - an adjustment, either sign: 1-1250 against 6-1200 (a positive one reduces the fee expense), the owner is told;
+    - a payout row: in the ledger, no journal (Pencairan DOKU books it);
+    - Jurnal susulan DOKU books a row that has no journal (here: its lines removed behind the kernel's back, as for a
+      row recorded before accounting was installed), once."""
+    if not CTX.get("dh_webhook_key"):
+        fail("doku_hosted books by kind", "no webhook key (scenario_dh_host_keys)")
+        return
+    books_match_ledger(api, "the earlier DOKU scenarios")
+    day = "2026-12-08"
+
+    inv = submitted_invoice(api, 120_000)
+    cap = entry(inv, amount=120_000, occurred_at=f"{day}T16:30:00Z")
+    hook(cap)
+    crow = wait_for(lambda: entries(api, f"entry_key == '{cap['entry_key']}'"))
+    lines = wait_for(lambda: gl_of(api, "gateway_entry", crow[0]["name"]) if crow else [])
+    eq("a capture at 23:30 WIB (16:30Z): booked on the same WIB day",
+       lines, [("11250", 120_000, day), ("21450", -120_000, day)])
+    pays = wait_for(lambda: payments_of(api, inv))
+    if not check("the capture drafted its payment", len(pays) == 1, pays):
+        return
+    pay = pays[0]["name"]
+
+    cb = entry(inv, kind="chargeback", amount=-120_000, rid="CB-BUKU-1")
+    hook(cb)
+    cbrow = wait_for(lambda: entries(api, f"entry_key == '{cb['entry_key']}'"))
+    check("a chargeback: one row, linked to the payment", len(cbrow) == 1 and cbrow[0]["payment"] == pay, cbrow)
+    lines = wait_for(lambda: gl_of(api, "gateway_entry", cbrow[0]["name"]) if cbrow else [])
+    eq("a chargeback -120.000: Dr 2-1450, Cr 1-1250 (like a refund)",
+       lines, [("11250", -120_000, day), ("21450", 120_000, day)])
+    check("a chargeback: the owner is told, with the payment",
+          wait_for(lambda: told(api, f"Chargeback DOKU Rp -120000 untuk {inv}, pembayaran {pay}")), "")
+    check("a chargeback cancels nothing", api.get("payment", pay).get("docstatus") == 0, "")
+
+    plus = entry(inv, kind="adjustment", amount=2_000, rid="ADJ-BUKU-1", note="koreksi biaya QRIS")
+    minus = entry(inv, kind="adjustment", amount=-700, rid="ADJ-BUKU-2")
+    for e, want, text in ((plus, [("11250", 2_000, day), ("61200", -2_000, day)], "Penyesuaian saldo DOKU Rp 2000: koreksi biaya QRIS"),
+                          (minus, [("11250", -700, day), ("61200", 700, day)], f"Penyesuaian saldo DOKU Rp -700 ({minus['entry_key']}), tanpa catatan")):
+        hook(e)
+        arow = wait_for(lambda: entries(api, f"entry_key == '{e['entry_key']}'"))
+        lines = wait_for(lambda: gl_of(api, "gateway_entry", arow[0]["name"]) if arow else [])
+        eq(f"an adjustment {e['amount']}: 1-1250 against 6-1200", lines, want)
+        check(f"an adjustment {e['amount']}: the owner is told", wait_for(lambda: told(api, text)), text)
+
+    po = entry("PO-BUKU-1", kind="payout", amount=-60_000, rid="PO-BUKU-1", payout_ref="BCA ****1234")
+    hook(po)
+    prow = wait_for(lambda: entries(api, f"entry_key == '{po['entry_key']}'"))
+    check("a payout row is recorded in the ledger", len(prow) == 1 and prow[0]["kind"] == "payout", prow)
+    settle()
+    eq("a payout row posts no journal (Pencairan DOKU books it)", gl_of(api, "gateway_entry", prow[0]["name"]) if prow else None, [])
+    books_match_ledger(api, "a chargeback, two adjustments and a payout row")
+
+    # Jurnal susulan DOKU: the capture's lines go, as if it was recorded before accounting was installed
+    if not crow:
+        return
+    out = sql(f"delete from r_gl_entry where voucher_type = 'gateway_entry' and voucher = '{crow[0]['name']}'")
+    if not check("the capture's journal removed behind the kernel's back", out == "DELETE 2", out):
+        return
+    eq("1-1250 is short by the capture", balance(api, "11250") - sum(r["amount"] for r in held(api)), -120_000)
+    st, b = api.create("gateway_journal_backfill", {"from_date": day, "until_date": day})
+    b = record(b)
+    check("Jurnal susulan DOKU for that day -> 201", st == 201 and b.get("name"), (st, str(b)[:300]))
+    got = api.get("gateway_journal_backfill", b.get("name", "x")) or {}
+    eq("it found one row without a journal and booked it", (got.get("found"), got.get("booked")), (1, 1))
+    eq("the capture has its journal again, on its WIB day",
+       gl_of(api, "gateway_entry", crow[0]["name"]), [("11250", 120_000, day), ("21450", -120_000, day)])
+    books_match_ledger(api, "Jurnal susulan DOKU")
+    st, b2 = api.create("gateway_journal_backfill", {"until_date": kernel_today().isoformat()})
+    got = api.get("gateway_journal_backfill", record(b2).get("name", "x")) or {}
+    eq("asked again over every day: nothing left to book", (st, got.get("found"), got.get("booked")), (201, 0, 0))
+    eq("nothing booked twice", len(gl_of(api, "gateway_entry", crow[0]["name"])), 2)
+
+
 WIB = datetime.timezone(datetime.timedelta(hours=7))
 
 
 def ledger_before(api, day):
-    """The ledger's sum for doku_hosted over the rows that happened before `day` started in WIB."""
+    """The ledger's sum for doku_hosted over the rows 1-1250 holds that happened before `day` started in WIB."""
     start = datetime.datetime.combine(day, datetime.time(), WIB)
-    return sum(r["amount"] for r in every(api, "gateway_entry", "gateway == 'doku_hosted'")
+    return sum(r["amount"] for r in held(api)
                if datetime.datetime.fromisoformat(r["occurred_at"].replace("Z", "+00:00")) < start)
 
 
@@ -491,7 +581,7 @@ def scenario_dh_payout(api):
        gl_of(api, "gateway_payout", aname),
        sorted([("11200", received, today.isoformat()), ("11250", -expected, today.isoformat()),
                ("61200", 390, today.isoformat())]))
-    ledger = sum(r["amount"] for r in every(api, "gateway_entry", "gateway == 'doku_hosted'"))
+    ledger = sum(r["amount"] for r in held(api))
     eq("1-1250 Saldo DOKU: what the payout covered is gone, only today's rows stay (the ledger after yesterday, WIB)",
        (balance(api, "11250"), balance(api, "11250")), (bal - expected, ledger - ledger_before(api, today)))
 
@@ -524,20 +614,22 @@ def instant(row):
 
 
 def held_in_window(api, lo, hi, skip_prefix=""):
-    """What 1-1250 Saldo DOKU holds for rows in [lo, hi): the ledger's capture, refund and fee rows only (the kinds the
-    books post), optionally without the rows of this scenario (external_id starting with skip_prefix)."""
-    return sum(r["amount"] for r in every(api, "gateway_entry", "gateway == 'doku_hosted'")
-               if r["kind"] in ("capture", "refund", "fee") and lo <= instant(r) < hi
+    """What 1-1250 Saldo DOKU holds for rows in [lo, hi): the ledger's rows of the kinds the books post (HELD),
+    optionally without the rows of this scenario (external_id starting with skip_prefix)."""
+    return sum(r["amount"] for r in held(api)
+               if lo <= instant(r) < hi
                and not (skip_prefix and r.get("external_id", "").startswith(skip_prefix)))
 
 
 def scenario_dh_payout_chain(api):
-    """Pencairan DOKU in a chain (payments_hosted 1.2.1), on days ten to seven days ago so it stays clear of the other
+    """Pencairan DOKU in a chain (payments_hosted 1.3), on days ten to seven days ago so it stays clear of the other
     scenarios' rows (their sums are taken as they are, the oracle is the ledger itself):
     - the window is [end of previous_until, end of covers_until) in WIB: a row at <covers_until>T16:59:59Z is in, one at
-      T17:00:00Z is the next day's; a chargeback inside the window is not what Saldo DOKU holds and is left out;
+      T17:00:00Z is the next day's; a chargeback and an adjustment inside the window are in (1-1250 holds them), a
+      payout row is not (Pencairan DOKU itself books the money reaching the bank);
     - a second payout starts after the first one's covers_until; received above expected books a credit on 6-1200;
-    - two drafts saved before either is submitted: once one is submitted the other is stale and must be saved again."""
+    - two drafts saved before either is submitted: once one is submitted the other is stale and must be saved again;
+    - payouts cancel newest first: an earlier one is refused while a later one is submitted."""
     if not CTX.get("dh_webhook_key"):
         fail("doku_hosted payout chain", "no webhook key (scenario_dh_host_keys)")
         return
@@ -559,7 +651,9 @@ def scenario_dh_payout_chain(api):
             ("INV-CH-2", "capture", 7_000, f"{d1}T17:00:00Z", None),            # the first second of D2: out of P1
             ("INV-CH-CB", "chargeback", -9_000, f"{d1}T05:00:00Z", "doku:INV-CH-CB:chargeback:CB-1"),
             ("INV-CH-3", "capture", 30_000, f"{d2}T10:00:00+07:00", None),
-            ("INV-CH-3", "fee", -210, f"{d2}T10:00:00+07:00", "doku:INV-CH-3:fee")]
+            ("INV-CH-3", "fee", -210, f"{d2}T10:00:00+07:00", "doku:INV-CH-3:fee"),
+            ("INV-CH-ADJ", "adjustment", 300, f"{d2}T11:00:00+07:00", "doku:INV-CH-ADJ:adjustment:ADJ-CH-1"),
+            ("INV-CH-PO", "payout", -5_000, f"{d2}T12:00:00+07:00", "doku:INV-CH-PO:payout:PO-CH-1")]
     for ext, kind, amount, at, key in rows:
         e = entry(ext, kind=kind, amount=amount, occurred_at=at, **({"entry_key": key} if key else {}))
         hook(e)
@@ -568,8 +662,8 @@ def scenario_dh_payout_chain(api):
     st, r = api.patch("gateway_payout", p1["name"], {"note": "Pencairan pertama"})
     check("chain: the first draft saves again", st == 200, (st, str(r)[:300]))
     p1 = api.get("gateway_payout", p1["name"])
-    eq("P1 expected grows by 100.000 only: the T16:59:59Z row is in, T17:00:00Z and the chargeback are not",
-       p1.get("expected") - base1, 100_000)
+    eq("P1 expected grows by 100.000 - 9.000: the T16:59:59Z row and the chargeback are in, T17:00:00Z is not",
+       p1.get("expected") - base1, 100_000 - 9_000)
     eq("P1 expected is what 1-1250 holds in its window", p1.get("expected"), held_in_window(api, far, end_of(d1)))
     e1 = p1["expected"]
     bal0 = balance(api, "11250")
@@ -586,8 +680,8 @@ def scenario_dh_payout_chain(api):
     p2 = api.get("gateway_payout", p2["name"])
     eq("P2 previous_until is P1's covers_until", p2.get("previous_until"), d1)
     eq("P2 expected counts only rows after P1's window end", p2.get("expected"), held_in_window(api, end_of(d1), end_of(d2)))
-    eq("P2 expected: this scenario's 7.000 + 30.000 - 210 on top of whatever else those days hold",
-       p2["expected"] - held_in_window(api, end_of(d1), end_of(d2), "INV-CH"), 7_000 + 30_000 - 210)
+    eq("P2 expected: this scenario's 7.000 + 30.000 - 210 + 300 (adjustment), not the -5.000 payout row",
+       p2["expected"] - held_in_window(api, end_of(d1), end_of(d2), "INV-CH"), 7_000 + 30_000 - 210 + 300)
     e2, received = p2["expected"], p2["expected"] + 500
     st, r = api.patch("gateway_payout", p2["name"], {"received": received})
     bal1 = balance(api, "11250")
@@ -621,12 +715,26 @@ def scenario_dh_payout_chain(api):
     api.patch("gateway_payout", b["name"], {"note": "disimpan ulang"})
     eq("saved again, its previous_until is the one just submitted", api.get("gateway_payout", b["name"]).get("previous_until"), d3)
 
-    # Cancel in reverse order, leaving the site as found
-    for n in (record(s3).get("name") or a["name"], n2, n1):
+    # Cancel newest first, leaving the site as found: an earlier payout under a later one is refused
+    n3 = record(s3).get("name") or a["name"]
+
+    def refused_cancel(n, label):
         st, x = api.verb("gateway_payout", n, "cancel")
-        check(f"chain: {n} cancels", st == 200, (st, str(x)[:300]))
+        check(f"chain: {label}: cancelling {n} is refused, cancel the newer one first",
+              st == 422 and any("batalkan dulu pencairan yang lebih baru" in m.lower() for m in messages(x)), (st, str(x)[:300]))
+        eq(f"chain: {label}: the refused cancel reversed nothing",
+           api.find("gl_entry", f"voucher_type == 'gateway_payout' && voucher == '{n}' && entry == 'reverse'"), [])
+        eq(f"chain: {label}: {n} stays submitted", api.get("gateway_payout", n).get("docstatus"), 1)
+
+    refused_cancel(n1, "P1 under P2 and D3")
+    st, x = api.verb("gateway_payout", n3, "cancel")
+    check(f"chain: the newest ({n3}) cancels", st == 200, (st, str(x)[:300]))
+    refused_cancel(n1, "P1 under P2")
+    for n in (n2, n1):
+        st, x = api.verb("gateway_payout", n, "cancel")
+        check(f"chain: {n} cancels once nothing newer is submitted", st == 200, (st, str(x)[:300]))
     eq("1-1250 back to what it held before P1", balance(api, "11250"), bal0 + 0)
 
 
 SCENARIOS = [scenario_dh_host_keys, scenario_dh_capture, scenario_dh_unknown, scenario_dh_refund, scenario_dh_unreadable, scenario_dh_pay_link,
-             scenario_dh_books, scenario_dh_payout, scenario_dh_payout_chain]
+             scenario_dh_books, scenario_dh_books_kinds, scenario_dh_payout, scenario_dh_payout_chain]
