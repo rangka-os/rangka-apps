@@ -2,7 +2,7 @@
 
 A cashier receipt paid with QRIS (module pos) is money the acquirer holds until it credits the business's bank, usually
 the next working day, less its fee (MDR: 0,3% for a micro business, 0,7% for the others under Bank Indonesia's QRIS
-rules). The books follow the money in two steps (bank_statement 1.3, accounting 1.15):
+rules). The books follow the money in two steps (bank_statement 1.3, accounting 1.17):
 
 1. **The shift close** (`pos_shift_close`, `gl_pos_shift_close_post`) takes the QRIS of its receipts (and QRIS deposit
    top-ups) out of 1-1150 Kas outlet belum disetor into 1-1200 Bank at the full amount, on the close's date.

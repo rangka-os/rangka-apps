@@ -19,7 +19,7 @@ optional: {outlets: ^1.0, currency: ^1.0, stock: ^1.8, projects: ^1.0, fixed_ass
 # 1.8 (rangka-os#330, month one): vendor_bill posting opening (Saldo awal utang), the balance of a bill of the old books,
 # without PPN, PO or receipt; the accounting module books it against Ekuitas saldo awal.
 # 1.9 (month one, docs/taxes.md): PPh 4(2) final withheld on a vendor bill (pph42_amount, object code, base and rate;
-# rent of land or a building 10%, 28-403-01), on 2-1340 Utang PPh 4(2) (accounting 1.14), never with PPh 23 on the same
+# rent of land or a building 10%, 28-403-01), on 2-1340 Utang PPh 4(2) (accounting 1.16), never with PPh 23 on the same
 # bill; query report pph_dipotong lists the PPh 23 and PPh 4(2) withheld in a period, what the business deposits.
 hooks: [procurement.make_po, procurement.receive, procurement.post_payable, procurement.reverse_payable, stock.reverse_moves, payments.allocate, payments.unallocate]
 # What this module tells people (contract 0066 §1.1). reorder_draft: flow reorder_draft_po made a draft purchase order

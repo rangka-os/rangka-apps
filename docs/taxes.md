@@ -8,7 +8,7 @@ so the bank statement reconciles them.
 ## PPh final 0,5% (PP 55/2022)
 
 A business with a gross turnover up to Rp 4,8 miliar a year may pay 0,5% of its monthly turnover as final income tax,
-PKP or not. Whether it does is one business setting: **Pengaturan pajak** (`tax_setting`, module accounting 1.13, one
+PKP or not. Whether it does is one business setting: **Pengaturan pajak** (`tax_setting`, module accounting 1.15, one
 record per business, key `usaha`).
 
 | Field | Meaning |
@@ -41,7 +41,7 @@ Limits: a sales return or a Potong retur payment does not give back PPh final (t
 PPh final of a month is corrected in the deposit); an individual's Rp 500 juta tax-free turnover is not modelled (the
 setting is for a CV, PT or firm, which have none).
 
-Upgrade: before accounting 1.13 every cashier receipt and day of outlet sales booked PPh final, and no invoice did. A
+Upgrade: before accounting 1.15 every cashier receipt and day of outlet sales booked PPh final, and no invoice did. A
 business under PP 55 turns it on in Pengaturan pajak once after the upgrade; from then on its invoices book it too.
 
 ## PPh 4(2) withheld on vendor bills (rent)
