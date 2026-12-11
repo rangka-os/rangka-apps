@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: accounting
-version: 1.18.0
+version: 1.19.0
 title: {id: Akuntansi, en: Accounting}
 summary:
   id: Jurnal, saldo awal, tutup buku dan laporan keuangan dari transaksi yang sudah dicatat.
@@ -53,5 +53,8 @@ icon: book-2-line
 # 1.18: no Pengaturan pajak means what it meant before 1.15 (gl_pos_sale_post and gl_outlet_sales_post lines 4 and 5 book
 # PPh final 0,5% when there is no tax_setting record; an invoice books it only when the record says PP 55), so upgrading
 # changes no live site's books.
+# 1.19: a sales return gives back the PPh final of PP 55 its goods booked, on its own date (gl_sales_return_post lines 3
+# and 4, 0,5% of its value before PPN), when a live regular invoice of its order booked PPh final, or the order is not
+# invoiced yet and the business is under PP 55; query report pph_final_pp55 nets it (docs/taxes.md).
 requires: {rangka: '>=0.5', users: ^1.2}
 optional: {contacts: ^1.0, outlets: ^1.0, invoicing: ^1.0, payments: ^1.0, procurement: ^1.7, stock: ^1.7, outlet_sales: ^1.0, projects: ^1.0, delivery: ^1.0, production: ^1.0, consignment: ^1.0, rental: ^1.0, pos: ^1.0, fixed_assets: ^1.0, loyalty: ^1.0, reimbursement: ^1.0, payouts: ^1.0, payments_hosted: ^1.2, payroll: ^2.0, bank_statement: ^1.3}

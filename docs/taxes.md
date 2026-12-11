@@ -42,9 +42,26 @@ turnover so far and whether it passed the limit (turnover above the limit during
 ends; the next year the business turns PP 55 off). The month's PPh final is deposited by the 15th with Kas dan bank
 lain-lain, purpose Setor PPh final (2-1310 against Bank).
 
-Limits: a sales return or a Potong retur payment does not give back PPh final (the turnover it reverses is small and the
-PPh final of a month is corrected in the deposit); an individual's Rp 500 juta tax-free turnover is not modelled (the
-setting is for a CV, PT or firm, which have none).
+**Returns give it back** (accounting 1.19):
+
+- A **sales return** (`sales_return`, module delivery) gives back the PPh final of the goods it brings back, on the
+  return's own date: lines 3 and 4 of `gl_sales_return_post`, 2-1310 Utang PPh final against 6-9100 Beban pajak,
+  `round(return_value x 0,5%)` (the return's value before PPN, the revenue it takes back: the returned share of the
+  sale's PPh final). It applies when the original sale booked PPh final: a live regular invoice of the return's order
+  booked it (`gl_sales_invoice_post` line 8). When the order is not invoiced yet, its invoice will bill everything
+  delivered, the returned goods too (the Potong retur credits them), so the business's setting decides, as it will for
+  that invoice. An order invoiced without PPh final gives none back, whatever the setting says now. Cancelling the
+  return reverses the lines with the rest of its journal. The report's PPh final of the month is net of these; its
+  turnover stays the sales' revenue (the returned revenue comes back on 4-1200 with the Potong retur payment).
+- A **cashier receipt** has no return document of its own: a return on the same day is a void (its whole journal,
+  PPh final included, is reversed) and, for a partial return, an amended receipt without the returned items (which
+  books its own PPh final). A receipt cannot be voided on a later day (`void_other_day`), so its PPh final comes back
+  only with a void. A **day of outlet sales** carries its refunds as negative lines, so its `pph_final` is already on
+  the net.
+
+Limits: the PPh final given back is 0,5% of the return's value at the order price; a header discount of the invoice
+is not spread over the returned goods. An individual's Rp 500 juta tax-free turnover is not modelled (the setting is
+for a CV, PT or firm, which have none).
 
 Upgrade: nothing to do. Without Pengaturan pajak, receipts and days of outlet sales keep booking PPh final and
 invoices keep booking none, as they always did. A business under PP 55 that wants its invoices to book it too turns it on

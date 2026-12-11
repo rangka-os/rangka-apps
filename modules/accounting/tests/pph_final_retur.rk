@@ -1,0 +1,106 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/test.json
+# A sales return gives back the PPh final of PP 55 its goods booked (accounting 1.19): 0,5% of its value before PPN on
+# 2-1310 against 6-9100, on the return's date, when a live regular invoice of its order booked PPh final, or the order is
+# not invoiced yet and the business is under PP 55 (its invoice will bill the returned goods too). An order invoiced
+# without PPh final gives none back, whatever the setting says later; a cancel reverses the lines.
+name: pph_final_retur
+label: {id: 'Retur penjualan mengembalikan PPh final 0,5%'}
+needs: [delivery, accounting]
+today: '2026-11-16'
+records:
+  uom:
+    - {name: UOM-R1, uom_name: Dus uji retur}
+  customer:
+    - {name: CUST-R1, customer_name: Toko Uji Retur, payment_days: 14}
+  item:
+    - {name: BRG-R1, item_name: Minyak uji retur, kind: good, stock_uom: UOM-R1, sales_uom: UOM-R1, rate: 100000, standard_cost: 80000}
+  outlet:
+    - {name: OUT-R1, outlet_name: Gudang Uji Retur, location_type: warehouse}
+cases:
+  - name: tanpa pengaturan pajak faktur tidak mencatat PPh final, returnya pun tidak
+    steps:
+      - create: customer_order
+        as: soa
+        submit: true
+        set: {customer: CUST-R1, po_number: PO-R1, po_date: '2026-11-16', items: [{item: BRG-R1, qty: 10, rate: 100000}]}
+      - create: delivery_note
+        as: dna
+        submit: true
+        set: {customer_order: $soa, outlet: OUT-R1, delivery_date: '2026-11-16', items: [{item: BRG-R1, qty: 10}]}
+      - create: sales_invoice
+        as: inva
+        submit: true
+        set: {customer: CUST-R1, customer_order: $soa, posting_date: '2026-11-16', items: [{item: BRG-R1, qty: 10, rate: 100000}]}
+      - count: gl_entry
+        match: {voucher: $inva, account: '21310'}
+        equals: 0
+      - create: sales_return
+        as: rta
+        submit: true
+        set: {delivery_note: $dna, return_date: '2026-11-17', items: [{item: BRG-R1, qty: 1, condition: good}]}
+      - count: gl_entry
+        match: {voucher: $rta, account: '21310'}
+        equals: 0
+  - name: PP 55 menyala, retur sebelum faktur mengembalikan 0,5% pada tanggal retur
+    steps:
+      - create: tax_setting
+        as: cfg
+        set: {pph_final_pp55: true, prior_year_turnover: 2000000000}
+      - create: customer_order
+        as: sob
+        submit: true
+        set: {customer: CUST-R1, po_number: PO-R2, po_date: '2026-11-16', items: [{item: BRG-R1, qty: 10, rate: 100000}]}
+      - create: delivery_note
+        as: dnb
+        submit: true
+        set: {customer_order: $sob, outlet: OUT-R1, delivery_date: '2026-11-16', items: [{item: BRG-R1, qty: 10}]}
+      - create: sales_return
+        as: rtb1
+        submit: true
+        set: {delivery_note: $dnb, return_date: '2026-11-17', items: [{item: BRG-R1, qty: 3, condition: good}]}
+      - check: rtb1
+        fields: {return_value: 300000}
+      - ledger: gl_entry
+        match: {voucher: $rtb1, entry: post, posting_date: '2026-11-17'}
+        by: account
+        sum: amount
+        equals: {'11400': 240000, '51100': -240000, '21310': 1500, '69100': -1500}
+  - name: faktur pesanan itu mencatat PPh final, retur berikutnya mengembalikan bagiannya walau PP 55 dimatikan
+    steps:
+      - create: sales_invoice
+        as: invb
+        submit: true
+        set: {customer: CUST-R1, customer_order: $sob, posting_date: '2026-11-18', items: [{item: BRG-R1, qty: 10, rate: 100000}]}
+      - ledger: gl_entry
+        match: {voucher: $invb, entry: post, account: '21310'}
+        by: account
+        sum: amount
+        equals: {'21310': -5000}
+      - update: cfg
+        set: {pph_final_pp55: false}
+      - create: sales_return
+        as: rtb2
+        submit: true
+        set: {delivery_note: $dnb, return_date: '2026-11-19', items: [{item: BRG-R1, qty: 2, condition: good}]}
+      - ledger: gl_entry
+        match: {voucher: $rtb2, entry: post, account: '21310'}
+        by: posting_date
+        sum: amount
+        equals: {'2026-11-19': 1000}
+      - cancel: rtb2
+      - ledger: gl_entry
+        match: {voucher: $rtb2}
+        by: account
+        sum: amount
+        equals: {}
+  - name: pesanan yang difaktur tanpa PPh final tidak mengembalikan apa pun walau PP 55 dinyalakan
+    steps:
+      - update: cfg
+        set: {pph_final_pp55: true}
+      - create: sales_return
+        as: rta2
+        submit: true
+        set: {delivery_note: $dna, return_date: '2026-11-19', items: [{item: BRG-R1, qty: 1, condition: good}]}
+      - count: gl_entry
+        match: {voucher: $rta2, account: '21310'}
+        equals: 0

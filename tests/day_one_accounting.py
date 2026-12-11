@@ -119,6 +119,18 @@ def expected_pl(api, d0, d1):
             # PPh final 0,5% of PP 55 on a regular invoice's revenue, when the business pays it (half up, as CEL round())
             e["tax_expense"] += math.floor((i["subtotal"] - i["discount_amount"]) * 5 / 1000 + 0.5) if final_invoice else 0
     returns = {r["name"]: r for r in docs(api, "sales_return")}
+    # a sales return gives back the PPh final of its goods on its own date (accounting 1.19): when a live regular invoice
+    # of its order booked PPh final, or the order is not invoiced yet and the business is under PP 55
+    inv_of = defaultdict(list)
+    for i in docs(api, "sales_invoice"):
+        if i["kind"] == "regular" and i.get("customer_order"):
+            inv_of[i["customer_order"]].append(i)
+    for r in returns.values():
+        if inm(r["return_date"]):
+            invs = inv_of.get(r.get("customer_order") or "", [])
+            booked = any((i["subtotal"] - i["discount_amount"]) * 5 >= 500 for i in invs) and final_invoice
+            if booked or (not invs and final_invoice):
+                e["tax_expense"] -= math.floor(r["return_value"] * 5 / 1000 + 0.5)
     for p in docs(api, "payment"):
         if inm(p["payment_date"]) and p["direction"] == "receive" and p["method"] == "sales_return":
             r = returns[p["sales_return"]]

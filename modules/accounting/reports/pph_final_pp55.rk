@@ -3,7 +3,9 @@
 # (cashier receipts, days of outlet sales, regular invoices; tax_setting.pph_final_pp55): their turnover (the revenue
 # lines 4-1100, 4-1300 and 4-9400 of those vouchers, net of voids and cancels), the PPh final booked on 2-1310, the
 # year's turnover so far and whether it passed the limit of tax_setting (Rp 4,8 miliar by default). The PPh final of a
-# month is what the business deposits by the 15th of the next month (Kas dan bank lain-lain, Setor PPh final).
+# month is what the business deposits by the 15th of the next month (Kas dan bank lain-lain, Setor PPh final). A sales
+# return gives back the PPh final of its goods on its own date (accounting 1.19), so the month's PPh final is net of
+# returns; its turnover is the sales' revenue (the return's revenue comes back with its Potong retur payment).
 name: pph_final_pp55
 label: {id: 'PPh final 0,5% per bulan', en: Monthly final income tax (PP 55)}
 description: {id: 'Omzet yang kena PPh final 0,5% dan PPh final yang harus disetor tiap bulan, dengan omzet tahun berjalan dibanding batas Rp 4,8 miliar.'}
@@ -16,7 +18,7 @@ params:
 query: |
   with v as (
     select distinct voucher from gl_entry
-    where account = '21310' and entry = 'post' and voucher_type in ('pos_sale', 'outlet_sales', 'sales_invoice')
+    where account = '21310' and entry = 'post' and voucher_type in ('pos_sale', 'outlet_sales', 'sales_invoice', 'sales_return')
       and posting_date >= :dari and posting_date <= :sampai
   ),
   m as (

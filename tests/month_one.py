@@ -528,7 +528,7 @@ def deliver_three(api, day):
 
 
 def deliver_four(api, day):
-    deliver(api, day, "so4", [(MINYAK_G, 100), (MI, 150), (BARAS, 100)], "delivery 4")
+    CTX["dn4"] = deliver(api, day, "so4", [(MINYAK_G, 100), (MI, 150), (BARAS, 100)], "delivery 4")["name"]
     CTX["inv4"] = invoice(api, day, "so4", "invoice 4", 71_250_000, "2026-12-24")["name"]
 
 
@@ -1010,9 +1010,31 @@ def after_close(api, day):
        (led.get("21200", 0), led.get("11500", 0), EXP.acc["21200"], EXP.acc["11500"]), (0, 0, 0, 0))
     e = cash(api, day, "pay_pph_final", CTX["pph_final_nov"], "November PPh final deposited", "21310", tax_period="2026-11")
     books("November PPh final deposited (December)", api, e["name"], {"21310": CTX["pph_final_nov"], "11200": -CTX["pph_final_nov"]}, day)
+    before = (CTX["pp55_omzet"], CTX["pp55_pph"])
     pos_day(26, [[(MI, 1)]], 0)(api, day)
+    december_return(api, day, before)
     st, rep = lina.create("financial_report", {"period_from": "2026-11-01", "period_to": "2026-11-30"})
     eq("November's profit is unchanged by December", rec(rep).get("net_profit"), -sum(EXP.pl_nov.values()))
+
+
+def december_return(api, day, before):
+    """2 December: Toko Sumber Rezeki sends back 2 sacks of rice of delivery 4 (invoice 4 booked its PPh final in
+    November). The return gives back 0,5% of its value on its own date (accounting 1.19), in December, which is open,
+    and the month's PPh final report nets it. (demo-sembako's payment has no Potong retur option, the overlay of
+    demo-grosir; the credit of its value is outside this test.)"""
+    lina, value = CTX["lina"], 2 * WHOLESALE[BARAS]
+    unit = next(i["cogs"] for i in api.get("delivery_note", CTX["dn4"])["items"] if i["item"] == BARAS) // 100
+    r = make(api, "sales_return", {"delivery_note": CTX["dn4"], "return_date": day, "reason": "damaged",
+                                   "items": [{"item": BARAS, "qty": 2, "condition": "good"}]}, "December return of 2 sacks of rice")
+    pph = pph_final_of(value)
+    eq("the return's value before PPN and with it", (r["return_value"], r["return_total"]), (value, value + ppn(value)))
+    books("December return: the rice back into stock at its delivery cost, its PPh final 0,5% given back on the return's date",
+          api, r["name"], {"11400": 2 * unit, "51100": -2 * unit, "21310": pph, "69100": -pph}, day)
+    eq("the PPh final given back is dated on the return", {x["posting_date"] for x in api.find("gl_entry", f"voucher == '{r['name']}' && account == '21310'")}, {day})
+    st, rows, _ = report_rows(lina, "pph_final_pp55", dari="2026-12-01", sampai=day)
+    omzet, rpph = CTX["pp55_omzet"] - before[0], CTX["pp55_pph"] - before[1]
+    eq("PPh final per bulan, December: the receipt's turnover, its PPh final less what the return gave back",
+       (st, [(x["bulan"], x["omzet"], x["pph_final"]) for x in rows]), (200, [("2026-12", omzet, rpph - pph)]))
 
 
 def main():

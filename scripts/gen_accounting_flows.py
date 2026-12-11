@@ -155,6 +155,21 @@ PP55_FIND = ["  - find: tax_setting", "    where: key == 'usaha'", "    as: pp55
 PP55 = "(pp55 != null && pp55.pph_final_pp55)"
 PP55_RETAIL = "(pp55 == null || pp55.pph_final_pp55)"
 PPH_FINAL_INVOICE = "(" + PP55 + " && event.kind == 'regular' ? round((event.subtotal - event.discount_amount) * 5.0 / 1000) : 0)"
+# A sales return (module delivery) gives back the PPh final its goods booked, on the return's own date (accounting
+# 1.19): 0,5% of its value before PPN (return_value, the revenue the return takes back, so the share of the original
+# sale's PPh final in proportion to the goods returned). It applies when the original sale booked PPh final: a live
+# regular invoice of the return's order booked it (gl_sales_invoice_post line 8). An order not invoiced yet will be
+# invoiced for everything delivered, the returned goods too (the Potong retur credits them), so then the business's
+# setting decides, as it will for that invoice. An order invoiced without PPh final gives none back.
+PPH_RETURN_FIND = [
+    "  - find_all: sales_invoice",
+    "    where: event.customer_order != '' && customer_order == event.customer_order && docstatus == 1 && kind == 'regular'",
+    "    as: oinv",
+    "  - find_all: gl_entry",
+    "    where: voucher_type == 'sales_invoice' && entry == 'post' && line == '8' && voucher in oinv.map(i, i.name)",
+    "    as: opph",
+]
+PPH_RETURN = "((opph.size() > 0 || (oinv.size() == 0 && " + PP55 + ")) ? round(event.return_value * 5.0 / 1000) : 0)"
 
 # The share of an invoice's or bill's posted line that belongs to one of its rows: the line's amount in the proportion
 # of the row's amount (the foreign-currency amount on a foreign-currency document, whose rupiah row amounts are not
@@ -384,8 +399,12 @@ POSTINGS = {
         label="Jurnal surat jalan", date="event.delivery_date", outlet="event.outlet", party="event.customer", extra=FIFO,
         lines=[("'51100'", COGS_F), ("'11400'", "0 - " + COGS_F)]),
     "sales_return": dict(
-        label="Jurnal retur penjualan (stok)", date=MOVE_DATE, outlet="event.outlet", party="event.customer", extra=MOVES + FIFO,
-        lines=[("'11400'", NET_F), ("'51100'", "0 - " + NET_F)]),
+        label="Jurnal retur penjualan (stok)", date=MOVE_DATE, outlet="event.outlet", party="event.customer",
+        extra=PP55_FIND + PPH_RETURN_FIND + MOVES + FIFO,
+        # The goods come back into stock at the cost they left at; the PPh final of PP 55 their sale booked comes back
+        # (lines 3 and 4, accounting 1.19). The revenue and PPN come back with the Potong retur payment.
+        lines=[("'11400'", NET_F), ("'51100'", "0 - " + NET_F),
+               ("'21310'", PPH_RETURN), ("'69100'", "0 - " + PPH_RETURN)]),
     "purchase_return": dict(
         label="Jurnal retur pembelian", date="event.return_date", outlet="event.outlet", party="event.vendor",
         cc="event.cost_center", extra=MOVES + FIFO,
