@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# A DOKU adjustment forwarded by Rangka Cloud (connector doku_hosted, trigger entry_posted, kind adjustment, either
+# sign, the reason in note): DOKU corrected the balance it holds. The ledger row is posted by
+# gateway_entry_from_doku_hosted and, with module accounting, booked on 1-1250 Saldo DOKU against 6-1200 Biaya admin
+# pembayaran; the owner is told the amount and DOKU's note so they can check it against DOKU's statement. An entry the
+# ledger refuses (not whole rupiah, or 0) is reported by that flow instead.
+name: gateway_adjustment_from_doku_hosted
+label: {id: 'Penyesuaian saldo DOKU dari Rangka Cloud diberitahukan ke pemilik'}
+on: doku_hosted.entry_posted
+if: "event.kind == 'adjustment' && string(event.amount).matches('^-?[0-9]+$') && int(string(event.amount)) != 0"
+idempotency: string(event.entry_key)
+steps:
+  - notify: owner
+    if: string(event.note) != ''
+    channel: email
+    template: {id: 'Penyesuaian saldo DOKU Rp {string(event.amount)}: {string(event.note)}. Cocokkan dengan laporan DOKU.'}
+  - notify: owner
+    if: string(event.note) == ''
+    channel: email
+    template: {id: 'Penyesuaian saldo DOKU Rp {string(event.amount)} ({string(event.entry_key)}), tanpa catatan. Cocokkan dengan laporan DOKU.'}

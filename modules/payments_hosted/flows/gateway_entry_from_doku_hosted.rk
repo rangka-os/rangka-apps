@@ -7,8 +7,12 @@
 # alone: it carries the refund's own id, and two genuine partial refunds of the same amount must both post.
 # The ledger takes the entry whatever happens to the documents: making the capture's payment is another flow
 # (payment_from_doku_hosted), so a refused payment never loses a ledger row. With module accounting the row's journal
-# (gl_gateway_entry_post: 1-1250 Saldo DOKU, 2-1450, 6-1200) is written with it; a closed period moves its date to the
-# day after the lock instead of refusing it, so the books never cost the ledger a row.
+# (gl_gateway_entry_post: 1-1250 Saldo DOKU, 2-1450, 6-1200) is written with it: capture, refund, chargeback, fee and
+# adjustment rows. payout and payout_returned rows are recorded here but post no journal, deliberately: the money that
+# reaches the bank is booked by the Pencairan DOKU the owner confirms (gateway_payout), since DOKU sends no payout
+# notification today, and a payout's expected leaves these kinds out too. A closed period moves the journal's date to
+# the day after the lock instead of refusing it, so the books never cost the ledger a row. Rows recorded before
+# accounting was installed (or before it had these lines) are booked by flow gateway_journal_backfill.
 # An entry that cannot be read (no entry_key, an unknown kind, an amount that is not whole rupiah, or a sign that does
 # not match its kind) is not posted and the owner is told: the ledger must equal DOKU's balance, so it is fixed at the
 # source, never guessed here.
