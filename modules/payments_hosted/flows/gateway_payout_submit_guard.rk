@@ -1,10 +1,14 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
 # Inside a Pencairan DOKU's submit: two submitted payouts never cover the same day, and what is booked is the ledger as
-# it is now (capture, refund and fee rows only, what 1-1250 holds). Refused (gateway_payout_guard, which rolls the submit back with its journal) when a submitted payout
-# already covers covers_until, or when previous_until or expected no longer match the ledger: another payout was
-# submitted, or a late row arrived, after this draft was saved. Saving it again recomputes them
-# (gateway_payout_expected). Runs before gl_gateway_payout_post (flows of one event run in name order); either way the
-# refusal rolls back the whole submit.
+# it is now (the kinds 1-1250 holds, as in gateway_payout_expected). Refused (gateway_payout_guard, which rolls the
+# submit back with its journal) when a submitted payout already covers covers_until, or when previous_until or
+# expected no longer match the ledger: another payout was submitted, or a late row arrived, after this draft was saved.
+# Saving it again recomputes them (gateway_payout_expected). Runs before gl_gateway_payout_post (flows of one event run
+# in name order); either way the refusal rolls back the whole submit.
+# Two payouts submitted at the same time: the first find_all on gateway_payout takes the org's read lock on the model
+# and holds it to commit (rangka-os contract 0025), so the second submit's guard waits, then reads the first one as
+# submitted and refuses (overlap, or stale when the days follow on). The same lock on gateway_entry makes a ledger row
+# recorded meanwhile land either before this check (stale) or after the commit (a late row, outside every payout).
 name: gateway_payout_submit_guard
 label: {id: Pencairan DOKU tidak boleh tumpang tindih}
 on: gateway_payout.submitted
@@ -23,7 +27,7 @@ steps:
       win_from: "prev_until == '' ? 0 : epoch(prev_until) + 61200"
       win_to: epoch(event.covers_until) + 61200
   - find_all: gateway_entry
-    where: "gateway == 'doku_hosted' && (kind == 'capture' || kind == 'refund' || kind == 'fee') && epoch(occurred_at) >= win_from && epoch(occurred_at) < win_to"
+    where: "gateway == 'doku_hosted' && kind in ['capture', 'refund', 'fee', 'chargeback', 'adjustment'] && epoch(occurred_at) >= win_from && epoch(occurred_at) < win_to"
     as: rows
   - create: gateway_payout_guard
     if: >-

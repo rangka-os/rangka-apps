@@ -104,10 +104,18 @@ CASH = "event.method == 'cash' ? '11100' : (event.method == 'sales_return' ? '41
 # own DOKU keys (gateway doku) settle to the bank account and stay on CASH.
 DOKU_CASH = "event.gateway == 'doku_hosted' ? '21450' : (" + CASH + ")"
 # The gateway ledger (gateway_entry, module payments_hosted): the day of a movement is DOKU's occurred_at in WIB (UTC+7,
-# 25200 s): epoch() reads the stored time whatever its offset, timestamp() writes it back in UTC, so the shifted text
-# starts with the WIB date. A row whose day is already closed (Tutup buku) is still DOKU's money, so its journal is
+# 25200 s), on purpose and whatever the site's time zone: DOKU closes its settlement day at midnight WIB, and a
+# Pencairan DOKU's covers_until is that day as DOKU's settlement email names it, so the books use the same day boundary
+# and a payout's expected (the ledger's sum for its WIB days) is exactly what 1-1250 holds for them. epoch() reads the
+# stored time whatever its offset, timestamp() writes it back in UTC, so the shifted text starts with the WIB date. A row whose day is already closed (Tutup buku) is still DOKU's money, so its journal is
 # dated the day after the lock instead of refused (an ISO date is midnight UTC to epoch(), + 86400 s is the next day).
 GW_DAY = "g != null ? timestamp(epoch(g.occurred_at) + 25200).substring(0, 10) : today()"
+# The gateway_entry kinds with a line on 1-1250 Saldo DOKU (gl_gateway_entry_post below). Flows gateway_payout_expected
+# and gateway_payout_submit_guard (module payments_hosted) sum exactly these kinds for a payout's expected, and
+# gateway_journal_backfill books exactly these, written as the same CEL list; check_gw_held() refuses to generate when
+# one of them differs.
+GW_HELD = ["capture", "refund", "fee", "chargeback", "adjustment"]
+GW_HELD_CEL = "[" + ", ".join(f"'{k}'" for k in GW_HELD) + "]"
 AFTER_LOCK = ("locks.size() > 0 && {d} <= locks[0].closed_until"
               " ? timestamp(epoch(locks[0].closed_until) + 86400).substring(0, 10) : {d}")
 # What a vendor bill pays for (vendor_bill.posting, defaulted from its links; old bills without it follow the same
@@ -517,26 +525,34 @@ POSTINGS = {
                ("'11200'", "0 - ((l.kind == 'payroll' ? l.amount : 0) + (event.fee != null ? event.fee : 0))")]),
     "gateway_entry": dict(
         label="Jurnal buku besar DOKU",
-        description="Saat DOKU mencatat uang masuk, refund atau biaya di buku besar gateway, saldo DOKU di pembukuan ikut berubah: uang masuk menunggu dicocokkan dengan fakturnya, biaya masuk beban.",
+        description="Saat DOKU mencatat uang masuk, refund, chargeback, biaya atau penyesuaian di buku besar gateway, saldo DOKU di pembukuan ikut berubah: uang masuk menunggu dicocokkan dengan fakturnya, biaya dan penyesuaian masuk beban. Pencairan ke rekening dibukukan dari Pencairan DOKU.",
         # module payments_hosted (rangka-os contract 0063 §5): 1-1250 Saldo DOKU is driven by the gateway ledger only,
         # so it always equals the ledger, whatever happens to the documents (a capture's payment is a draft, none is made
         # for a cashier receipt or an unknown invoice, a refund only tells the owner). A gateway_entry is written by a
         # flow (gateway_entry_from_doku_hosted, from DOKU's signed event) and a flow's writes start no record flows, so
         # this one has no on: that flow runs it (run_flow) right after the row, in the same transaction; its event is
         # the row's name and the row itself is read back, so a run by hand can only book a real row, once.
-        # A capture: Dr 1-1250, Cr 2-1450 Dana DOKU belum dicocokkan (cleared by the payment, DOKU_CASH). A refund: the
-        # other way. A fee: Dr 6-1200 Biaya admin pembayaran, Cr 1-1250. Chargebacks, payouts, returned payouts and
-        # adjustments are left to later (no lines yet). Dated on DOKU's day in WIB, after the lock when it is closed.
-        # The guard holds g != null first, so the lines read g only when the row was found.
+        # A capture: Dr 1-1250, Cr 2-1450 Dana DOKU belum dicocokkan (cleared by the payment, DOKU_CASH). A refund or a
+        # chargeback: the other way (the money left the DOKU balance; 2-1450 waits for the owner to record the return,
+        # both tell the owner). A fee: Dr 6-1200 Biaya admin pembayaran, Cr 1-1250. An adjustment, either sign: 1-1250
+        # against 6-1200 (a positive one, DOKU giving money back, reduces the fee expense; the owner is told the note).
+        # payout and payout_returned post nothing, deliberately: the money moving to the bank is booked by the
+        # Pencairan DOKU document (gateway_payout, below), which the owner confirms, since DOKU sends no payout
+        # notification; posting a payout row too would take it off 1-1250 twice. GW_HELD (the kinds with a line on
+        # 1-1250) is what a payout's expected sums, checked against the payments_hosted flows by check_gw_held().
+        # Dated on DOKU's day in WIB, after the lock when it is closed. The guard holds g != null first, so the lines
+        # read g only when the row was found.
         on=None, reverse=False,
         extra=["  - find: gateway_entry", "    where: name == event.name", "    as: g",
                "  - find_all: gl_entry",
                "    where: \"g != null && voucher_type == 'gateway_entry' && voucher == g.name && entry == 'post'\"", "    as: booked"],
         voucher_type="'gateway_entry'", voucher="g.name", guard="g != null && g.gateway == 'doku_hosted' && size(booked) == 0",
         date=GW_DAY, date_after_lock=True, party="g.external_id",
-        lines=[("'11250'", "g.kind in ['capture', 'refund', 'fee'] ? g.amount : 0"),
-               ("'21450'", "g.kind in ['capture', 'refund'] ? 0 - g.amount : 0"),
-               ("'61200'", "g.kind == 'fee' ? 0 - g.amount : 0")]),
+        date_note=["DOKU's day in WIB (+25200 s), not the site's time zone: DOKU settles by the WIB day and a payout's",
+                   "covers_until is that day, so 1-1250 must hold each row on the same day the payout counts it."],
+        lines=[("'11250'", f"g.kind in {GW_HELD_CEL} ? g.amount : 0"),
+               ("'21450'", "g.kind in ['capture', 'refund', 'chargeback'] ? 0 - g.amount : 0"),
+               ("'61200'", "g.kind in ['fee', 'adjustment'] ? 0 - g.amount : 0")]),
     "gateway_payout": dict(
         label="Jurnal pencairan DOKU", date="event.received_on", cond="app_installed('payments_hosted')",
         description="Saat pemilik mengonfirmasi pencairan DOKU yang masuk ke rekening, saldo DOKU pindah ke bank, dan selisih dengan perkiraan masuk biaya admin pembayaran.",
@@ -665,6 +681,7 @@ def post_flow(model, p):
     out += p.get("extra", [])
     out += LOCK
     if p.get("date_after_lock"):
+        out += [f"  # {line}" for line in p.get("date_note", [])]
         out += ["  - set:", f"      posting_day: {q(p['date'])}",
                 "  - set:", f"      posting_on: {q(AFTER_LOCK.format(d='posting_day'))}"]
     out += p.get("after_lock", [])
@@ -875,8 +892,20 @@ def check_accounts():
         raise SystemExit(f"unknown account codes: {unknown}")
 
 
+def check_gw_held():
+    """The payments_hosted flows that compute a payout's expected, and the one that books rows recorded without a
+    journal, read the same kinds 1-1250 holds (GW_HELD)."""
+    hosted = os.path.join(ROOT, "modules", "payments_hosted", "flows")
+    want = f"kind in {GW_HELD_CEL}"
+    for f in ("gateway_payout_expected.rk", "gateway_payout_submit_guard.rk", "gateway_journal_backfill.rk"):
+        path = os.path.join(hosted, f)
+        if os.path.exists(path) and want not in open(path).read():
+            raise SystemExit(f"{f}: must sum `{want}` (GW_HELD, the kinds gl_gateway_entry_post puts on 1-1250)")
+
+
 def main():
     check_accounts()
+    check_gw_held()
     os.makedirs(FLOWS, exist_ok=True)
     for f in os.listdir(FLOWS):
         if f.startswith("gl_") and f.endswith(".rk"):
