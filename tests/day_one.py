@@ -6129,6 +6129,7 @@ import day_one_fixed_assets  # noqa: E402
 import day_one_portal  # noqa: E402
 import day_one_shifts  # noqa: E402
 import day_one_appointments  # noqa: E402
+import day_one_calendar_sync  # noqa: E402
 import day_one_offline  # noqa: E402
 import day_one_lots  # noqa: E402
 import day_one_fifo  # noqa: E402
@@ -6173,6 +6174,7 @@ day_one_fixed_assets.bind(sys.modules[__name__])
 day_one_portal.bind(sys.modules[__name__])
 day_one_shifts.bind(sys.modules[__name__])   # after day_one_staff_attendance (its demo-fnb members)
 day_one_appointments.bind(sys.modules[__name__])   # also registers demo-salon (orgs, members, kernel env, setup)
+day_one_calendar_sync.bind(sys.modules[__name__])   # after day_one_appointments (demo-salon's members)
 day_one_offline.bind(sys.modules[__name__])   # after day_one_pos (CTX kernel and org)
 day_one_lots.bind(sys.modules[__name__])
 day_one_fifo.bind(sys.modules[__name__])
@@ -6203,7 +6205,7 @@ SCENARIOS["demo-whatsapp"] = day_one_whatsapp.SCENARIOS + day_one_whatsapp_order
 # QRIS through DOKU from Rangka Cloud and the gateway ledger: after the WhatsApp scenarios (their paid cashier receipt)
 SCENARIOS["demo-whatsapp"] += day_one_doku_hosted.SCENARIOS
 SCENARIOS["demo-karyawan"] = day_one_karyawan.SCENARIOS + day_one_commission.SCENARIOS_KARYAWAN + day_one_leave.SCENARIOS + [scenario_permissions]
-SCENARIOS["demo-salon"] = day_one_appointments.SCENARIOS + [scenario_permissions]
+SCENARIOS["demo-salon"] = day_one_appointments.SCENARIOS + day_one_calendar_sync.SCENARIOS + [scenario_permissions]
 # module promotions on demo-jasa: the invoice promo as a new line's default discount, before the permission matrix
 _i = SCENARIOS["demo-jasa"].index(scenario_permissions)
 SCENARIOS["demo-jasa"][_i:_i] = day_one_promotions.SCENARIOS_JASA

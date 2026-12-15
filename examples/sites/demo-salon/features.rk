@@ -3,6 +3,6 @@ plans:
   - name: tumbuh
     label: {id: Tumbuh, en: Growth}
     apps: [janji_temu, kasir, stok_outlet, faktur_piutang]
-    modules: [whatsapp, whatsapp_booking]
+    modules: [whatsapp, whatsapp_booking, calendar_sync, drive_export]
     capabilities: [realtime, queue, scheduler, files, search, notify_email, notify_whatsapp, api]
     limits: {users: 15, outlets: 5, storage_mb: 10240, ai_credits_month: 2000}
