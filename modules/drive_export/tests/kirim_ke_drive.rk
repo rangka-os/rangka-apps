@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/test.json
+# A drive_upload runs its flow: the test organisation is a sandbox (rangka-os contract 0137 §3), so each connector call is
+# simulated (nothing sent) and the flow goes on to mark the record uploaded. Google Drive takes two calls, OneDrive one.
+name: kirim_ke_drive
+label: {id: Kirim berkas ke Google Drive dan OneDrive}
+needs: [drive_export]
+today: '2026-12-16'
+cases:
+  - name: google drive mengunggah lalu memberi nama
+    steps:
+      - create: drive_upload
+        as: g
+        set: {file: att_contohcetak0001, file_name: INV-2026-00007.pdf, target: google_drive, folder_id: 1contohFolder01, kind: print, document: INV-2026-00007}
+      - check: g
+        fields: {state: queued}
+      - run_jobs: true
+      - run_jobs: true
+      - check: g
+        fields: {state: uploaded, error: ''}
+  - name: onedrive mengunggah sekali jalan
+    steps:
+      - create: drive_upload
+        as: o
+        set: {file: att_contohbackup0001, file_name: cadangan-2026-12-15.tar.gz, target: onedrive, kind: backup}
+      - run_jobs: true
+      - check: o
+        fields: {state: uploaded}
+  - name: nama berkas dengan garis miring ditolak
+    steps:
+      - create: drive_upload
+        set: {file: att_contoh0002, file_name: laporan/des.pdf, target: onedrive}
+        error: file_name_plain

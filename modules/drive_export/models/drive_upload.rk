@@ -1,0 +1,57 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# One file sent to Google Drive or OneDrive (module drive_export). Saving it starts flow drive_upload_send; the flow
+# fills state, file_ref, web_link and error. A record uploads once (Drive has no idempotency key); to send again, save a
+# new record.
+name: drive_upload
+label: {id: Kirim ke drive, en: Drive upload}
+icon: upload-cloud-2-line
+naming: DRV-{YYYY}-{#####}
+title_field: file_name
+permissions:
+  - {role: head_office, read: true, create: true, delete: true, export: true}
+  - {role: finance_manager, read: true, create: true, export: true}
+  - {role: sales_manager, read: true, create: true}
+fields:
+  - {name: file, type: attach, label: {id: Berkas}, required: true, help: {id: 'PDF dari Cetak, arsip cadangan, atau berkas lain'}}
+  - {name: file_name, type: data, label: {id: Nama di drive}, required: true, in_list: true, help: {id: 'Misalnya INV-2026-00007.pdf'}}
+  - name: target
+    type: select
+    label: {id: Drive tujuan}
+    required: true
+    default: "'google_drive'"
+    in_list: true
+    chip: true
+    options:
+      - {value: google_drive, label: {id: Google Drive}}
+      - {value: onedrive, label: {id: OneDrive atau SharePoint}}
+  - {name: folder_id, type: data, label: {id: ID folder tujuan}, help: {id: 'Kosong: folder utama. Google Drive: ID folder dari alamatnya. OneDrive: ID item folder'}}
+  - name: kind
+    type: select
+    label: {id: Jenis}
+    default: "'print'"
+    in_list: true
+    options:
+      - {value: print, label: {id: Cetakan PDF}}
+      - {value: backup, label: {id: Arsip cadangan}}
+      - {value: other, label: {id: Lainnya}}
+  - {name: document, type: data, label: {id: Dokumen asal}, in_list: true, help: {id: 'Nomor dokumen yang dicetak, mis. INV-2026-00007 (boleh kosong)'}}
+  - name: state
+    type: select
+    label: {id: Status}
+    default: "'queued'"
+    read_only: true
+    in_list: true
+    in_filter: true
+    chip: true
+    options:
+      - {value: queued, label: {id: Dikirim}}
+      - {value: uploaded, label: {id: Terkirim}}
+      - {value: failed, label: {id: Gagal}}
+  - {name: file_ref, type: data, label: {id: ID berkas di drive}, read_only: true}
+  - {name: web_link, type: data, label: {id: Tautan}, read_only: true}
+  - {name: error, type: data, label: {id: Alasan gagal}, read_only: true}
+rules:
+  - name: file_name_plain
+    on: save
+    check: "!file_name.contains('/') && !file_name.contains('\\\\') && size(file_name) <= 200"
+    message: {id: 'Nama berkas tanpa garis miring, paling banyak 200 huruf'}

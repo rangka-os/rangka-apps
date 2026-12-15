@@ -1,0 +1,73 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Sends a drive_upload's file (module drive_export). Each call waits for its answer (contract 0139): the save commits,
+# the call goes out, and the steps after it run in a new transaction. Google Drive takes two calls (the bytes, then the
+# name and folder); OneDrive one. A refusal or exhausted retries marks the record failed with the vendor's message and
+# tells the owner; a file Google took but could not name stays in Drive as "Untitled" and the error says so.
+name: drive_upload_send
+label: {id: 'Kirim ke drive: unggah berkasnya'}
+description: {id: 'Saat catatan Kirim ke drive disimpan, berkasnya diunggah ke Google Drive atau OneDrive dan tautannya dicatat.'}
+on: drive_upload.created
+idempotency: "event.name + ':send'"
+steps:
+  - call: google_drive.upload_file
+    if: event.target == 'google_drive'
+    with:
+      file: event.file
+    answer: up
+    on_fail:
+      - {find: drive_upload, where: name == event.name, as: rec}
+      - update: rec
+        set: {state: "'failed'", error: "'Google Drive: ' + string(up.error.message)"}
+      - notify: head_office
+        notice: drive_upload_failed
+        channel: in_app
+        id: "'drive:' + event.name"
+        record: rec
+        title: 'Berkas {event.file_name} gagal dikirim ke Google Drive'
+        template: 'Unggahan {event.name} ditolak: {up.error.message}. Periksa kunci konektor Google Drive, lalu kirim ulang.'
+  - call: google_drive.update_file_metadata
+    if: event.target == 'google_drive'
+    with:
+      file_id: up.file_id
+      name: event.file_name
+      description: "event.document != '' ? 'Dari Rangka: ' + event.document : 'Dari Rangka'"
+      add_parents: event.folder_id
+      remove_parents: "event.folder_id != '' ? 'root' : ''"
+    answer: meta
+    on_fail:
+      - {find: drive_upload, where: name == event.name, as: rec}
+      - update: rec
+        set: {state: "'failed'", file_ref: up.file_id, error: "'Terunggah sebagai Untitled, tapi gagal diberi nama: ' + string(meta.error.message)"}
+      - notify: head_office
+        notice: drive_upload_failed
+        channel: in_app
+        id: "'drive:' + event.name"
+        record: rec
+        title: 'Berkas {event.file_name} belum diberi nama di Google Drive'
+        template: 'Berkas {event.name} sudah di Google Drive sebagai Untitled (ID {up.file_id}) tapi gagal diberi nama: {meta.error.message}.'
+  - call: onedrive.upload_file
+    if: event.target == 'onedrive'
+    with:
+      file: event.file
+      file_name: event.file_name
+      parent_id: "event.folder_id != '' ? event.folder_id : 'root'"
+      conflict: "'replace'"
+    answer: od
+    on_fail:
+      - {find: drive_upload, where: name == event.name, as: rec}
+      - update: rec
+        set: {state: "'failed'", error: "'OneDrive: ' + string(od.error.message)"}
+      - notify: head_office
+        notice: drive_upload_failed
+        channel: in_app
+        id: "'drive:' + event.name"
+        record: rec
+        title: 'Berkas {event.file_name} gagal dikirim ke OneDrive'
+        template: 'Unggahan {event.name} ditolak: {od.error.message}. Periksa kunci konektor OneDrive, lalu kirim ulang.'
+  - {find: drive_upload, where: name == event.name, as: done}
+  - update: done
+    set:
+      state: "'uploaded'"
+      file_ref: "event.target == 'google_drive' ? meta.file_id : od.item_id"
+      web_link: "event.target == 'google_drive' ? (meta.web_view_link != null ? meta.web_view_link : '') : (od.web_url != null ? od.web_url : '')"
+      error: "''"

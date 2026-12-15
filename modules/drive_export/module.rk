@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
+name: drive_export
+version: 1.0.0
+title: {id: Kirim berkas ke Google Drive atau OneDrive, en: Send files to Google Drive or OneDrive}
+summary:
+  id: Cetakan PDF dan arsip cadangan dikirim ke folder Google Drive atau OneDrive usaha, lengkap dengan tautannya.
+  en: Print PDFs and backup archives go to the business's Google Drive or OneDrive folder, with their link.
+category: other
+icon: upload-cloud-2-line
+# rangka-connectors#25 part 2. A drive_upload record holds one file (an attachment: a print PDF saved from Cetak, an
+# org backup archive from `rangka backup`, or any other file) and where it goes; saving it starts flow
+# drive_upload_send, which uploads the attachment's bytes with the connector of the chosen drive and writes back the
+# file's id and link, or the reason it failed.
+# - Google Drive (connector google_drive): upload_file (uploadType=media, raw body, up to 5 MB), then
+#   update_file_metadata names the file and moves it into the folder (a simple upload arrives untitled in My Drive).
+# - OneDrive or a SharePoint library (connector onedrive): upload_file (PUT .../{folder}:/{name}:/content, up to 250 MB)
+#   names and places it in one call; conflict replace, so a retry writes the same file. Backups (often over 5 MB) belong
+#   here.
+# Why a record and not a flow on every document: the kernel cannot render a print format into an attachment inside a
+# flow, nor read a backup archive as an attachment (rangka-os contract 0083, "Not in this contract"), so the file must
+# already be an attachment. Drive has no idempotency key, so each record uploads once: the flow runs on create only, and
+# a failed one is sent again by saving a new record ("Kirim ulang" is a copy).
+# Both connectors need the rangka-os release with contract 0083 (raw request bodies). The site lists the connector it
+# uses (config.rk connectors) and the owner pastes its keys.
+requires: {rangka: '>=0.5', users: ^1.2}
+notices:
+  - name: drive_upload_failed
+    label: {id: Berkas gagal dikirim ke drive, en: File not sent to the drive}
+    description: {id: 'Unggahan ke Google Drive atau OneDrive ditolak atau gagal setelah dicoba ulang.'}
+    severity: warn
+    to: [owner, head_office]
