@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: appointments
-version: 1.0.0
+version: 1.1.0
 title: {id: Janji temu dan reservasi, en: Appointments and reservations}
 summary:
   id: Janji layanan per staf (salon, barbershop, klinik) dan reservasi meja, tanpa bentrok, dengan uang muka dan tagihan di kasir.
