@@ -9,7 +9,7 @@ fields:
   - {name: uom, type: link, to: uom, label: {id: Satuan}, default: item.stock_uom}
   # the unit's name for the printed nota retur (a print reads only top-level links)
   - {name: uom_name, type: data, label: {id: Nama satuan}, hidden: true, compute: "uom != '' ? uom.uom_name : ''"}
-  # the stock value this line took out at the kernel's moving average (stock: cogs)
+  # the stock value this line took out (stock: cogs): moving average, or FIFO for a FIFO item (rangka-os contract 0141)
   - {name: cost, type: currency, label: {id: Nilai stok keluar}, read_only: true, hidden_for: [warehouse_staff]}
   # rangka-os contract 0070: the lot sent back (empty = the lot that expires first) and, for a serial item, the serials
   # that leave, one per line

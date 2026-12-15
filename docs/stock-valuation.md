@@ -89,7 +89,7 @@ The journal of each stock document adds the differences of its `stock_valuation`
 
 | Document | Lines that change |
 | --- | --- |
-| `outlet_sales`, `pos_sale`, `delivery_note` | HPP 5-1100 and Persediaan 1-1400: `cogs_total − Σ difference` |
+| `outlet_sales`, `pos_sale`, `delivery_note` | HPP 5-1100 and Persediaan 1-1400: `cogs_total`, which the kernel already writes at the FIFO cost (accounting 1.22, stock 1.9, below); before accounting 1.22 the journal took `cogs_total − Σ difference` from a moving-average `cogs_total` |
 | `sales_return`, `outlet_return`, `stock_adjustment`, `stock_count`, `stock_transfer`, `stock_transfer_receipt`, `production_batch` | 1-1400 and its counter account: `Σ move value + Σ difference` |
 | `purchase_return` (rangka-apps#170) | 1-1400 `Σ move value + Σ difference`; the counter is 5-1200, the purchase price returned less that stock value ([purchasing.md](purchasing.md)) |
 | `goods_receipt` | none (a receipt's difference is always 0) |
@@ -98,16 +98,27 @@ A document without FIFO items finds no rows and posts what it always did. A canc
 post, and the cancellation's FIFO rows undo the post's, so the two agree. With accounting, **Persediaan is the FIFO value
 of FIFO items** (the sum of their open layers) plus the kernel value of the others, and HPP is their FIFO cost.
 
-What stays at moving average for every item: `stock_move.value`, `stock_balance.value` and `avg_cost`, the documents'
-`cogs`, `cogs_total` and margins, the transfer line's `unit_cost`, and every dashboard that reads them. The FIFO figures
-are in Lapisan stok FIFO (open layers per location and item, with their value and unit cost) and Nilai FIFO mutasi (per
-move, with its difference), menu Stok of the stock apps.
+## Documents (stock 1.9, rangka-os contract 0141)
+
+`stock_valuation` declares `valuation: {move: stock_move, value: fifo_value}`. The kernel's stock hook reads, for each
+move it takes out for a line with `cogs`, the row the flow wrote while the move was created, and writes the line's
+`cogs` and the document's `cogs_total` at `-fifo_value` instead of the move's moving-average value. So delivery notes,
+cashier receipts and days of outlet sales show the FIFO cost of FIFO items, and their margins (computes on
+`cogs_total`) follow; items at moving average have no row and keep the kernel's value. Documents submitted before
+stock 1.9 keep the cost they were submitted with, and their cancellations reverse the journal they posted. Needs a
+kernel with contract 0141 (deploy the kernel first: an older one refuses the `valuation:` key).
+
+What stays at moving average for every item: `stock_move.value`, `stock_balance.value` and `avg_cost`, the transfer
+line's `unit_cost`, a production batch's output cost (the kernel's consumed value; its journal adds the FIFO
+difference), and every dashboard that reads the moves or balances. The FIFO figures are in Lapisan stok FIFO (open
+layers per location and item, with their value and unit cost) and Nilai FIFO mutasi (per move, with its difference),
+menu Stok of the stock apps.
 
 ## Limits and decisions
 
-- **No kernel change.** FIFO lives in the apps repository (this issue has no rangka-os contract), so the kernel's
-  moving average keeps running underneath and documents show it. The books and the FIFO lists follow FIFO; the
-  alternative, rewriting the documents' cost fields, would need the kernel's stock hook to value FIFO itself.
+- **The kernel keeps the average.** FIFO lives in the apps repository: the kernel's moving average keeps running
+  underneath (moves, balances, averages). The one kernel change, contract 0141, lets the documents' cost fields take
+  the FIFO rows, rather than having the kernel value FIFO itself.
 - **Per location and item.** Layers are kept per `outlet` and item, the same unit as `stock_balance`. Lots and serials
   (contract 0070) decide which units leave, not their value: an item tracked by lot is still valued FIFO across its
   lots at a location (per-lot cost is specific identification, left out as the kernel left it out, 0070 Limits).

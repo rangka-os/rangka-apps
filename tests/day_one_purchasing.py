@@ -308,6 +308,7 @@ def scenario_purchase_return_grosir(api):
     eq("return: the FIFO return took the oldest layer", layers(api, GUDANG, item), [(6, 6000), (10, 13000)])
     sv = api.find("stock_valuation", f"voucher == '{rn}'")
     eq("return: FIFO value of the move (qty, move value, FIFO value, difference)", [(round(x["qty"], 6), x["move_value"], x["fifo_value"], x["difference"]) for x in sv], [(-4, -4600, -4000, 600)])
+    eq("return: its stock value on the nota retur is the FIFO 4.000 (rangka-os contract 0141)", api.get("purchase_return", rn).get("stock_value"), 4000)
     b = api.get("vendor_bill", bill["name"])
     eq("return: the bill's outstanding dropped by the nota retur (paid_amount includes it)", (b["paid_amount"], b["outstanding"]), (5772, bill["amount_due"] - 5772))
     eq("return: the supplier's payable dropped by 5.772", (api.get("vendor", "VND-0002") or {}).get("outstanding"), out0 - 5772)

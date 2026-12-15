@@ -108,8 +108,8 @@ fields:
     label: {id: Nilai nota retur}
     compute: return_value + ppn
     in_list: true
-  # The cost of the goods leaving stock at the kernel's moving average (stock: cogs_total; FIFO differences are in
-  # stock_valuation and in the journal)
+  # The cost of the goods leaving stock (stock: cogs_total): the kernel's moving average, or for a FIFO item its FIFO
+  # value from stock_valuation (stock 1.9, rangka-os contract 0141). The journal reads the moves, not this field.
   - name: stock_value
     type: currency
     label: {id: Nilai stok keluar}

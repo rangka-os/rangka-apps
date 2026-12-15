@@ -95,7 +95,9 @@ FIFO = [
 ]
 FDIFF = "fifo.map(f, f.difference).sum()"
 NET_F = f"({NET} + {FDIFF})"
-COGS_F = f"(event.cogs_total - {FDIFF})"
+# rangka-os contract 0141 (stock 1.9 declares valuation: on stock_valuation): the kernel writes cogs and cogs_total
+# from those rows, so a sale's or delivery's cogs_total is already its FIFO cost and is booked as it is.
+COGS_F = "event.cogs_total"
 
 # A payment from a member's deposit (module loyalty) takes the money out of 2-1400 Uang muka pelanggan.
 CASH = "event.method == 'cash' ? '11100' : (event.method == 'sales_return' ? '41200' : (event.method == 'deposit' ? '21400' : '11200'))"
@@ -266,7 +268,7 @@ POSTINGS = {
         # project expense on the bill reads it.
         splits=[dict(line=1, over="event.items", var="l", cc="l.cost_center")]),
     "outlet_sales": dict(
-        label="Jurnal penjualan outlet", date="event.date", outlet="event.outlet", extra=PP55_FIND + FIFO,
+        label="Jurnal penjualan outlet", date="event.date", outlet="event.outlet", extra=PP55_FIND,
         # Takings held at the outlet, revenue net of PPN, final PPh as tax expense, HPP out of stock.
         lines=[("'11150'", "event.net_total"),
                ("'41100'", "0 - (event.net_total - event.ppn_in_sales)"),
@@ -276,7 +278,7 @@ POSTINGS = {
                ("'51100'", COGS_F),
                ("'11400'", "0 - " + COGS_F)]),
     "pos_sale": dict(
-        label="Jurnal transaksi kasir", date="event.date", outlet="event.outlet", extra=PP55_FIND + FIFO,
+        label="Jurnal transaksi kasir", date="event.date", outlet="event.outlet", extra=PP55_FIND,
         # module pos: one receipt, booked like a day of outlet_sales. Cash and QRIS both wait in Kas outlet belum
         # disetor until the takings (outlet_takings) move them to Kas or Bank; revenue net of PPN, final PPh, HPP.
         # The part paid from a member's deposit (module loyalty) comes out of 2-1400 Uang muka pelanggan (line 8, last,
@@ -411,7 +413,7 @@ POSTINGS = {
                ("bl != null ? bl.account : '61900'", "0 - (" + MOVED + ")", {"project": "''", "cc": "bl != null ? bl.cost_center : ''", "against": "event.vendor_bill", "bill_left": BILL_LEFT}),
                ("'11100'", "0 - (event.amount - (" + MOVED + "))")]),
     "delivery_note": dict(
-        label="Jurnal surat jalan", date="event.delivery_date", outlet="event.outlet", party="event.customer", extra=FIFO,
+        label="Jurnal surat jalan", date="event.delivery_date", outlet="event.outlet", party="event.customer",
         lines=[("'51100'", COGS_F), ("'11400'", "0 - " + COGS_F)]),
     "sales_return": dict(
         label="Jurnal retur penjualan (stok)", date=MOVE_DATE, outlet="event.outlet", party="event.customer",

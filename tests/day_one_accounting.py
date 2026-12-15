@@ -89,12 +89,12 @@ def expected_pl(api, d0, d1):
     """The month's profit and loss from the documents (what an accountant would add up by hand)."""
     inm = lambda d: d0 <= (d or "") <= d1
     e = defaultdict(int)
-    fifo, fdiff = fifo_rows(api)
+    fifo, _ = fifo_rows(api)  # cogs_total is already FIFO for FIFO items (stock 1.9, rangka-os contract 0141)
     final, final_invoice = pp55(api)
     for s in docs(api, "outlet_sales"):
         if inm(s["date"]):
             e["revenue"] += s["net_total"] - s["ppn_in_sales"]
-            e["cogs"] += s["cogs_total"] - fdiff[("outlet_sales", s["name"])]
+            e["cogs"] += s["cogs_total"]
             e["tax_expense"] += s["pph_final"] if final else 0
     for s in docs(api, "pos_sale"):                     # a cashier receipt (module pos) books like a day of outlet_sales
         if inm(s["date"]):
@@ -102,7 +102,7 @@ def expected_pl(api, d0, d1):
             por = _ppn_share(s["ppn_in_sales"], s["rounding"], s["grand_total"])
             e["revenue"] += s["grand_total"] - s["ppn_in_sales"] - s["pbjt"] - s["rounding"] + por
             e["other_income"] += s["rounding"] - por
-            e["cogs"] += s["cogs_total"] - fdiff[("pos_sale", s["name"])]
+            e["cogs"] += s["cogs_total"]
             e["tax_expense"] += s["pph_final"] if final else 0
     for sh in docs(api, "pos_shift_close"):             # a shift's counted drawer: selisih kas (6-1300)
         if inm(sh["close_date"]):
@@ -137,7 +137,7 @@ def expected_pl(api, d0, d1):
             e["sales_returns"] += round(p["amount"] * r["return_value"] / r["return_total"])   # its PPN is not revenue
     for d in docs(api, "delivery_note"):
         if inm(d["delivery_date"]):
-            e["cogs"] += d["cogs_total"] - fdiff[("delivery_note", d["name"])]
+            e["cogs"] += d["cogs_total"]
     moves = rows(api, "stock_move") if has(api, "stock_move") else []
     live = {(t, x["name"]) for t in STOCK_VOUCHERS for x in docs(api, t)}
     adj_reason = {a["name"]: a["reason"] for a in docs(api, "stock_adjustment")}

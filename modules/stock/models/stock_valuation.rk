@@ -13,6 +13,9 @@ icon: stock
 naming: SV-{########}
 title_field: stock_move
 append_only: true
+# rangka-os contract 0141: each row is the value of its stock_move for the document that made it, so the kernel writes
+# the documents' cogs and cogs_total (delivery notes, cashier receipts, days of outlet sales) at the FIFO cost.
+valuation: {move: stock_move, value: fifo_value}
 permissions:
   - {role: head_office, read: true, create: true, export: true}
   - {role: finance_manager, read: true, export: true}

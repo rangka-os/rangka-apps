@@ -246,6 +246,9 @@ def scenario_fifo_sequence_grosir(api):
                                             ("dn2", "51100", 8400, 8300), ("gr4", "11400", 7500, 7500)):
         eq(f"fifo: journal of {step} on {acct}: moving average {want_avg}", gl(api, da[step], acct), want_avg)
         eq(f"fifo: journal of {step} on {acct}: FIFO {want_fifo}", gl(api, df[step], acct), want_fifo)
+    for step, want_avg, want_fifo in (("dn1", 17250, 16500), ("dn2", 8400, 8300)):
+        eq(f"fifo: {step}'s cogs_total on the document: moving average {want_avg}", api.get("delivery_note", da[step])["cogs_total"], want_avg)
+        eq(f"fifo: {step}'s cogs_total on the document: FIFO {want_fifo} (rangka-os contract 0141)", api.get("delivery_note", df[step])["cogs_total"], want_fifo)
     for step, label in (("adj", "waste adjustment"), ("sr", "sales return")):
         posts = [r for r in api.find("gl_entry", f"voucher == '{df[step]}' && account == '11400'")]
         eq(f"fifo: the {label}'s post is FIFO and its cancel reverses it", sorted(r["amount"] for r in posts),
@@ -332,7 +335,7 @@ def scenario_fifo_outlet_sales_fnb(api):
     eq("fifo: the day takes 10 of the material from the oldest layer (moving average would be 10 x 1.150)",
        valuation(api, sales, mat), [(-10, -11500, -10000, 1500)])
     eq("fifo: the day's HPP journal is FIFO", gl(api, sales, "51100"), 10000)
-    eq("fifo: the day's cogs on the document stays the kernel's moving average", api.get("outlet_sales", sales)["cogs_total"], 11500)
+    eq("fifo: the day's cogs on the document is FIFO too (rangka-os contract 0141)", api.get("outlet_sales", sales)["cogs_total"], 10000)
     rf = (api.find("pos_refund", f"sales == '{sales}'") or [{}])[0].get("name")
     if not check("fifo: the refund is waiting as a Retur di kasir", rf, rf):
         return
@@ -441,6 +444,8 @@ def scenario_fifo_pos_kasir(api):
     sale = rec(sale)["name"]
     eq("fifo: the receipt takes 10 @ 1.000 and 5 @ 1.600", valuation(api, sale, item), [(-15, -19500, -18000, 1500)])
     eq("fifo: the receipt's HPP journal is FIFO", gl(api, sale, "51100"), 18000)
+    got = api.get("pos_sale", sale)
+    eq("fifo: the receipt's cogs (line and total) is FIFO (rangka-os contract 0141)", (got["items"][0]["cogs"], got["cogs_total"]), (18000, 18000))
     eq("fifo: layers after the receipt", layers(api, DGO, item), [(5, 8000)])
     st, r = dika.verb("pos_sale", sale, "cancel")
     if st == 202:

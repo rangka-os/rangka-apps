@@ -161,7 +161,7 @@ Flow: `purchase_request` -> `purchase_order` -> `goods_receipt` -> `vendor_bill`
 
 ### `purchase_return`: `stock.post_moves` + `payments.allocate` on submit, `stock.reverse_moves` + `payments.unallocate` on cancel (procurement 1.7, rangka-apps#170)
 - **Stock:** a declared document (`stock:` block, contract 0021): every line goes out of `outlet` with reason
-  `return_out` (stock 1.8), valued at the outlet's moving average; `cogs` per line and `stock_value` as `cogs_total`.
+  `return_out` (stock 1.8), valued at the outlet's moving average; `cogs` per line and `stock_value` as `cogs_total` (FIFO for a FIFO item, contract 0141).
   FIFO items take their oldest layers through the stock module's flow; the cancel reverses the moves at their own value
   and the FIFO flow puts the same layer uses back ([stock-valuation.md](stock-valuation.md)).
 - **Payable:** the nota retur is applied to the bill it names with the payments hooks, which read only the document's
@@ -196,6 +196,7 @@ Flow: `purchase_request` -> `purchase_order` -> `goods_receipt` -> `vendor_bill`
   `negative` (`balance_qty < 0` after the move), `voucher_type`, `voucher` (the document's final name), `reason`.
 - **Moving average and rounding:** `stock_balance.value` is the exact sum of the move values and `avg_cost = round(value / qty)` while `qty > 0` (kept otherwise). FIFO, where a business or an item chooses it, is kept beside the average by the stock module's flow
   `stock_fifo_move` (layers and per-move FIFO values, the journals follow them), not by this hook: [stock-valuation.md](stock-valuation.md).
+  The line `cogs` and `cogs_total` of a FIFO item's move are its FIFO value, read from `stock_valuation` (`valuation:`, rangka-os contract 0141).
   A receipt move's value is the line `amount` (so a package of 3 kg at Rp 100.000 is worth Rp 100.000, not 99.999). An outgoing move is `round(qty x avg)`, or
   `round(qty x item.standard_cost)` when there is no average yet. Example: 100 kg at 12.000, then 50 kg at 15.000 gives 150 kg, Rp 1.950.000, avg 13.000.
 - **Per document:**
@@ -228,8 +229,8 @@ their `stock:` block (needs rangka-os with contract 0021; on an older kernel sub
 - `delivery_note`: out of `outlet` (warehouse or canvas van) at the average, reason `delivery`; line `cogs` and header `cogs_total`.
 - `sales_return`: good lines into `outlet`, damaged lines into `damaged_outlet`, reason `return_in`, each at the unit cost the delivery
   note took the item out at (`cost: {source: delivery_note}`).
-- `production_batch`: `materials` out of `outlet` (`production_out`, line `cogs`, header `material_cost`), then `outputs` into
-  `output_outlet` (`production_in`) at the value just taken out, split by `cost_share`, the last line taking the remainder (`cost: {consumed}`).
+- `production_batch`: `materials` out of `outlet` (`production_out`, line `cogs`, header `material_cost`, FIFO for FIFO materials by contract 0141), then `outputs` into
+  `output_outlet` (`production_in`) at the kernel value just taken out, split by `cost_share`, the last line taking the remainder (`cost: {consumed}`).
   Wages and overhead are in `hpp_total`, not in the stock value.
 - **One document per chain moves stock:** the delivery note moves it, the invoice never does (`sales_invoice` has no stock rule).
   Quantities across the chain are kept in `order_fulfilment` by flows (a submitted order cannot be written): delivery notes, returns and
@@ -315,7 +316,6 @@ What the modules need that the kernel does not do yet. "Harness gap" is the chec
 | Imports see only `row` in CEL (no `org`, no `tax`) | S7 | import rules cannot read the PPN rate or the org; the Moka and daily-form imports carry no tax logic | none (S7 is merged: a kernel without imports makes `Moka import: upload, preview, commit, duplicates` fail) |
 | A model action runs only a kernel hook (`hook:`), never a flow or a connector call | engine (model `actions`) | no "Buat link bayar" button on a submitted invoice: staff save a `pay_link` record (payments 1.8), whose `created` flow calls `doku.create_checkout` or `doku_hosted.create_payment` | none |
 | A flow's `call:` is a queued job after commit; its output (`payment_url`, `expires_at`) never returns to a flow or a record | engine / connectors (0002 §A.3) | `pay_link.payment_url` and `expires_at` stay empty; the page's address is only in the job's result and in DOKU's back office | none (the scenario checks the queued call's input) |
-| The stock hook writes `cogs`, `cogs_total` (and so `margin`) at the kernel's moving average with `SetSubmitted`, and a submitted record is immutable to flows (`immutable` conflict) | stock (rangka-apps#168 follow-up) | items valued FIFO show the moving-average cost on their delivery notes, cashier receipts, days of outlet sales and production batches, while the books (HPP, Persediaan) carry the FIFO cost through `stock_valuation` ([stock-valuation.md](stock-valuation.md)); a computed field cannot read `stock_valuation` either, and `pos_sale`'s fields are pinned by the POS parity fixture. Needs the hook to value FIFO itself or a hook-level write of the FIFO cost | none (`tests/day_one_fifo.py` checks the books, not the documents' cost) |
 
 No row above is a `GAP` line any more: record-event flows (rangka-os #34), `read_only` on child rows, `min_rows` on save and
 date-dependent computes (rangka-os #42) and the `dpp_ratio` text (rangka-os #37) are closed and checked as `OK`/`FAIL`. `stock.post_moves` / `stock.reverse_moves` on `demo-jasa` (the `stock` module is optional for
