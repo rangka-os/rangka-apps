@@ -24,7 +24,8 @@ working day net of its fee and matched on the statement), a transfer to the shop
 write-off, the shophouses' rent with PPh 4(2) withheld and deposited, electricity, a chest freezer bought on a bill,
 an expense claim, October's taxes and BPJS deposited, cash taken to the bank, staff attendance every working day, the
 payroll (BPJS, PPh 21) from the attendance, depreciation, the bank statement reconciled, the PPN recap and Coretax
-files, then the month closed; in December November's taxes are settled. Every figure is asserted exactly, worked out
+files, then the month closed and exported for an accountant on Accurate or Jurnal (re-imported, the trial balance must
+match: tests/accounting_export_roundtrip.py); in December November's taxes are settled. Every figure is asserted exactly, worked out
 here from the documents (the stock moving average, PPN inside a cashier price, the payroll oracle
 tests/payroll_oracle.py), never read back from the books it checks.
 
@@ -53,6 +54,7 @@ sys.path.insert(0, HERE)
 _argv, sys.argv = sys.argv, [sys.argv[0]]
 import day_one as D  # noqa: E402
 import payroll_oracle as oracle  # noqa: E402
+import accounting_export_roundtrip  # noqa: E402
 sys.argv = _argv
 
 ok, fail, check, eq, Api = D.ok, D.fail, D.check, D.eq, D.Api
@@ -1188,6 +1190,8 @@ def main():
         ppn_month(api, "2026-12-02")
         pph_final_month(api, "2026-12-02")
         close_month(api, "2026-12-02")
+        # rangka-connectors#27: the closed month exported for Accurate and Jurnal re-imports with the same trial balance
+        accounting_export_roundtrip.run(CTX["lina"], "2026-11", D.lib_env()[2], check, eq)
         after_close(api, "2026-12-02")
         late_receipts(api, k)
     except Abort as e:
