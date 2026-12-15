@@ -23,6 +23,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FLOWS = os.path.join(ROOT, "modules", "accounting", "flows")
 MODEL = os.path.join(ROOT, "modules", "accounting", "models", "gl_entry.rk")
 TRIAL = os.path.join(ROOT, "modules", "accounting", "reports", "neraca_saldo.rk")
+# rangka-connectors#27: the month's export for Accurate and Jurnal reads the same chart
+EXPORT_ACCOUNTS = os.path.join(ROOT, "modules", "accounting", "reports", "ekspor_akun.rk")
+EXPORT_JOURNAL = os.path.join(ROOT, "modules", "accounting", "reports", "ekspor_jurnal_umum.rk")
 
 # Bagan akun (SAK EMKM, codes in the style of Jurnal.id and Kledo). The stored value is the code without its dash
 # (option values are [a-z0-9_]), 1-1100 -> '11100'. Reports sum by prefix: 1 aset (111/112 kas dan bank), 2
@@ -59,6 +62,50 @@ ACCOUNTS = [
     ("6-1950", "Beban penyusutan"),
     ("6-9100", "Beban pajak"),
 ]
+
+
+
+def vendor_types(code):
+    """(Accurate accountType, Jurnal category) of an account, for the export (rangka-connectors#27): Accurate's enum is
+    read from its OpenAPI spec (glaccount/save.do), Jurnal's categories are the ones Jurnal shows (jurnal/README.md)."""
+    if code in ("1-1100", "1-1150", "1-1200"):
+        return "CASH_BANK", "Kas & Bank"
+    if code.startswith("1-13"):
+        return "ACCOUNT_RECEIVABLE", "Akun Piutang"
+    if code.startswith("1-14"):
+        return "INVENTORY", "Persediaan"
+    if code.startswith("1-1"):
+        return "OTHER_CURRENT_ASSET", "Aktiva Lancar Lainnya"
+    if code == "1-2900":
+        return "ACCUMULATED_DEPRECIATION", "Depresiasi & Amortisasi"
+    if code.startswith("1-2"):
+        return "FIXED_ASSET", "Aktiva Tetap"
+    if code in ("2-1100", "2-1150"):
+        return "ACCOUNT_PAYABLE", "Akun Hutang"
+    if code.startswith("2-1"):
+        return "OTHER_CURRENT_LIABILITY", "Kewajiban Lancar Lainnya"
+    if code.startswith("2-"):
+        return "LONG_TERM_LIABILITY", "Kewajiban Jangka Panjang"
+    if code.startswith("3-"):
+        return "EQUITY", "Ekuitas"
+    if code.startswith("4-9"):
+        return "OTHER_INCOME", "Pendapatan Lainnya"
+    if code.startswith("4-"):
+        return "REVENUE", "Pendapatan"
+    if code.startswith("5-"):
+        return "COGS", "Harga Pokok Penjualan"
+    if code.startswith("6-9"):
+        return "OTHER_EXPENSE", "Beban Lainnya"
+    return "EXPENSE", "Beban"
+
+
+def write_values_line(path, prefix, line):
+    """Replace the query line that starts with prefix (the chart a report reads) with line."""
+    rep = open(path).read().split("\n")
+    i = next(n for n, x in enumerate(rep) if x.startswith(prefix))
+    rep[i] = line
+    open(path, "w").write("\n".join(rep))
+
 
 LOCK = [
     "  - find_all: period_close",
@@ -923,11 +970,14 @@ def main():
     a, b = src.index(start) + len(start), src.index(end)
     open(MODEL, "w").write(src[:a] + account_options() + "\n" + src[b:])
     # the account names of the trial balance (report neraca_saldo): the first line of its query
-    rep = open(TRIAL).read().split("\n")
-    i = next(n for n, line in enumerate(rep) if line.startswith("  with a(akun, nama) as (values "))
     names = ", ".join(f"('{c.replace('-', '')}', '{c} {n}')" for c, n in ACCOUNTS)
-    rep[i] = f"  with a(akun, nama) as (values {names}),"
-    open(TRIAL, "w").write("\n".join(rep))
+    write_values_line(TRIAL, "  with a(akun, nama) as (values ", f"  with a(akun, nama) as (values {names}),")
+    # the export's chart: stored value, code, name, Accurate type, Jurnal category; the journal export's account names
+    chart = ", ".join(f"('{c.replace('-', '')}', '{c}', '{n}', '{vendor_types(c)[0]}', '{vendor_types(c)[1]}')" for c, n in ACCOUNTS)
+    write_values_line(EXPORT_ACCOUNTS, "  with a(akun, kode, nama, jenis_accurate, kategori_jurnal) as (values ",
+                      f"  with a(akun, kode, nama, jenis_accurate, kategori_jurnal) as (values {chart}),")
+    plain = ", ".join(f"('{c.replace('-', '')}', '{c}', '{n}')" for c, n in ACCOUNTS)
+    write_values_line(EXPORT_JOURNAL, "  with a(akun, kode, nama) as (values ", f"  with a(akun, kode, nama) as (values {plain}),")
     print(f"{sum(2 if p.get('reverse', True) else 1 for p in POSTINGS.values())} flows, {len(ACCOUNTS)} accounts")
 
 
