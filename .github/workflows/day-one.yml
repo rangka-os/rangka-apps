@@ -97,6 +97,12 @@ jobs:
         working-directory: rangka-apps
         run: python tests/check_pos_export.py
 
+      # The month's export for Accurate and Jurnal (scripts/accounting_export.py), without a kernel; with the jurnal mock of
+      # rangka-connectors when it is there.
+      - name: Accounting export
+        working-directory: rangka-apps
+        run: python tests/check_accounting_export.py
+
       # Every site tests/day_one.py has scenarios for must have its own step below (a new demo site cannot slip out of CI).
       - name: Every day_one site has a CI step
         working-directory: rangka-apps
