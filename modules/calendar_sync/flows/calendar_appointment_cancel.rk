@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# A cancelled appointment cancels its Google Calendar event (module calendar_sync): update_event with status cancelled,
+# which Calendar treats as a deletion. Runs inside the cancel, as the person cancelling; the call is queued after commit.
+# Both an appointment written by Rangka and one that came from Calendar have a link row; an event already cancelled in
+# Calendar (state cancelled, or calendar_deleted) is not touched again.
+name: calendar_appointment_cancel
+label: {id: 'Janji temu dibatalkan: batalkan acara Google Calendar'}
+description: {id: 'Saat janji dibatalkan, acaranya di Google Calendar ikut dibatalkan.'}
+on: appointment.cancelled
+idempotency: "event.name + ':calendar_cancel'"
+steps:
+  # the settings (single model: its one record is named after the model; null before the first save)
+  - {find: calendar_sync_setting, where: "name == 'calendar_sync_setting'", as: cfg}
+  - {find: calendar_event_link, where: appointment == event.name, as: link}
+  - call: google_calendar.update_event
+    if: link != null && link.state != 'cancelled' && !link.calendar_deleted
+    with:
+      calendar_id: "(cfg != null ? cfg.calendar_id : 'primary')"
+      event_id: link.event_id
+      status: "'cancelled'"
+  - update: link
+    if: link != null && link.state != 'cancelled'
+    set: {state: "'cancelled'"}

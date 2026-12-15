@@ -1,0 +1,60 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# The owner's choices for the Google Calendar sync (one record per business, contract 0112 single model). Read by the
+# flows of module calendar_sync as the record named calendar_sync_setting (a find: flows have no settings.<model> at run time); before the first save the flows use the same defaults.
+name: calendar_sync_setting
+label: {id: Pengaturan Google Calendar, en: Google Calendar settings}
+icon: calendar-line
+single: true
+permissions:
+  - {role: head_office, read: true, create: true, write: true}
+  - {role: sales_manager, read: true}
+  - {role: cashier, read: true}
+  - {role: service_staff, read: true}
+fields:
+  - name: calendar_id
+    type: data
+    label: {id: ID kalender}
+    default: "'primary'"
+    required: true
+    help: {id: 'primary untuk kalender utama akun Google, atau alamat kalender lain yang sama dengan isian calendar_id di konektor'}
+  - name: import_events
+    type: check
+    label: {id: Acara baru di Google Calendar jadi draf janji}
+    default: 'true'
+  - name: customer
+    type: link
+    to: customer
+    label: {id: Pelanggan untuk acara tanpa tamu yang dikenal}
+    help: {id: 'Dipakai bila email tamu pertama acara tidak cocok dengan pelanggan mana pun. Kosong: acara itu tidak dijadikan draf dan pemilik diberi tahu'}
+  - name: service
+    type: link
+    to: booking_service
+    label: {id: Layanan untuk draf dari Google Calendar}
+    help: {id: 'Bersama staf: draf jadi janji layanan. Tanpa keduanya draf jadi reservasi meja di meja di bawah ini'}
+  - name: staff
+    type: link
+    to: user
+    label: {id: Staf untuk draf dari Google Calendar}
+  - name: resource
+    type: link
+    to: booking_resource
+    label: {id: Tempat untuk draf layanan}
+  - name: table
+    type: link
+    to: booking_resource
+    label: {id: Meja untuk draf reservasi}
+    help: {id: 'Dipakai bila layanan atau staf kosong: draf jadi reservasi meja ini selama acaranya'}
+  - name: outlet
+    type: link
+    to: outlet
+    label: {id: Outlet draf}
+    depends_on: app_installed('outlets')
+rules:
+  - name: table_is_table
+    on: save
+    check: "table == '' || table.kind == 'table'"
+    message: {id: 'Meja untuk draf harus tempat berjenis Meja'}
+  - name: places_of_outlet
+    on: save
+    check: "!app_installed('outlets') || outlet == '' || ((resource == '' || resource.outlet == '' || resource.outlet == outlet) && (table == '' || table.outlet == '' || table.outlet == outlet))"
+    message: {id: 'Tempat dan meja draf harus milik outlet draf'}

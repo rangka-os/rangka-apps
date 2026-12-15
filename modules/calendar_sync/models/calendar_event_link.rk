@@ -1,0 +1,42 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# One row per Google Calendar event the sync knows: the appointment it belongs to, where it was made, and the last etag
+# seen (a change in Calendar gives a new etag). Deleting a draft appointment (an event deleted in Calendar) clears appointment. Written by the flows of module calendar_sync only; state review means a
+# person should look (a booked appointment moved or deleted in Calendar, or an event that could not become a draft).
+name: calendar_event_link
+label: {id: Acara Google Calendar, en: Google Calendar event}
+icon: calendar-line
+naming: GCL-{#####}
+title_field: summary
+permissions:
+  - {role: head_office, read: true, create: true, write: true, export: true}
+  - {role: sales_manager, read: true, create: true, write: true}
+  - {role: cashier, read: true, create: true, write: true}
+  - {role: service_staff, read: true}
+fields:
+  - {name: event_id, type: data, label: {id: ID acara}, required: true, unique: true, read_only: true}
+  - {name: appointment, type: link, to: appointment, label: {id: Janji temu}, read_only: true, in_list: true, on_delete: set_null}
+  - {name: summary, type: data, label: {id: Judul acara}, read_only: true, in_list: true}
+  - name: origin
+    type: select
+    label: {id: Dibuat di}
+    required: true
+    read_only: true
+    in_list: true
+    options:
+      - {value: rangka, label: {id: Rangka}}
+      - {value: calendar, label: {id: Google Calendar}}
+  - name: state
+    type: select
+    label: {id: Status}
+    default: "'active'"
+    in_list: true
+    in_filter: true
+    chip: true
+    options:
+      - {value: active, label: {id: Tersinkron}}
+      - {value: review, label: {id: Perlu dicek}}
+      - {value: cancelled, label: {id: Batal}}
+  - {name: calendar_deleted, type: check, label: {id: Dihapus di Google Calendar}, read_only: true, default: 'false'}
+  - {name: etag, type: data, label: {id: Etag terakhir}, read_only: true, hidden: true}
+  - {name: start_at, type: data, label: {id: Mulai di Google Calendar}, read_only: true}
+  - {name: note, type: text, label: {id: Catatan}}

@@ -1,0 +1,168 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# A Google Calendar event changed (connector google_calendar, poll trigger event_changed, every 5 minutes with a sync
+# token; module calendar_sync). Runs as the kernel. The idempotency key is event id + etag: Calendar gives a changed
+# event a new etag, so the poll's repeats and a replay run once.
+# - Rangka's own event (rangka_ref, or for a deletion, which carries only the id, its link row): the booking is never changed from Calendar. Moved or deleted while the appointment
+#   is still booked: the owner and head office are told and the link is marked review. The echo of Rangka's own cancel
+#   (link already cancelled), or a change to an appointment no longer booked, says nothing.
+# - An event made in Calendar: new and timed -> a draft appointment (external_ref google_calendar:<id>), customer by the
+#   first guest's email, else the setting's; a service appointment when the setting names a service and a staff member,
+#   else a reservation of the setting's table for the event's length; without a customer, or without either, no draft
+#   and head office is told. Moved -> the draft moves. Deleted -> the draft is deleted. Once the
+#   appointment is submitted, a move or deletion only tells the owner. All-day events are skipped.
+# Local time: Calendar may answer in any offset; the Jakarta wall time is timestamp(epoch(start_at) + 7 h), read as text.
+name: calendar_event_in
+label: {id: 'Acara Google Calendar berubah: sinkronkan janji temu'}
+description: {id: 'Acara baru di Google Calendar jadi draf janji temu; acara yang dipindah atau dihapus menggeser atau menghapus drafnya. Janji yang sudah diajukan tidak diubah: pemilik diberi tahu.'}
+on: google_calendar.event_changed
+idempotency: "event.event_id + ':' + (event.etag != null ? event.etag : 'none')"
+steps:
+  # the settings (single model: its one record is named after the model; null before the first save)
+  - {find: calendar_sync_setting, where: "name == 'calendar_sync_setting'", as: cfg}
+  - {find: calendar_event_link, where: event_id == event.event_id, as: link}
+  # ---- Rangka's own event
+  # Rangka's own event: rangka_ref names the booking; a deletion carries only the id, so the link row names it then.
+  # A find always runs (a skipped one would leave its variable undeclared): otherwise it looks for the name '', none.
+  - find: appointment
+    where: >-
+      name == (event.rangka_ref != null && event.rangka_ref != '' ? event.rangka_ref
+               : (link != null && link.origin == 'rangka' ? link.appointment : ''))
+    as: mine
+  - {find: appointment_slot, where: "appointment == (mine != null ? mine.name : '')", as: mine_slot}
+  - notify: head_office
+    if: >-
+      mine != null && mine.docstatus == 1 && mine_slot != null && mine_slot.state in ['booked', 'arrived']
+      && (link == null || link.state != 'cancelled')
+      && (event.cancelled || (event.start_at != null && truncate(timestamp(epoch(event.start_at) + 25200), 16) != mine.date + 'T' + mine.start_time))
+    notice: calendar_change_review
+    channel: in_app
+    id: "'gcal:' + event.event_id + ':' + string(event.etag)"
+    record: mine
+    title: "{event.cancelled ? 'Janji ' + mine.name + ' dihapus di Google Calendar' : 'Janji ' + mine.name + ' dipindah di Google Calendar'}"
+    template: >-
+      Janji {mine.customer_name} {mine.date} jam {mine.start_time} {event.cancelled ? 'dihapus' : 'dipindah ke ' + string(event.start_at)}
+      di Google Calendar. Jadwal di Rangka tidak berubah: batalkan atau ubah janjinya di Rangka kalau memang begitu.
+  - create: calendar_event_link
+    if: "mine != null && link == null"
+    set:
+      event_id: event.event_id
+      appointment: mine.name
+      summary: "event.summary != null ? event.summary : mine.name"
+      origin: "'rangka'"
+      etag: "event.etag != null ? event.etag : ''"
+      start_at: "event.start_at != null ? event.start_at : ''"
+  - update: link
+    if: mine != null && link != null
+    set:
+      etag: "event.etag != null ? event.etag : ''"
+      start_at: "event.start_at != null ? event.start_at : link.start_at"
+      calendar_deleted: event.cancelled
+      state: >-
+        link.state == 'cancelled' ? 'cancelled' :
+        (mine.docstatus == 1 && mine_slot != null && mine_slot.state in ['booked', 'arrived']
+         && (event.cancelled || (event.start_at != null && truncate(timestamp(epoch(event.start_at) + 25200), 16) != mine.date + 'T' + mine.start_time)) ? 'review' : link.state)
+  - return: "{'synced': 'rangka'}"
+    if: "mine != null || (event.rangka_ref != null && event.rangka_ref != '') || (link != null && link.origin == 'rangka')"
+  # ---- an event made in Calendar
+  - return: "{'skipped': 'all_day'}"
+    if: "!event.cancelled && event.start_at == null"
+  - find: appointment
+    where: "external_ref == 'google_calendar:' + event.event_id"
+    as: ap
+  - {find: appointment_slot, where: "appointment == (ap != null ? ap.name : '')", as: ap_slot}
+  - notify: head_office
+    if: >-
+      ap != null && ap.docstatus == 1 && ap_slot != null && ap_slot.state in ['booked', 'arrived']
+      && (event.cancelled || truncate(timestamp(epoch(event.start_at) + 25200), 16) != ap.date + 'T' + ap.start_time)
+    notice: calendar_change_review
+    channel: in_app
+    id: "'gcal:' + event.event_id + ':' + string(event.etag)"
+    record: ap
+    title: "{event.cancelled ? 'Janji ' + ap.name + ' dihapus di Google Calendar' : 'Janji ' + ap.name + ' dipindah di Google Calendar'}"
+    template: >-
+      Janji {ap.customer_name} {ap.date} jam {ap.start_time} sudah diajukan dan {event.cancelled ? 'acaranya dihapus' : 'acaranya dipindah ke ' + string(event.start_at)}
+      di Google Calendar. Jadwal di Rangka tidak berubah: batalkan atau ubah janjinya di Rangka kalau memang begitu.
+  - delete: ap
+    if: event.cancelled && ap != null && ap.docstatus == 0
+  - update: link
+    if: event.cancelled && link != null
+    set:
+      etag: "event.etag != null ? event.etag : ''"
+      calendar_deleted: 'true'
+      state: "ap != null && ap.docstatus == 1 && link.state != 'cancelled' ? 'review' : 'cancelled'"
+  - return: "{'synced': 'cancelled'}"
+    if: event.cancelled
+  # moved in Calendar: the draft moves with it; a submitted one was told above
+  - update: ap
+    if: "ap != null && ap.docstatus == 0"
+    set:
+      date: truncate(timestamp(epoch(event.start_at) + 25200), 10)
+      start_time: timestamp(epoch(event.start_at) + 25200).substring(11, 16)
+      table_minutes: >-
+        ap.kind == 'table' && event.end_at != null
+        ? max(15, min(720, min((epoch(event.end_at) - epoch(event.start_at)) / 60,
+            1440 - int(timestamp(epoch(event.start_at) + 25200).substring(11, 13)) * 60 - int(timestamp(epoch(event.start_at) + 25200).substring(14, 16)))))
+        : ap.table_minutes
+  - update: link
+    if: link != null
+    set:
+      etag: "event.etag != null ? event.etag : ''"
+      start_at: event.start_at
+      summary: "event.summary != null ? event.summary : link.summary"
+      state: "ap != null && ap.docstatus == 1 && truncate(timestamp(epoch(event.start_at) + 25200), 16) != ap.date + 'T' + ap.start_time ? 'review' : link.state"
+  - return: "{'synced': 'calendar'}"
+    if: "link != null || ap != null || (cfg != null && !cfg.import_events)"
+  # new in Calendar: a draft appointment
+  # no guest email: look for ' ', which no customer's email is
+  - find: customer
+    where: "email == (event.attendees != null && size(event.attendees) > 0 && has(event.attendees[0].email) && event.attendees[0].email != '' ? event.attendees[0].email : ' ')"
+    as: guest
+  - notify: head_office
+    if: "(guest == null && (cfg == null || cfg.customer == '')) || cfg == null || ((cfg.service == '' || cfg.staff == '') && cfg.table == '')"
+    notice: calendar_change_review
+    channel: in_app
+    id: "'gcal:' + event.event_id + ':new'"
+    title: 'Acara Google Calendar belum jadi janji'
+    template: >-
+      Acara "{event.summary}" ({event.start_at}) dibuat di Google Calendar, tapi belum bisa dijadikan draf janji:
+      tamunya tidak cocok dengan pelanggan mana pun tanpa pelanggan pengganti, atau Pengaturan Google Calendar belum
+      punya layanan dan staf, atau meja. Buat janjinya sendiri, atau lengkapi pengaturannya.
+  - create: calendar_event_link
+    if: "(guest == null && (cfg == null || cfg.customer == '')) || cfg == null || ((cfg.service == '' || cfg.staff == '') && cfg.table == '')"
+    set:
+      event_id: event.event_id
+      summary: "event.summary != null ? event.summary : event.event_id"
+      origin: "'calendar'"
+      state: "'review'"
+      etag: "event.etag != null ? event.etag : ''"
+      start_at: event.start_at
+      note: "'Pelanggan, layanan dan staf, atau meja untuk acara ini belum ada di pengaturan'"
+  - return: "{'skipped': 'no_settings'}"
+    if: "(guest == null && (cfg == null || cfg.customer == '')) || cfg == null || ((cfg.service == '' || cfg.staff == '') && cfg.table == '')"
+  - create: appointment
+    set:
+      customer: "guest != null ? guest.name : (cfg != null ? cfg.customer : '')"
+      kind: "cfg != null && cfg.service != '' && cfg.staff != '' ? 'service' : 'table'"
+      outlet: "app_installed('outlets') ? (cfg != null ? cfg.outlet : '') : ''"
+      date: truncate(timestamp(epoch(event.start_at) + 25200), 10)
+      start_time: timestamp(epoch(event.start_at) + 25200).substring(11, 16)
+      staff: "cfg != null && cfg.service != '' && cfg.staff != '' ? cfg.staff : ''"
+      resource: "cfg.service != '' && cfg.staff != '' ? cfg.resource : cfg.table"
+      lines: "cfg != null && cfg.service != '' && cfg.staff != '' ? [{'service': cfg.service}] : []"
+      table_minutes: >-
+        event.end_at != null
+        ? max(15, min(720, min((epoch(event.end_at) - epoch(event.start_at)) / 60,
+            1440 - int(timestamp(epoch(event.start_at) + 25200).substring(11, 13)) * 60 - int(timestamp(epoch(event.start_at) + 25200).substring(14, 16)))))
+        : 90
+      notes: "'Dari Google Calendar: ' + (event.summary != null ? event.summary : '') + (event.description != null ? '. ' + event.description : '')"
+      external_ref: "'google_calendar:' + event.event_id"
+    as: draft
+  - create: calendar_event_link
+    set:
+      event_id: event.event_id
+      appointment: draft.name
+      summary: "event.summary != null ? event.summary : draft.name"
+      origin: "'calendar'"
+      state: "'active'"
+      etag: "event.etag != null ? event.etag : ''"
+      start_at: event.start_at

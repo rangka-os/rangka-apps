@@ -1,0 +1,44 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
+name: calendar_sync
+version: 1.0.0
+title: {id: Sinkron janji temu dengan Google Calendar, en: Appointment sync with Google Calendar}
+summary:
+  id: Janji temu yang diajukan muncul di Google Calendar, dan acara yang dibuat di Google Calendar masuk sebagai draf janji.
+  en: Submitted appointments appear in Google Calendar, and events made in Google Calendar come in as draft appointments.
+category: operations
+icon: calendar-line
+# rangka-connectors#25. Two-way sync of module appointments with one Google Calendar, through connector google_calendar
+# (rangka-connectors; tested against its mock, tests/check_google_calendar_mock.py there).
+# Out (flow calendar_appointment_out): a submitted appointment is written to the calendar with create_event. The event id
+# is 'rk' + sha256(appointment name): lower-case hex fits Calendar's id alphabet (a-v, 0-9), the same booking always gives
+# the same id, and the action's idempotency is that id, so a retried job never makes a second event. The appointment
+# name goes in extendedProperties.private.rangka_ref, so the event comes back recognised. Times are Asia/Jakarta (+07:00),
+# the time zone of the business's day (appointment times are plain HH:MM). Cancelling the appointment
+# (calendar_appointment_cancel) patches the event to status cancelled, which Calendar treats as a deletion.
+# An amendment is a new appointment, so it gets its own event and the cancelled original's event is cancelled.
+# In (flow calendar_event_in, on google_calendar.event_changed, the connector's 5-minute poll with a sync token):
+# - An event Rangka made (rangka_ref set) never changes the booking: Rangka stays the master of what it booked, because
+#   a submitted appointment holds a checked slot (clash, hours, time off) and may carry a deposit invoice. A move or a
+#   deletion in Calendar tells the owner and head office (notice calendar_change_review) and marks the link `review`.
+#   The echo of Rangka's own cancel is recognised (the link is already cancelled) and says nothing.
+# - An event made in Calendar (no rangka_ref, a time, not all-day) becomes a DRAFT appointment keyed by external_ref
+#   'google_calendar:<event id>'; a person checks and submits it, and the submit runs the usual clash checks. A flow cannot
+#   submit. Required fields are filled from the settings (calendar_sync_setting): the customer is the one whose email is
+#   the event's first guest, else the setting's customer; with a service and a staff member set the draft is a service
+#   appointment with that one service, else a reservation of the setting's table for the event's length (15 to 720
+#   minutes; a table reservation needs a table). Without a customer, or without a service and staff member or a table,
+#   nothing is created and the owner is told. Moving the event moves the draft; deleting it deletes the
+#   draft (Sampah keeps it). Once submitted, Calendar changes only tell the owner, as above. Its submit does not write
+#   a second event (external_ref says it already lives in Calendar); cancelling it in Rangka cancels the Calendar event.
+# - All-day events are not appointments and are skipped.
+# Each event's link row (calendar_event_link) holds the appointment, where the event was made and the last etag seen.
+# The inbound flow's idempotency key is event id + etag, so the poll's repeats and a replay run once.
+# The site lists connector google_calendar (config.rk connectors). Drive export is module drive_export.
+requires: {rangka: '>=0.5', users: ^1.2, contacts: ^1.3, appointments: ^1.1}
+optional: {outlets: ^1.2}
+notices:
+  - name: calendar_change_review
+    label: {id: Perubahan di Google Calendar perlu dicek, en: Google Calendar change to review}
+    description: {id: 'Janji yang sudah diajukan dipindah atau dihapus di Google Calendar, atau acara baru tidak bisa dijadikan draf janji.'}
+    severity: warn
+    to: [owner, head_office]

@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# A submitted appointment goes to Google Calendar (module calendar_sync). Runs inside the submit, as the person
+# submitting; the call is queued and sent after the submit commits (retries, idempotency on the event id). Not for an
+# appointment that came from Calendar (external_ref google_calendar:...): it is there already.
+# The event id is 'rk' + sha256(name), the same id on every retry. Times are the business's day in Asia/Jakarta; an
+# appointment that ends at 24:00 ends at 00:00 the next day.
+name: calendar_appointment_out
+label: {id: 'Janji temu diajukan: tulis ke Google Calendar'}
+description: {id: 'Saat janji diajukan, acaranya dibuat di Google Calendar dengan nama pelanggan, layanan dan jamnya. Janji yang berasal dari Google Calendar tidak dibuat dua kali.'}
+on: appointment.submitted
+if: "!event.external_ref.startsWith('google_calendar:')"
+idempotency: "event.name + ':calendar_out'"
+steps:
+  # the settings (single model: its one record is named after the model; null before the first save)
+  - {find: calendar_sync_setting, where: "name == 'calendar_sync_setting'", as: cfg}
+  - find_all: booking_service
+    where: name in event.lines.map(l, l.service)
+    as: svcs
+  - {find: booking_resource, if: "event.resource != ''", where: name == event.resource, as: res}
+  - call: google_calendar.create_event
+    with:
+      calendar_id: "(cfg != null ? cfg.calendar_id : 'primary')"
+      event_id: "'rk' + sha256(event.name)"
+      summary: "event.customer_name + ': ' + (event.kind == 'table' ? 'Reservasi meja ' + string(event.party_size) + ' orang' : svcs.map(s, s.title).join(', '))"
+      description: "'Janji ' + event.name + (res != null ? ' di ' + res.title : '') + (event.notes != '' ? '. ' + event.notes : '')"
+      start: "{'dateTime': event.date + 'T' + event.start_time + ':00+07:00', 'timeZone': 'Asia/Jakarta'}"
+      end: "{'dateTime': event.end_min < 1440 ? event.date + 'T' + event.end_time + ':00+07:00' : timestamp(epoch(event.date + 'T00:00:00+07:00') + 86400), 'timeZone': 'Asia/Jakarta'}"
+      extended_properties: "{'private': {'rangka_ref': event.name}}"
+  - create: calendar_event_link
+    set:
+      event_id: "'rk' + sha256(event.name)"
+      appointment: event.name
+      summary: "event.customer_name + ' ' + event.date + ' ' + event.start_time"
+      origin: "'rangka'"
+      state: "'active'"
+      start_at: "event.date + 'T' + event.start_time + ':00+07:00'"
