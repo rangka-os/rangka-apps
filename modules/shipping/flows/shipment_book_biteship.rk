@@ -27,6 +27,10 @@ steps:
   - if: size(pick) == 0
     create: shipment_guard
     set: {reason: "'rate_not_offered'", document: "s.courier_company + ' ' + s.courier_service"}
+  # shipping 1.2: the packages of the note's packing slip (delivery 1.4), else one package of the note's weight
+  - run_flow: shipment_parcels
+    with: {shipment: s.name}
+    as: parcels
   - call: biteship.create_order
     with:
       reference: s.name
@@ -47,7 +51,7 @@ steps:
       insured_value: "s.insured_value > 0 ? int(s.insured_value) : null"
       delivery_type: "'now'"
       note: "'Surat jalan ' + s.delivery_note"
-      items: "[{'name': 'Surat jalan ' + s.delivery_note, 'value': int(s.package_value), 'quantity': 1, 'weight': s.parcel_weight}]"
+      items: parcels
     answer: order
     timeout: 15s
     on_fail:

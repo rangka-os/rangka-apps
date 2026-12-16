@@ -11,13 +11,17 @@ label: {id: Cek ongkir Biteship untuk pengiriman, en: Biteship rates for a shipm
 steps:
   - {find: shipment, where: name == event.name, as: s}
   - {find: shipping_origin, where: "s != null && outlet == s.outlet", as: o}
+  # shipping 1.2: the packages of the note's packing slip (delivery 1.4), else one package of the note's weight
+  - run_flow: shipment_parcels
+    with: {shipment: s.name}
+    as: parcels
   - call: biteship.get_rates
     with:
       origin_area_id: "o != null && o.area_id != null && o.area_id != '' ? o.area_id : null"
       origin_postal_code: "s.origin_postal_code != null && s.origin_postal_code != '' ? int(s.origin_postal_code) : (o != null ? int(o.postal_code) : null)"
       destination_postal_code: int(s.destination_postal_code)
       insured_value: "s.insured_value > 0 ? int(s.insured_value) : null"
-      items: "[{'name': 'Surat jalan ' + s.delivery_note, 'value': int(s.package_value), 'quantity': 1, 'weight': s.parcel_weight}]"
+      items: parcels
     answer: rates
     timeout: 10s
     on_fail:
