@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/dashboard.json
+name: rekrutmen_ringkas
+label: {id: Rekrutmen dan kinerja, en: Hiring and performance}
+description: {id: 'Lowongan yang dibuka, pelamar yang menunggu ditindaklanjuti, orientasi karyawan baru, dan penilaian yang belum selesai'}
+# rangka-apps#173. For head office and the owner (outlet supervisors see only the applicants and appraisals they were
+# given, by the models' row permissions). Counts only: no applicant's name or phone on the tiles.
+default_period: 31
+periods: [31, 92, 365]
+roles: [head_office, outlet_supervisor]
+cache: 5m
+widgets:
+  - {name: openings, type: number, label: {id: Lowongan dibuka}, model: job_opening, filter: "active", span: 3}
+  - {name: new_applicants, type: number, label: {id: Pelamar baru}, description: {id: 'Belum diseleksi'}, model: job_applicant, filter: "stage == 'new'", good_when: down, span: 3}
+  - {name: onboarding_late, type: number, label: {id: Tugas orientasi terlambat}, model: employee_onboarding, aggregate: sum, field: overdue_count, filter: "docstatus == 0", good_when: down, span: 3}
+  - {name: appraisals_open, type: number, label: {id: Penilaian belum diajukan}, model: appraisal, filter: "docstatus == 0", good_when: down, span: 3}
+  - {name: applicants, type: list, label: {id: Pelamar dalam proses}, model: job_applicant, filter: "stage == 'new' || stage == 'screening' || stage == 'interview' || stage == 'offer'", columns: [received_at, applicant_name, job_opening, stage, interview_at], sort: received_at, limit: 50, span: 12}
+  - {name: onboarding, type: list, label: {id: Orientasi berjalan}, model: employee_onboarding, filter: "docstatus == 0", columns: [worker, start_date, progress, overdue_count], sort: start_date, limit: 20, span: 12}
+  - name: applicants_by_stage
+    type: chart
+    chart: bar
+    label: {id: Pelamar per tahap}
+    model: job_applicant
+    group_by: stage
+    period: received_at
+    span: 12

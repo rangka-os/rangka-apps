@@ -11,7 +11,7 @@ plans:
   - name: tumbuh
     label: {id: Tumbuh, en: Growth}
     extends: mulai
-    apps: [karyawan_gaji, absen_karyawan, pembukuan]
+    apps: [karyawan_gaji, absen_karyawan, pembukuan, sdm_karyawan]
     modules: [commission]
     capabilities: [realtime, queue, scheduler, files, search, notify_email, notify_whatsapp, api, mcp, ai, sso]
     limits: {users: 15, staff: 50, outlets: 5, storage_mb: 10240, ai_credits_month: 2000}

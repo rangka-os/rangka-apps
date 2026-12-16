@@ -17,7 +17,8 @@ orgs:
       tax: {pkp: false}
 # pembukuan (rangka-apps#117): the bakery keeps its books here too, so the journals of kasbon, expense claims, claim
 # payments and the payroll close are checked by tests/day_one_accounting.py on this site.
-apps: [karyawan_gaji, absen_karyawan, pembukuan]
+# sdm_karyawan (rangka-apps#173): openings with the public application form, onboarding checklists and appraisals
+apps: [karyawan_gaji, absen_karyawan, pembukuan, sdm_karyawan]
 # commission (rangka-apps#110): statements fill the slip's piece_income, the saya page shows the own month
 modules: {commission: ^1.0}
 plan: tumbuh

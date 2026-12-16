@@ -1,0 +1,37 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/app.json
+name: sdm_karyawan
+version: 1.0.0
+title: {id: Rekrutmen dan kinerja, en: Hiring and performance}
+label: {id: Rangka Rekrutmen dan Kinerja, en: Rangka Hiring and Performance}
+summary:
+  id: Lowongan dengan formulir lamaran online, seleksi pelamar, orientasi karyawan baru, dan penilaian kinerja dengan sasaran.
+category: people
+icon: user-star-line
+rangka: '>=0.5'
+# A piece next to karyawan_gaji (rangka-apps#173): the employee lifecycle around payroll and leave. Head office posts a
+# job opening and its public form (portal page lamaran, one address per opening), moves applicants through the
+# stages, hires one (the worker record and the onboarding checklist are made), ticks the checklist off with the outlet
+# supervisor, and runs appraisal cycles with weighted goals. Employee loans live in payroll (karyawan_gaji's Gaji menu).
+modules:
+  users: ^1.5
+  workforce: ^1.1
+  recruitment: ^1.0
+  onboarding: ^1.0
+  appraisal: ^1.0
+dashboards: [rekrutmen_ringkas]
+roles: [head_office, outlet_supervisor]
+home: {dashboard: rekrutmen_ringkas}
+menu:
+  - group: {id: Rekrutmen}
+    items: [job_opening, job_applicant]
+  - group: {id: Orientasi}
+    items: [employee_onboarding, onboarding_template]
+  - group: {id: Penilaian kinerja}
+    items: [appraisal, appraisal_cycle]
+onboarding:
+  - ask: {id: 'Posisi apa yang sedang kamu cari, di mana kerjanya, dan sampai kapan lamaran diterima?'}
+    sets: job_opening.title
+  - ask: {id: 'Apa saja yang perlu dikerjakan di minggu pertama karyawan baru, dan siapa yang mengurus masing-masing?'}
+    sets: onboarding_template.tasks
+  - ask: {id: 'Kapan penilaian kinerja dilakukan, dan sasaran apa saja yang dinilai beserta bobotnya?'}
+    sets: appraisal_cycle.goals
