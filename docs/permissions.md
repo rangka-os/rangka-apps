@@ -386,6 +386,8 @@ rows live in `tests/day_one_fixed_assets.py`.
 | asset_book (written by flows only) | r c w e p | r c w e p | none | r (money hidden) |
 | depreciation_run (only the latest cancels) | r c w d s x e p | r c w d s x e p | none | none |
 | asset_disposal | r c w d s x a e p | r c w d s x a e p | none | none |
+| asset_movement (rangka-apps#174; only the asset's latest event cancels) | r c w d s x a e p | r c w d s x a e p | none | none |
+| asset_revaluation (rangka-apps#174; only the asset's latest event cancels) | r c w d s x a e p | r c w d s x a e p | none | none |
 | asset_category | r c w d e | r c w d e | r | r |
 | fixed_asset_setting | r c w | r c w | r | none |
 | asset_bill_line (written by the bill's flow only; every field read-only) | r c | r c | r c | none |
