@@ -36,6 +36,8 @@ ACCOUNTS = [
     # the gateway ledger only (gl_gateway_entry_post), so it always equals the ledger
     ("1-1250", "Saldo DOKU (belum cair)"),
     ("1-1300", "Piutang usaha"), ("1-1320", "Piutang retensi"), ("1-1330", "Piutang karyawan"), ("1-1340", "Piutang dana gaji klien"),
+    # employee loans over a term, repaid from the slips (payroll 2.11, rangka-apps#173), apart from the kasbon on 1-1330
+    ("1-1350", "Piutang pinjaman karyawan"),
     ("1-1400", "Persediaan"), ("1-1410", "Persediaan dalam perjalanan"), ("1-1420", "Barang dalam proses"),
     ("1-1500", "PPN masukan"), ("1-1510", "PPh 23 dibayar dimuka"),
     # rangka-apps#167: the part of a bill line paid for months to come (a year's rent or insurance), moved into the
@@ -570,7 +572,10 @@ POSTINGS = {
                ("'21600'", "0 - (event.total_employer_bpjs + event.total_employee_bpjs)"),
                ("'11330'", "0 - event.total_other_deduction"),
                ("'11340'", "event.billing_mode == 'fee_only' ? event.total_employer_cost : 0"),
-               ("'21510'", "event.total_reimbursement")],
+               ("'21510'", "event.total_reimbursement"),
+               # payroll 2.11 (rangka-apps#173): employee loan installments repaid from the wages, inside the deductions
+               # of net pay like the kasbon; a close of before 2.11 has none
+               ("'11350'", "0 - event.total_loan_deduction")],
         # rangka-apps#166: a worker whose payroll profile names a cost center takes their slip's part of line 1 there:
         # the employer cost the attendance did not book (fee only: the attendance cost taken back). The parts of the
         # submitted slips add up to line 1 exactly.
@@ -580,6 +585,13 @@ POSTINGS = {
         label="Jurnal kasbon", date="event.advance_date",
         # Kasbon given to a worker: a receivable, repaid from wages by the payroll close (Cr 11330 there).
         lines=[("'11330'", "event.amount"),
+               ("event.method == 'cash' ? '11100' : '11200'", "0 - event.amount")]),
+    "employee_loan": dict(
+        label="Jurnal pinjaman karyawan", date="event.loan_date",
+        description="Saat pinjaman karyawan diajukan, uangnya keluar dari kas atau bank dan menjadi piutang pinjaman karyawan sampai lunas dipotong dari gaji.",
+        # payroll 2.11 (rangka-apps#173): a loan paid out is a receivable, repaid from wages by the payroll close (Cr
+        # 11350 there).
+        lines=[("'11350'", "event.amount"),
                ("event.method == 'cash' ? '11100' : '11200'", "0 - event.amount")]),
     "expense_claim": dict(
         label="Jurnal klaim biaya", date="event.claim_date", outlet="event.outlet", project="event.project",

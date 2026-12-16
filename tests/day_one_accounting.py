@@ -333,9 +333,12 @@ def expected_balances(api, d1):
     for k in docs(api, "cash_advance"):                  # kasbon given to a worker: Piutang karyawan
         if upto(k["advance_date"]):
             recv += k["amount"]
-    for c in docs(api, "payroll_close"):                 # kasbon repaid from wages; fee_only: the client funds the wages
+    for k in docs(api, "employee_loan") if has(api, "employee_loan") else []:   # payroll 2.11: Piutang pinjaman karyawan
+        if upto(k["loan_date"]):
+            recv += k["amount"]
+    for c in docs(api, "payroll_close"):                 # kasbon and loans repaid from wages; fee_only: the client funds the wages
         if upto(c["period_to"]):
-            recv -= c["total_other_deduction"]
+            recv -= c["total_other_deduction"] + c.get("total_loan_deduction", 0)
             if c["billing_mode"] == "fee_only":
                 recv += c["total_employer_cost"]
     for p in docs(api, "payment"):

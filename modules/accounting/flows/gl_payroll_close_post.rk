@@ -114,6 +114,20 @@ steps:
       party: "event.customer"
       cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - create: gl_entry
+    if: "(0 - event.total_loan_deduction) != 0"
+    set:
+      posting_date: "event.period_to"
+      account: "'11350'"
+      amount: "0 - event.total_loan_deduction"
+      voucher_type: event.model
+      voucher: event.name
+      entry: "'post'"
+      line: "'8'"
+      project: "event.project"
+      party: "event.customer"
+      cost_center: "event.cost_center != null && event.cost_center != '' ? event.cost_center : (occ != null ? occ.name : '')"
+      lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
   - for_each: "slips"
     as: s
     do:
