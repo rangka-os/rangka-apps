@@ -391,6 +391,22 @@ rows live in `tests/day_one_fixed_assets.py`.
 | asset_bill_line (written by the bill's flow only; every field read-only) | r c | r c | r c | none |
 | asset_guard (never stored; a flow's refusal) | c | c | c | none |
 
+### Month-end foreign currency and deferrals (module accounting 1.24, rangka-apps#167)
+
+Revaluasi valas reads invoices, bills and payments of both directions, so it is finance's: head office reads only
+paying payments and would revalue receivables against an incomplete picture; it reads the result. Pengakuan bulanan is
+finance's and head office's, as Penyusutan bulanan. A schedule is written by the journal flow of the invoice or bill
+that defers a line, which runs as the person submitting it (the sales manager's invoices, the purchasing manager's
+bills: grants scoped by `source_type`), and moved by the runs (finance); every field is read-only, so only those flows
+write it. `MATRIX` rows live in `tests/day_one_fx_deferrals.py` (docs/fx-and-deferrals.md).
+
+| Model | finance_manager | head_office | sales_manager | purchasing_manager |
+| --- | --- | --- | --- | --- |
+| fx_revaluation (one live per month) | r c w d s x e p | r e p | none | none |
+| deferral_run (only the latest cancels) | r c w d s x e p | r c w d s x e p | none | none |
+| deferral_schedule (written by flows) | r c w e p | r c w e p | r c w (its invoices') | r c w (its bills') |
+| accounting_guard (never stored; a flow's refusal) | c | c | c | c |
+
 ### Appointments (module appointments, piece janji_temu)
 
 rangka-apps#118 v1. The front desk (cashier, head office, sales manager) books; only the owner and sales_manager (who

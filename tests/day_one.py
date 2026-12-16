@@ -6137,6 +6137,7 @@ import day_one_purchasing  # noqa: E402
 import day_one_project_tasks  # noqa: E402
 import day_one_shipping  # noqa: E402
 import day_one_payouts  # noqa: E402
+import day_one_fx_deferrals  # noqa: E402
 day_one_grosir.bind(sys.modules[__name__])
 day_one_produksi.bind(sys.modules[__name__])
 day_one_accounting.bind(sys.modules[__name__])
@@ -6182,6 +6183,7 @@ day_one_purchasing.bind(sys.modules[__name__])
 day_one_project_tasks.bind(sys.modules[__name__])
 day_one_shipping.bind(sys.modules[__name__])
 day_one_payouts.bind(sys.modules[__name__])
+day_one_fx_deferrals.bind(sys.modules[__name__])   # also the matrix rows of the month-end accounting models
 day_one_approval_presets.bind(sys.modules[__name__])
 
 SCENARIOS = {
@@ -6257,6 +6259,9 @@ for _site, _extra in (("demo-sewa", day_one_fixed_assets.SCENARIOS_SEWA), ("demo
                       ("demo-jasa", [day_one_fixed_assets.scenario_fixed_assets_from_bill])):
     _i = SCENARIOS[_site].index(scenario_permissions)
     SCENARIOS[_site][_i:_i] = _extra
+# FX revaluation and deferrals (rangka-apps#167): before the permission matrix and the books
+_i = SCENARIOS["demo-jasa"].index(scenario_permissions)
+SCENARIOS["demo-jasa"][_i:_i] = day_one_fx_deferrals.SCENARIOS_JASA
 # bank statements from BCA and payouts through Flip (rangka-connectors#23): before the permission matrix and the books
 _i = SCENARIOS["demo-manpower"].index(scenario_permissions)
 SCENARIOS["demo-manpower"][_i:_i] = day_one_payouts.SCENARIOS

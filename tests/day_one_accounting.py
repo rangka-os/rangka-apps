@@ -10,7 +10,12 @@ through the import opening_balance_sheet.
 import math
 import calendar
 import datetime
+import os
+import sys
 from collections import defaultdict
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import fx_deferrals_oracle as FXO  # noqa: E402
 
 H = {}
 
@@ -83,6 +88,23 @@ def _ppn_share(ppn, part, grand_total):
     if not grand_total:
         return 0
     return math.floor(ppn * part / grand_total + 0.5)
+
+
+def deferred_docs(api):
+    """(invoices, bills) with a line deferred over months to come (rangka-apps#167), read whole (a list leaves the
+    lines out): the live schedules name them."""
+    if not has(api, "deferral_schedule"):
+        return [], []
+    names = defaultdict(set)
+    for sch in rows(api, "deferral_schedule", "state != 'cancelled'"):
+        names[sch["source_type"]].add(sch["source"])
+    return ([api.get("sales_invoice", n) for n in sorted(names["sales_invoice"])],
+            [api.get("vendor_bill", n) for n in sorted(names["vendor_bill"])])
+
+
+def revaluations(api):
+    """The submitted Revaluasi valas, read whole (their lines)."""
+    return [api.get("fx_revaluation", r["name"]) for r in docs(api, "fx_revaluation")]
 
 
 def expected_pl(api, d0, d1):
@@ -219,6 +241,25 @@ def expected_pl(api, d0, d1):
         day = done[:10] if done[:4].isdigit() and not done.startswith("0000") else datetime.date.today().isoformat()
         if inm(day):
             e["operating_expenses"] += x["fee"] or 0
+    # rangka-apps#167: a deferred line's share leaves revenue or the expense on the document's date, and Pengakuan
+    # bulanan brings each month's part back on the month's last day; a revaluation's gain (+) or loss (-) on 4-9500 on
+    # the last day of its month is taken back on the 1st of the next
+    deferred_invoices, deferred_bills = deferred_docs(api)
+    for i in deferred_invoices:
+        if i.get("docstatus") == 1 and inm(i["posting_date"]):
+            e["revenue"] -= sum(FXO.invoice_deferred(i).values())
+    for b in deferred_bills:
+        if b.get("docstatus") == 1 and inm(b["bill_date"]):
+            e["operating_expenses"] -= sum(FXO.bill_deferred(b, bill_kind(b, stock)).values())
+    for r in docs(api, "deferral_run"):
+        if inm(r["posting_date"]):
+            for ln in api.get("deferral_run", r["name"]).get("lines") or []:
+                if ln["kind"] == "revenue":
+                    e["revenue"] += ln["amount"]
+                else:
+                    e["operating_expenses" if ln["account"].startswith("61") else "project_costs"] += ln["amount"]
+    for r in docs(api, "fx_revaluation"):
+        e["other_income"] += (r["total_gain"] if inm(r["posting_date"]) else 0) - (r["total_gain"] if inm(r["reversal_date"]) else 0)
     e["net_revenue"] = e["revenue"] - e["sales_returns"]
     e["net_profit"] = (e["net_revenue"] - e["cogs"] - e["stock_loss"] - e["direct_labour"] - e["project_costs"]
                        - e["operating_expenses"] - e["tax_expense"] + e["other_income"])
@@ -297,6 +338,12 @@ def expected_balances(api, d1):
             recv -= p["amount"] + p["withheld_total"]
         else:
             pay -= p["amount"] + p["withheld_total"]
+    # rangka-apps#167: a Revaluasi valas carries the open documents at the month-end rate from its last day up to the
+    # 1st of the next month, when it is reversed
+    for r in revaluations(api) if has(api, "fx_revaluation") else []:
+        if r["posting_date"] <= d1 < r["reversal_date"]:
+            recv += sum(ln["adjustment"] for ln in r.get("lines") or [] if ln["kind"] == "receivable")
+            pay += sum(ln["adjustment"] for ln in r.get("lines") or [] if ln["kind"] == "payable")
     return {"inventory": inv, "receivables": recv, "trade_payables": pay}
 
 
