@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: fixed_assets
-version: 1.1.0
+version: 1.2.0
 title: {id: Aset tetap, en: Fixed assets}
 summary:
   id: Catat aset tetap dan susutkan otomatis tiap bulan.
@@ -17,9 +17,17 @@ icon: building-2-line
 # 06:00 flow depreciation_run_monthly drafts last month's run and tells finance; a person submits it (nothing posts by
 # itself). Selling or writing off an asset (asset_disposal) takes its cost and depreciation out and books the gain or
 # loss on one signed account 4-9300. Journals are those of the accounting module (scripts/gen_accounting_flows.py).
-# Fiscal depreciation (PMK 72/2023 groups, declining balance) is stored per category for later Coretax reports only.
 # One setting per business (fixed_asset_setting): the capitalisation threshold, below which a purchase is an expense.
-requires: {rangka: '>=0.5', users: ^1.2, accounting: ^1.8}
+# 1.2 (rangka-apps#174, docs/fixed-assets.md): declining balance (saldo menurun) per category or asset, twice the
+# straight-line rate of PMK 72/2023 (Kelompok 1 50%, 2 25%, 3 12,5%, 4 10%) on the book value at the start of each
+# calendar year, from the month of acquisition, pro rata by month in the first year, the book value left in full in the
+# last month of the useful life; never a building (scripts/gen_depreciation_flows.py writes the run flows). Pindah aset
+# (asset_movement): an asset moves to another outlet or cost center, its later depreciation booked there, its cost and
+# depreciation journaled across at book value (no gain or loss). Revaluasi aset (asset_revaluation): restated at fair
+# value, the depreciation eliminated, an increase to 3-1400 Surplus revaluasi aset tetap, a decrease against the asset's
+# own surplus then 6-1960, and the new value depreciated over the months left. Straight-line assets post as in 1.1;
+# register rows made before 1.2 have no method and are straight line.
+requires: {rangka: '>=0.5', users: ^1.2, accounting: ^1.25}
 optional: {procurement: ^1.0, rental: ^1.0, outlets: ^1.0, projects: ^1.0}
 notices:
   - name: depreciation_ready

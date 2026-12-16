@@ -1,8 +1,9 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
 # Inside a monthly depreciation run's cancel: only the latest submitted run may be cancelled, and not while an asset
-# in it has been sold or written off since (cancel the disposal first). Each register row gives its line back: the
-# accumulated depreciation, the month it was depreciated through before this run, and Aktif. The journal is reversed
-# by the accounting module.
+# in it has been sold or written off since (cancel the disposal first), nor while an asset in it was revalued after it
+# (cancel the revaluation first, rangka-apps#174). Each register row gives its line back: the accumulated depreciation,
+# the month it was depreciated through before this run, the year's basis of a declining-balance asset, and Aktif. The
+# journal is reversed by the accounting module.
 name: depreciation_run_on_cancel
 label: {id: Penyusutan bulanan dibatalkan}
 on: depreciation_run.cancelled
@@ -19,6 +20,9 @@ steps:
   - if: "books.exists(b, b.state in ['sold', 'written_off'])"
     create: asset_guard
     set: {reason: "'run_disposed'", document: event.name}
+  - if: "books.exists(b, string(b.revaluation) != '' && string(b.revalued_after) >= string(event.period))"
+    create: asset_guard
+    set: {reason: "'run_revalued'", document: event.name}
   - for_each: books
     as: b
     do:
@@ -26,5 +30,7 @@ steps:
         set:
           accumulated: b.accumulated - event.lines.filter(l, l.asset == b.asset)[0].amount
           depreciated_through: event.lines.filter(l, l.asset == b.asset)[0].prev_through
+          year_basis: "b.depreciation_method == 'declining' ? event.lines.filter(l, l.asset == b.asset)[0].prev_basis : b.year_basis"
+          year_from: "b.depreciation_method == 'declining' ? event.lines.filter(l, l.asset == b.asset)[0].prev_basis_from : b.year_from"
           last_run: "''"
           state: "'active'"

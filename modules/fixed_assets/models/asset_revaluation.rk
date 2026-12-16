@@ -1,0 +1,126 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Revaluasi aset (rangka-apps#174, docs/fixed-assets.md): an asset restated at its fair value (the revaluation model of
+# SAK, PSAK 16), picked from the register (asset_book). Its cost, depreciation and surplus so far are read from the
+# register while it is a draft and frozen at submit. The submit journals the change (accounting flow
+# gl_asset_revaluation_post): the accumulated depreciation is eliminated against the cost, the cost becomes the new
+# value, an increase is Surplus revaluasi aset tetap (3-1400, equity), a decrease first takes back this asset's own
+# surplus and the rest is a loss (6-1960). The register row (flow asset_revaluation_on_submit) takes the new value as its
+# cost with no depreciation yet and is depreciated from its next month over remaining_months: straight line (new value -
+# residual) / remaining_months a month; declining balance the same rate on the new value, the useful life ending
+# remaining_months later. Dated on or after the end of the asset's last depreciated month, not in the future. Only the
+# latest event of the asset cancels (flow asset_revaluation_on_cancel), which puts every value back.
+name: asset_revaluation
+label: {id: Revaluasi aset, en: Asset revaluation}
+icon: scales-3-line
+is_submittable: true
+naming: ARV-{YYYY}-{####}
+title_field: book
+permissions:
+  - {role: finance_manager, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+  - {role: head_office, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+fields:
+  - name: book
+    type: link
+    to: asset_book
+    label: {id: Aset}
+    required: true
+    in_list: true
+    peek: [asset_name, book_value, state]
+  - {name: asset, type: link, to: fixed_asset, label: {id: Dokumen aset}, compute: book.asset, hidden: true}
+  - {name: revaluation_date, type: date, label: {id: Tanggal revaluasi}, required: true, default: today(), in_list: true}
+  - name: new_value
+    type: currency
+    label: {id: Nilai wajar baru}
+    help: {id: 'Nilai aset menurut penilai pada tanggal revaluasi'}
+    required: true
+    in_list: true
+  - name: remaining_months
+    type: int
+    label: {id: Sisa umur manfaat (bulan)}
+    help: {id: 'Berapa bulan lagi aset disusutkan sejak bulan berikutnya yang belum disusutkan'}
+    default: >-
+      book.depreciation_method == 'declining'
+      ? max(int((double(days_between((book.depreciated_through == '' ? string(book.depreciation_start) : add_months(string(book.depreciated_through), 1)), string(book.life_end))) + 15.0) / 30.436875) + 1, 0)
+      : (book.monthly_depreciation > 0 ? (int(book.book_value - book.residual_value) + int(book.monthly_depreciation) - 1) / int(book.monthly_depreciation) : 0)
+  - {name: appraiser, type: data, label: {id: Penilai}, help: {id: 'Nama KJPP atau penilai, bila ada'}}
+  - {name: outlet, type: data, label: {id: Cabang}, hidden: true, compute: book.outlet}
+  - {name: project, type: data, label: {id: Proyek}, hidden: true, compute: book.project}
+  - {name: cost_center, type: data, label: {id: Pusat biaya}, hidden: true, compute: book.cost_center}
+  - {name: depreciation_method, type: data, label: {id: Metode penyusutan}, hidden: true, compute: "book.depreciation_method == 'declining' ? 'declining' : 'straight'"}
+  - {name: cost, type: currency, label: {id: Harga perolehan}, compute: book.cost}
+  - {name: opening_accumulated, type: currency, label: {id: Akumulasi sebelum pembukuan}, hidden: true, compute: book.opening_accumulated}
+  - {name: accumulated, type: currency, label: {id: Akumulasi sejak pembukuan}, hidden: true, compute: book.accumulated}
+  - {name: accumulated_total, type: currency, label: {id: Akumulasi penyusutan}, compute: opening_accumulated + accumulated}
+  - {name: book_value, type: currency, label: {id: Nilai buku}, compute: cost - accumulated_total, in_list: true}
+  - {name: residual_value, type: currency, label: {id: Nilai sisa}, hidden: true, compute: book.residual_value}
+  - {name: surplus_before, type: currency, label: {id: Surplus revaluasi sebelumnya}, compute: "book.revaluation_surplus != null ? book.revaluation_surplus : 0"}
+  - {name: change, type: currency, label: {id: Kenaikan (penurunan) nilai}, compute: new_value - book_value, in_list: true}
+  # an increase is surplus; a decrease takes back this asset's surplus first, the rest is a loss (PSAK 16)
+  - name: surplus_change
+    type: currency
+    label: {id: Perubahan surplus revaluasi}
+    compute: "change >= 0 ? change : (change > 0 - surplus_before ? change : 0 - surplus_before)"
+  - {name: loss, type: currency, label: {id: Rugi revaluasi}, compute: surplus_change - change}
+  - name: next_month
+    type: data
+    label: {id: Disusutkan dengan nilai baru mulai bulan}
+    compute: "book.depreciated_through == '' ? string(book.depreciation_start) : add_months(string(book.depreciated_through), 1)"
+  - name: new_monthly
+    type: currency
+    label: {id: Penyusutan per bulan baru}
+    compute: "depreciation_method == 'declining' ? (book.useful_life_months > 0 ? round(new_value * 2 / book.useful_life_months) : 0) : (remaining_months > 0 ? round((new_value - residual_value) / remaining_months) : 0)"
+  # the register before this revaluation, put back when it is cancelled
+  - {name: prev_through, type: data, label: {id: Disusutkan sampai saat revaluasi}, hidden: true, compute: string(book.depreciated_through)}
+  - {name: prev_monthly, type: currency, label: {id: Penyusutan per bulan sebelumnya}, hidden: true, compute: book.monthly_depreciation}
+  - {name: prev_life_end, type: data, label: {id: Akhir umur sebelumnya}, hidden: true, compute: string(book.life_end)}
+  - {name: prev_year_basis, type: currency, label: {id: Dasar tahun sebelumnya}, hidden: true, compute: "book.year_basis != null ? book.year_basis : 0"}
+  - {name: prev_year_from, type: data, label: {id: Dasar sejak sebelumnya}, hidden: true, compute: string(book.year_from)}
+  - {name: prev_revaluation, type: data, label: {id: Revaluasi sebelumnya}, hidden: true, compute: string(book.revaluation)}
+  - {name: prev_revalued_after, type: data, label: {id: Revaluasi sebelumnya setelah}, hidden: true, compute: string(book.revalued_after)}
+  - {name: prev_state, type: data, label: {id: Status sebelumnya}, hidden: true, compute: book.state}
+  - {name: notes, type: text, label: {id: Catatan}}
+rules:
+  - name: asset_in_use
+    on: save
+    check: book.state in ['active', 'fully_depreciated']
+    message: {id: 'Aset ini belum diajukan, atau sudah dijual atau dihapus'}
+  - name: not_before_purchase
+    on: save
+    check: revaluation_date >= book.acquisition_date
+    message: {id: Tanggal revaluasi tidak boleh sebelum aset dicatat}
+  - name: after_last_run
+    on: save
+    check: book.depreciated_through == '' || revaluation_date >= add_months(string(book.depreciated_through), 1) - duration(1)
+    message: {id: 'Aset sudah disusutkan sampai bulan setelah tanggal ini. Batalkan penyusutan bulan itu dulu, atau ubah tanggalnya'}
+  - name: not_future
+    on: save
+    check: revaluation_date <= today()
+    message: {id: Tanggal revaluasi tidak boleh di masa depan}
+  - name: value_changes
+    on: save
+    check: new_value > residual_value && new_value != book_value
+    message: {id: 'Nilai wajar baru harus di atas nilai sisa dan berbeda dari nilai buku sekarang'}
+  - name: depreciation_left
+    on: save
+    check: new_monthly > 0
+    message: {id: 'Penyusutan per bulan dengan nilai baru jadi 0 rupiah: nilai baru dikurangi nilai sisa terlalu kecil untuk sisa umurnya'}
+  - name: remaining_range
+    on: save
+    check: remaining_months >= 1 && remaining_months <= 600
+    message: {id: Sisa umur manfaat antara 1 dan 600 bulan}
+views:
+  list:
+    columns: [name, book, revaluation_date, book_value, new_value, change, status]
+    sort: -revaluation_date
+  form:
+    layout:
+      - section: {id: Aset}
+        columns:
+          - [book, revaluation_date, appraiser]
+          - [new_value, remaining_months]
+      - section: {id: Nilai}
+        columns:
+          - [cost, accumulated_total, book_value, surplus_before]
+          - [change, surplus_change, loss, next_month, new_monthly]
+      - section: {id: Catatan}
+        fields: [notes]

@@ -86,6 +86,7 @@ fields:
       - {value: '21900', label: {id: '2-1900 Utang lain-lain'}}
       - {value: '22100', label: {id: '2-2100 Utang bank'}}
       - {value: '31100', label: {id: '3-1100 Modal disetor'}}
+      - {value: '31400', label: {id: '3-1400 Surplus revaluasi aset tetap'}}
       - {value: '31900', label: {id: '3-1900 Ekuitas saldo awal'}}
       - {value: '41100', label: {id: '4-1100 Pendapatan usaha'}}
       - {value: '41200', label: {id: '4-1200 Retur penjualan'}}
@@ -109,6 +110,7 @@ fields:
       - {value: '61800', label: {id: '6-1800 Beban perlengkapan dan perawatan'}}
       - {value: '61900', label: {id: '6-1900 Beban operasional lain'}}
       - {value: '61950', label: {id: '6-1950 Beban penyusutan'}}
+      - {value: '61960', label: {id: '6-1960 Rugi revaluasi aset tetap'}}
       - {value: '69100', label: {id: '6-9100 Beban pajak'}}
     # accounts:end
   # outlet staff and cashiers read the lines of their documents only because the posting flows run as them (a cancel

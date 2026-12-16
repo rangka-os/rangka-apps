@@ -1,8 +1,9 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
 # Kelompok aset: the defaults a new asset takes (useful life in months, residual value as a percent of the cost) and
 # its fiscal group under PMK 72/2023 (useful life for tax: kelompok 1 four years, 2 eight, 3 sixteen, 4 twenty;
-# permanent buildings twenty, non-permanent ten). The fiscal group is stored for a later Coretax report; v1 books the
-# commercial straight line only. Six defaults are made by flow fixed_assets_setup.
+# permanent buildings twenty, non-permanent ten), and the depreciation method its assets take by default: straight line,
+# or declining balance (saldo menurun, rangka-apps#174: twice the straight-line rate on the book value, PMK 72/2023
+# Pasal 2 ayat (2); never for buildings, Pasal 6 ayat (1)). Six defaults are made by flow fixed_assets_setup.
 name: asset_category
 label: {id: Kelompok aset, en: Asset category}
 icon: folder-2-line
@@ -30,7 +31,7 @@ fields:
   - name: fiscal_group
     type: select
     label: {id: Kelompok fiskal (PMK 72/2023)}
-    help: {id: 'Untuk laporan pajak nanti. Belum mengubah penyusutan di pembukuan'}
+    help: {id: 'Kelompok harta untuk pajak. Bangunan hanya boleh disusutkan garis lurus'}
     in_list: true
     options:
       - {value: kelompok_1, label: {id: Kelompok 1 (4 tahun)}}
@@ -39,7 +40,25 @@ fields:
       - {value: kelompok_4, label: {id: Kelompok 4 (20 tahun)}}
       - {value: bangunan_permanen, label: {id: Bangunan permanen (20 tahun)}}
       - {value: bangunan_tidak_permanen, label: {id: Bangunan tidak permanen (10 tahun)}}
+  # rangka-apps#174: a category made before 1.2 has none, which means straight line
+  - name: depreciation_method
+    type: select
+    label: {id: Metode penyusutan}
+    help: {id: 'Garis lurus: sama besar tiap bulan. Saldo menurun: tarif dua kali garis lurus atas nilai buku awal tahun (PMK 72/2023)'}
+    default: "'straight'"
+    in_list: true
+    options:
+      - {value: straight, label: {id: Garis lurus}}
+      - {value: declining, label: {id: Saldo menurun}}
 rules:
+  - name: declining_not_building
+    on: save
+    check: "depreciation_method != 'declining' || !(fiscal_group in ['bangunan_permanen', 'bangunan_tidak_permanen'])"
+    message: {id: 'Bangunan hanya boleh disusutkan dengan metode garis lurus (PMK 72/2023 Pasal 6)'}
+  - name: declining_life
+    on: save
+    check: "depreciation_method != 'declining' || useful_life_months >= 24"
+    message: {id: 'Saldo menurun butuh umur manfaat paling sedikit 24 bulan'}
   - name: life_positive
     on: save
     check: useful_life_months > 0 && useful_life_months <= 600
@@ -50,5 +69,5 @@ rules:
     message: {id: Nilai sisa antara 0 dan kurang dari 100 persen}
 views:
   list:
-    columns: [category_name, useful_life_months, residual_percent, fiscal_group]
+    columns: [category_name, useful_life_months, residual_percent, fiscal_group, depreciation_method]
     sort: category_name

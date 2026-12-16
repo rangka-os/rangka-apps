@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Inside an asset movement's cancel (rangka-apps#174): only the asset's latest event cancels. Refused once a run has
+# depreciated the asset at its new place, it was moved again, revalued, sold or written off since (cancel those first).
+# Otherwise the register row goes back to the outlet and cost center it came from. The journal is reversed by the
+# accounting module.
+name: asset_movement_on_cancel
+label: {id: Pindah aset dibatalkan}
+on: asset_movement.cancelled
+steps:
+  - find: asset_book
+    where: name == event.book
+    as: b
+  - if: >-
+      b == null || string(b.last_movement) != event.name || string(b.depreciated_through) != event.prev_through
+      || !(b.state in ['active', 'fully_depreciated']) || b.cost != event.cost
+      || b.opening_accumulated + b.accumulated != event.accumulated_total
+    create: asset_guard
+    set: {reason: "'move_not_latest'", document: event.book}
+  - update: b
+    set:
+      outlet: event.from_outlet
+      cost_center: event.from_cost_center
+      last_movement: event.prev_movement

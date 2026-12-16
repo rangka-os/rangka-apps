@@ -30,6 +30,11 @@ fields:
       - {value: run_stale, label: {id: Daftar aset berubah}}
       - {value: run_disposed, label: {id: Aset sudah dilepas}}
       - {value: disposal_taken, label: {id: Aset sudah dilepas}}
+      - {value: run_revalued, label: {id: Aset sudah direvaluasi}}
+      - {value: move_stale, label: {id: Lokasi aset berubah}}
+      - {value: move_not_latest, label: {id: Bukan pindah terakhir}}
+      - {value: revaluation_stale, label: {id: Nilai aset berubah}}
+      - {value: revaluation_not_latest, label: {id: Bukan revaluasi terakhir}}
   - {name: document, type: data, label: {id: Dokumen}}
 rules:
   - name: below_threshold
@@ -88,3 +93,23 @@ rules:
     on: save
     check: reason != 'disposal_taken'
     message: {id: 'Aset ini sudah dijual atau dihapus.'}
+  - name: run_revalued
+    on: save
+    check: reason != 'run_revalued'
+    message: {id: 'Ada aset di penyusutan ini yang sudah direvaluasi sesudahnya. Batalkan revaluasinya dulu.'}
+  - name: move_stale
+    on: save
+    check: reason != 'move_stale'
+    message: {id: 'Cabang, pusat biaya atau nilai aset ini berubah sejak dokumen pindah dibuat. Simpan ulang supaya datanya terbaru, lalu ajukan lagi.'}
+  - name: move_not_latest
+    on: save
+    check: reason != 'move_not_latest'
+    message: {id: 'Aset sudah disusutkan, dipindah lagi, direvaluasi atau dilepas sesudah pindah ini. Batalkan yang sesudahnya dulu.'}
+  - name: revaluation_stale
+    on: save
+    check: reason != 'revaluation_stale'
+    message: {id: 'Penyusutan atau nilai aset ini berubah sejak revaluasi dibuat. Simpan ulang revaluasi supaya nilainya terbaru, lalu ajukan lagi.'}
+  - name: revaluation_not_latest
+    on: save
+    check: reason != 'revaluation_not_latest'
+    message: {id: 'Aset sudah disusutkan, direvaluasi lagi atau dilepas sesudah revaluasi ini. Batalkan yang sesudahnya dulu.'}

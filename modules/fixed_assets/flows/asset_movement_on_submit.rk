@@ -1,0 +1,32 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Inside an asset movement's submit (rangka-apps#174): refused when the asset was sold or written off since, or when its
+# register row changed since the movement's values were read (its outlet, cost center, cost, depreciation, last month
+# depreciated or last move: another document won the race). Then the register row takes the new outlet and cost
+# center (the one chosen, else the cost center of the new outlet, as an asset's submit does), so every depreciation run
+# from now on books the asset there. The journal is the accounting module's (gl_asset_movement_post). Reads in the order
+# asset_book, cost_center (contract 0025).
+name: asset_movement_on_submit
+label: {id: Pindah aset masuk daftar aset}
+on: asset_movement.submitted
+if: "'docstatus' in event && event.docstatus == 1"
+steps:
+  - find: asset_book
+    where: name == event.book
+    as: b
+  - if: "b == null || !(b.state in ['active', 'fully_depreciated'])"
+    create: asset_guard
+    set: {reason: "'disposal_taken'", document: event.book}
+  - if: >-
+      string(b.outlet) != string(event.from_outlet) || string(b.cost_center) != string(event.from_cost_center)
+      || b.cost != event.cost || b.opening_accumulated + b.accumulated != event.accumulated_total
+      || string(b.depreciated_through) != event.prev_through || string(b.last_movement) != event.prev_movement
+    create: asset_guard
+    set: {reason: "'move_stale'", document: event.book}
+  - find: cost_center
+    where: "event.to_outlet != null && event.to_outlet != '' && outlet == event.to_outlet"
+    as: occ
+  - update: b
+    set:
+      outlet: event.to_outlet
+      cost_center: "event.to_cost_center != null && event.to_cost_center != '' ? event.to_cost_center : (occ != null ? occ.name : '')"
+      last_movement: event.name

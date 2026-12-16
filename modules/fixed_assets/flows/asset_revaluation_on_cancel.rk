@@ -1,0 +1,31 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Inside an asset revaluation's cancel (rangka-apps#174): only the asset's latest event cancels. Refused once a run has
+# depreciated the asset at its new value, it was revalued again, moved, sold or written off since (cancel those first).
+# Otherwise the register row takes back every value the revaluation changed. The journal is reversed by the accounting
+# module.
+name: asset_revaluation_on_cancel
+label: {id: Revaluasi aset dibatalkan}
+on: asset_revaluation.cancelled
+steps:
+  - find: asset_book
+    where: name == event.book
+    as: b
+  - if: >-
+      b == null || string(b.revaluation) != event.name || string(b.depreciated_through) != event.prev_through
+      || !(b.state in ['active', 'fully_depreciated']) || b.cost != event.new_value || b.accumulated != 0
+      || string(b.outlet) != string(event.outlet) || string(b.cost_center) != string(event.cost_center)
+    create: asset_guard
+    set: {reason: "'revaluation_not_latest'", document: event.book}
+  - update: b
+    set:
+      cost: event.cost
+      opening_accumulated: event.opening_accumulated
+      accumulated: event.accumulated
+      monthly_depreciation: event.prev_monthly
+      life_end: event.prev_life_end
+      year_basis: event.prev_year_basis
+      year_from: event.prev_year_from
+      revaluation_surplus: event.surplus_before
+      revaluation: event.prev_revaluation
+      revalued_after: event.prev_revalued_after
+      state: event.prev_state

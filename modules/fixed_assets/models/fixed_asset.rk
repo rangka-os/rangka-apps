@@ -1,7 +1,10 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
-# One fixed asset (a camera body, a car, a laptop) depreciated straight-line per month: (cost - residual value) /
-# useful life, rounded to the rupiah; the last month takes what is left, so the depreciation adds up to the cost minus
-# the residual exactly. Its submit journals the purchase by its source (accounting flow gl_fixed_asset_post, none for
+# One fixed asset (a camera body, a car, a laptop) depreciated per month, straight line by default: (cost - residual
+# value) / useful life, rounded to the rupiah; the last month takes what is left, so the depreciation adds up to the
+# cost minus the residual exactly. Declining balance (saldo menurun, rangka-apps#174, docs/fixed-assets.md): twice the
+# straight-line rate a year (Kelompok 1 50%, 2 25%, 3 12,5%, 4 10%) on the book value at the start of each calendar
+# year, from the month of acquisition, the book value left in full in the last month of the useful life (PMK 72/2023
+# Pasal 2 ayat (2) and Pasal 5 ayat (1)); no residual value, never a building. Its submit journals the purchase by its source (accounting flow gl_fixed_asset_post, none for
 # a vendor bill: the bill already debited 1-2100) and opens its asset_book (flow fixed_asset_on_submit): a submitted
 # document cannot change, so the accumulated depreciation, the last month depreciated and the state live there,
 # written only by the flows of this module. Cancelling an asset that has been depreciated or disposed of is refused.
@@ -26,7 +29,7 @@ fields:
     to: asset_category
     label: {id: Kelompok aset}
     in_list: true
-    peek: [useful_life_months, residual_percent, fiscal_group]
+    peek: [useful_life_months, residual_percent, fiscal_group, depreciation_method]
   - name: source
     type: select
     label: {id: Asal aset}
@@ -70,6 +73,14 @@ fields:
     type: int
     label: {id: Umur manfaat (bulan)}
     default: category.useful_life_months
+  # rangka-apps#174: empty (an asset made before 1.2) means straight line
+  - name: depreciation_method
+    type: select
+    label: {id: Metode penyusutan}
+    default: "category.depreciation_method == 'declining' ? 'declining' : 'straight'"
+    options:
+      - {value: straight, label: {id: Garis lurus}}
+      - {value: declining, label: {id: Saldo menurun}}
   - name: residual_value
     type: currency
     label: {id: Nilai sisa}
@@ -79,8 +90,8 @@ fields:
   - name: depreciation_start
     type: date
     label: {id: Mulai disusutkan}
-    help: {id: 'Bulan pertama penyusutan, biasanya bulan setelah aset dibeli atau dicatat'}
-    default: "add_months(truncate(string(book_date), 7) + '-01', 1)"
+    help: {id: 'Bulan pertama penyusutan: garis lurus biasanya bulan setelah aset dibeli, saldo menurun bulan aset dibeli (PMK 72/2023 Pasal 5)'}
+    default: "add_months(truncate(string(book_date), 7) + '-01', depreciation_method == 'declining' && source != 'opening' ? 0 : 1)"
     required: true
   - name: opening_accumulated
     type: currency
@@ -98,7 +109,8 @@ fields:
   - name: monthly_depreciation
     type: currency
     label: {id: Penyusutan per bulan}
-    compute: "useful_life_months > 0 ? round((cost - residual_value) / useful_life_months) : 0"
+    help: {id: 'Saldo menurun: penyusutan bulan pertama; tiap awal tahun dihitung lagi dari nilai buku'}
+    compute: "useful_life_months > 0 ? (depreciation_method == 'declining' ? round((cost - opening_accumulated) * 2 / useful_life_months) : round((cost - residual_value) / useful_life_months)) : 0"
     hidden_for: [rental_staff]
   - {name: notes, type: text, label: {id: Catatan}}
 rules:
@@ -128,10 +140,23 @@ rules:
     on: save
     check: "string(depreciation_start) == truncate(string(depreciation_start), 7) + '-01'"
     message: {id: Mulai disusutkan selalu tanggal 1}
+  # declining balance may start in the month of acquisition itself (PMK 72/2023 Pasal 5 ayat (1)), an old asset not
   - name: start_after_book
     on: save
-    check: depreciation_start > book_date
-    message: {id: 'Penyusutan dimulai bulan setelah aset dicatat di buku'}
+    check: "depreciation_start > book_date || (depreciation_method == 'declining' && source != 'opening' && string(depreciation_start) == truncate(string(book_date), 7) + '-01')"
+    message: {id: 'Penyusutan dimulai bulan setelah aset dicatat di buku (saldo menurun: boleh bulan aset dibeli)'}
+  - name: declining_not_building
+    on: submit
+    check: "depreciation_method != 'declining' || !(category.fiscal_group in ['bangunan_permanen', 'bangunan_tidak_permanen'])"
+    message: {id: 'Bangunan hanya boleh disusutkan dengan metode garis lurus (PMK 72/2023 Pasal 6)'}
+  - name: declining_no_residual
+    on: save
+    check: "depreciation_method != 'declining' || residual_value == 0"
+    message: {id: 'Saldo menurun tidak memakai nilai sisa: nilai buku di akhir umur manfaat disusutkan sekaligus'}
+  - name: declining_life
+    on: submit
+    check: "depreciation_method != 'declining' || useful_life_months >= 24"
+    message: {id: 'Saldo menurun butuh umur manfaat paling sedikit 24 bulan'}
   - name: book_not_before_purchase
     on: save
     check: book_date >= acquisition_date
@@ -161,7 +186,7 @@ views:
           - [source, vendor_bill, paid_from, acquisition_date, book_date]
       - section: {id: Penyusutan}
         columns:
-          - [cost, residual_value, useful_life_months, depreciation_start, opening_accumulated]
+          - [cost, residual_value, useful_life_months, depreciation_method, depreciation_start, opening_accumulated]
           - [monthly_depreciation]
       - section: {id: Catatan}
         fields: [notes]

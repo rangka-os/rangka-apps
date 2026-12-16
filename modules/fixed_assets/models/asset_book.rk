@@ -4,6 +4,11 @@
 # month, and whether it is still in use, fully depreciated, sold or written off. The depreciation runs read and write
 # these rows; a disposal picks one. Every field is read_only: only the flows write them. This is the register a person
 # reads ("Daftar aset tetap"): book value = cost - depreciation before the books started - depreciation since.
+# rangka-apps#174 (docs/fixed-assets.md): the method (empty on a row made before 1.2: straight line); for declining
+# balance the useful life in months (its rate is 24 / life a year), the month it ends, and the year's basis (the book
+# value the rate applies to, year_basis, since month year_from); the outlet and cost center move with a submitted
+# asset_movement (last_movement); a submitted asset_revaluation (revaluation) sets the cost to the new value, the
+# depreciation back to 0 and its surplus here, revalued_after keeping the month depreciated before it.
 name: asset_book
 label: {id: Daftar aset tetap, en: Fixed asset register}
 icon: building-2-line
@@ -26,6 +31,17 @@ fields:
   - {name: cost, type: currency, label: {id: Harga perolehan}, read_only: true, in_list: true, hidden_for: [rental_staff]}
   - {name: residual_value, type: currency, label: {id: Nilai sisa}, read_only: true, hidden_for: [rental_staff]}
   - {name: monthly_depreciation, type: currency, label: {id: Penyusutan per bulan}, read_only: true, hidden_for: [rental_staff]}
+  - name: depreciation_method
+    type: select
+    label: {id: Metode penyusutan}
+    read_only: true
+    options:
+      - {value: straight, label: {id: Garis lurus}}
+      - {value: declining, label: {id: Saldo menurun}}
+  - {name: useful_life_months, type: int, label: {id: Umur manfaat (bulan)}, read_only: true}
+  - {name: life_end, type: date, label: {id: Bulan terakhir umur manfaat}, read_only: true}
+  - {name: year_basis, type: currency, label: {id: Dasar penyusutan tahun ini}, read_only: true, hidden_for: [rental_staff]}
+  - {name: year_from, type: date, label: {id: Dasar berlaku sejak bulan}, read_only: true}
   - {name: depreciation_start, type: date, label: {id: Mulai disusutkan}, read_only: true}
   - {name: opening_accumulated, type: currency, label: {id: Akumulasi sebelum pembukuan}, read_only: true, hidden_for: [rental_staff]}
   - {name: accumulated, type: currency, label: {id: Akumulasi penyusutan}, read_only: true, hidden_for: [rental_staff]}
@@ -60,6 +76,10 @@ fields:
       - {value: written_off, label: {id: Dihapus}}
       - {value: cancelled, label: {id: Batal}}
   - {name: disposal, type: link, to: asset_disposal, label: {id: Pelepasan}, read_only: true}
+  - {name: last_movement, type: link, to: asset_movement, label: {id: Pindah terakhir}, read_only: true}
+  - {name: revaluation, type: link, to: asset_revaluation, label: {id: Revaluasi terakhir}, read_only: true}
+  - {name: revaluation_surplus, type: currency, label: {id: Surplus revaluasi}, read_only: true, hidden_for: [rental_staff]}
+  - {name: revalued_after, type: date, label: {id: Disusutkan sampai saat revaluasi}, read_only: true, hidden: true}
   # words for the register print (a print reads option labels of its own model only)
   - {name: category_name, type: data, label: {id: Nama kelompok}, hidden: true, compute: category.category_name}
   - name: state_label
@@ -77,8 +97,8 @@ views:
       - section: {id: Aset}
         columns:
           - [asset, asset_name, category, outlet, project, cost_center, rental_unit]
-          - [acquisition_date, state, disposal]
+          - [acquisition_date, state, disposal, last_movement, revaluation]
       - section: {id: Penyusutan}
         columns:
-          - [cost, residual_value, monthly_depreciation, depreciation_start]
-          - [opening_accumulated, accumulated, accumulated_total, book_value, depreciated_through, last_run]
+          - [cost, residual_value, depreciation_method, monthly_depreciation, depreciation_start, useful_life_months, life_end]
+          - [opening_accumulated, accumulated, accumulated_total, book_value, depreciated_through, last_run, year_basis, year_from, revaluation_surplus]

@@ -56,7 +56,9 @@ ACCOUNTS = [
     # month by month by Pengakuan bulanan (deferral_run)
     ("2-1700", "Pendapatan diterima di muka"),
     ("2-1900", "Utang lain-lain"), ("2-2100", "Utang bank"),
-    ("3-1100", "Modal disetor"), ("3-1900", "Ekuitas saldo awal"),
+    ("3-1100", "Modal disetor"),
+    # the revaluation model of SAK (PSAK 16, module fixed_assets 1.2): an asset restated above its book value
+    ("3-1400", "Surplus revaluasi aset tetap"), ("3-1900", "Ekuitas saldo awal"),
     ("4-1100", "Pendapatan usaha"), ("4-1200", "Retur penjualan"), ("4-1300", "Pendapatan service charge"), ("4-9100", "Pendapatan lain-lain"),
     ("4-9200", "Pendapatan denda dan ganti rugi sewa"),
     # signed: a gain on selling a fixed asset is a credit, a loss (or a write-off) a debit (module fixed_assets)
@@ -70,6 +72,8 @@ ACCOUNTS = [
     ("6-1400", "Beban sewa"), ("6-1500", "Beban listrik, air, internet"), ("6-1600", "Beban transport dan kirim"),
     ("6-1700", "Beban pemasaran"), ("6-1800", "Beban perlengkapan dan perawatan"), ("6-1900", "Beban operasional lain"),
     ("6-1950", "Beban penyusutan"),
+    # a revaluation below the book value beyond the asset's own surplus (module fixed_assets 1.2)
+    ("6-1960", "Rugi revaluasi aset tetap"),
     ("6-9100", "Beban pajak"),
 ]
 
@@ -116,6 +120,9 @@ def write_values_line(path, prefix, line):
     rep[i] = line
     open(path, "w").write("\n".join(rep))
 
+
+# the cost center an asset movement moves to: the one chosen, else the new outlet's (occ, found by cc_steps)
+MOVE_TO_CC = "event.to_cost_center != null && event.to_cost_center != '' ? event.to_cost_center : (occ != null ? occ.name : '')"
 
 LOCK = [
     "  - find_all: period_close",
@@ -715,6 +722,28 @@ POSTINGS = {
                 "event.proceeds"),
                ("'12100'", "0 - event.cost"),
                ("'49300'", "0 - (event.proceeds - event.book_value)")]),
+    "asset_movement": dict(
+        label="Jurnal pindah aset tetap", date="event.move_date", project="event.project", party="event.asset",
+        cc_outlet="event.to_outlet",
+        description="Saat aset dipindah ke cabang atau pusat biaya lain, harga dan akumulasi penyusutannya ikut pindah tanpa laba atau rugi.",
+        # module fixed_assets 1.2 (rangka-apps#174): the asset's cost and its depreciation leave the outlet and cost
+        # center it was in and enter the new ones at the same amounts, so the balance sheet of each outlet carries it and
+        # nothing is gained or lost. The new cost center is the one chosen, else the new outlet's (as the register's).
+        lines=[("'12100'", "event.cost", {"outlet": "event.to_outlet", "cc": MOVE_TO_CC}),
+               ("'12100'", "0 - event.cost", {"outlet": "event.from_outlet", "cc": "event.from_cost_center"}),
+               ("'12900'", "event.accumulated_total", {"outlet": "event.from_outlet", "cc": "event.from_cost_center"}),
+               ("'12900'", "0 - event.accumulated_total", {"outlet": "event.to_outlet", "cc": MOVE_TO_CC})]),
+    "asset_revaluation": dict(
+        label="Jurnal revaluasi aset tetap", date="event.revaluation_date", outlet="event.outlet", project="event.project",
+        party="event.asset", cc="event.cost_center",
+        description="Saat aset direvaluasi, akumulasi penyusutannya dihapus, harganya menjadi nilai wajar baru, kenaikannya masuk surplus revaluasi dan penurunannya mengurangi surplus itu lalu menjadi rugi.",
+        # module fixed_assets 1.2 (rangka-apps#174, PSAK 16 elimination method): the depreciation is eliminated against
+        # the cost, the cost becomes the new value; an increase is credited to 3-1400 Surplus revaluasi aset tetap, a
+        # decrease is debited to it up to this asset's surplus (surplus_change) and the rest to 6-1960 (loss).
+        lines=[("'12900'", "event.accumulated_total"),
+               ("'12100'", "event.new_value - event.cost"),
+               ("'31400'", "0 - event.surplus_change"),
+               ("'61960'", "event.loss")]),
     "cash_entry": dict(
         label="Jurnal kas dan bank lain-lain", date="event.entry_date",
         description="Saat setoran pajak, BPJS, transfer gaji, biaya bank, bunga, modal atau pindah kas ke bank diajukan, uangnya keluar atau masuk Kas atau Bank lawan satu akun yang tetap untuk keperluannya.",

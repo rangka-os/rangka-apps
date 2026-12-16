@@ -1,0 +1,94 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Pindah aset (rangka-apps#174, docs/fixed-assets.md): an asset moved to another outlet or cost center, picked from the
+# register (asset_book). Where it was, its cost and its depreciation are read from the register while it is a draft and
+# frozen at submit. The submit moves the register row (flow asset_movement_on_submit: outlet and cost center, so every
+# depreciation run after it books the asset's whole month on the new outlet) and journals the cost and the depreciation
+# from the old outlet to the new one at their book amounts, so nothing is gained or lost (accounting flow
+# gl_asset_movement_post). Like a disposal it is dated on or after the end of the asset's last depreciated month, and
+# not in the future. Only the latest event of the asset cancels: not after a run, another move, a revaluation or a
+# disposal of the same asset (flow asset_movement_on_cancel).
+name: asset_movement
+label: {id: Pindah aset, en: Asset movement}
+icon: arrow-left-right-line
+is_submittable: true
+naming: AMV-{YYYY}-{####}
+title_field: book
+permissions:
+  - {role: finance_manager, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+  - {role: head_office, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+fields:
+  - name: book
+    type: link
+    to: asset_book
+    label: {id: Aset}
+    required: true
+    in_list: true
+    peek: [asset_name, outlet, cost_center, state]
+  - {name: asset, type: link, to: fixed_asset, label: {id: Dokumen aset}, compute: book.asset, hidden: true}
+  - {name: move_date, type: date, label: {id: Tanggal pindah}, required: true, default: today(), in_list: true}
+  - {name: from_outlet, type: data, label: {id: Dari cabang}, compute: book.outlet, in_list: true, depends_on: app_installed('outlets')}
+  - {name: from_cost_center, type: data, label: {id: Dari pusat biaya}, compute: book.cost_center}
+  - name: to_outlet
+    type: link
+    to: outlet
+    label: {id: Ke cabang}
+    default: book.outlet
+    in_list: true
+    depends_on: app_installed('outlets')
+  - name: to_cost_center
+    type: link
+    to: cost_center
+    label: {id: Ke pusat biaya}
+    help: {id: 'Kosongkan untuk memakai pusat biaya cabang tujuan'}
+  - {name: project, type: data, label: {id: Proyek}, hidden: true, compute: book.project}
+  - {name: cost, type: currency, label: {id: Harga perolehan}, compute: book.cost}
+  - name: accumulated_total
+    type: currency
+    label: {id: Akumulasi penyusutan}
+    compute: book.opening_accumulated + book.accumulated
+  - {name: book_value, type: currency, label: {id: Nilai buku}, compute: cost - accumulated_total}
+  # the register before this move, put back when it is cancelled
+  - {name: prev_through, type: data, label: {id: Disusutkan sampai saat pindah}, hidden: true, compute: string(book.depreciated_through)}
+  - {name: prev_movement, type: data, label: {id: Pindah sebelumnya}, hidden: true, compute: string(book.last_movement)}
+  - {name: notes, type: text, label: {id: Catatan}}
+rules:
+  - name: asset_in_use
+    on: save
+    check: book.state in ['active', 'fully_depreciated']
+    message: {id: 'Aset ini belum diajukan, atau sudah dijual atau dihapus'}
+  - name: not_before_purchase
+    on: save
+    check: move_date >= book.acquisition_date
+    message: {id: Tanggal pindah tidak boleh sebelum aset dicatat}
+  - name: after_last_run
+    on: save
+    check: book.depreciated_through == '' || move_date >= add_months(string(book.depreciated_through), 1) - duration(1)
+    message: {id: 'Aset sudah disusutkan sampai bulan setelah tanggal ini di cabang lamanya. Batalkan penyusutan bulan itu dulu, atau ubah tanggalnya'}
+  - name: not_future
+    on: save
+    check: move_date <= today()
+    message: {id: Tanggal pindah tidak boleh di masa depan}
+  - name: moves_somewhere
+    on: save
+    check: "string(to_outlet) != string(from_outlet) || (string(to_cost_center) != '' && string(to_cost_center) != string(from_cost_center))"
+    message: {id: 'Pilih cabang atau pusat biaya tujuan yang berbeda dari sekarang'}
+views:
+  list:
+    columns: [name, book, move_date, from_outlet, to_outlet, to_cost_center, status]
+    sort: -move_date
+  form:
+    layout:
+      - section: {id: Aset}
+        columns:
+          - [book, move_date]
+          - [from_outlet, from_cost_center]
+      - section: {id: Tujuan}
+        columns:
+          - [to_outlet]
+          - [to_cost_center]
+      - section: {id: Nilai}
+        columns:
+          - [cost, accumulated_total]
+          - [book_value]
+      - section: {id: Catatan}
+        fields: [notes]

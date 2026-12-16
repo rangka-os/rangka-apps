@@ -6,7 +6,9 @@
 # rental unit that is already another live asset;
 # then opens its row in the register (asset_book, the values the runs and disposals move) and links the rental unit
 # back to it. The register row keeps the asset's cost center, else the cost center of its outlet (rangka-apps#166), for
-# the depreciation and the disposal. Reads in the order fixed_asset_setting, fixed_asset, asset_book, cost_center,
+# the depreciation and the disposal, and its method (rangka-apps#174): straight line, or declining balance with its
+# life in months, the last month of the life (counted from the depreciation start, an old asset's from its month of
+# acquisition) and the first year's basis (cost less the depreciation before the books). Reads in the order fixed_asset_setting, fixed_asset, asset_book, cost_center,
 # rental_unit (contract 0025).
 name: fixed_asset_on_submit
 label: {id: Aset tetap masuk daftar aset}
@@ -61,6 +63,11 @@ steps:
       cost: event.cost
       residual_value: event.residual_value
       monthly_depreciation: event.monthly_depreciation
+      depreciation_method: "event.depreciation_method == 'declining' ? 'declining' : 'straight'"
+      useful_life_months: event.useful_life_months
+      life_end: "add_months((event.source == 'opening' ? truncate(string(event.acquisition_date), 7) + '-01' : string(event.depreciation_start)), event.useful_life_months - 1)"
+      year_basis: event.cost - event.opening_accumulated - event.residual_value
+      year_from: event.depreciation_start
       depreciation_start: event.depreciation_start
       opening_accumulated: event.opening_accumulated
       accumulated: '0'

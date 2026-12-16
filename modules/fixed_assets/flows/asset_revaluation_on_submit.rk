@@ -1,0 +1,40 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Inside an asset revaluation's submit (rangka-apps#174): refused when the asset was sold or written off since, or when
+# its register row changed since the revaluation's values were read (a run, another revaluation or a move submitted at
+# the same time). Then the register row restarts from the new value: cost = the new value, no depreciation yet, the
+# surplus added, depreciated from the revaluation's next month: straight line at its new monthly amount, declining
+# balance at its rate on the new value (year basis from that month), the useful life ending remaining_months later.
+# revalued_after keeps the last month depreciated before it: a run up to that month can no longer be cancelled while the
+# revaluation stands. The journal is the accounting module's (gl_asset_revaluation_post).
+name: asset_revaluation_on_submit
+label: {id: Revaluasi aset masuk daftar aset}
+on: asset_revaluation.submitted
+if: "'docstatus' in event && event.docstatus == 1"
+steps:
+  - find: asset_book
+    where: name == event.book
+    as: b
+  - if: "b == null || !(b.state in ['active', 'fully_depreciated'])"
+    create: asset_guard
+    set: {reason: "'disposal_taken'", document: event.book}
+  - if: >-
+      b.cost != event.cost || b.opening_accumulated != event.opening_accumulated || b.accumulated != event.accumulated
+      || string(b.depreciated_through) != event.prev_through || string(b.revaluation) != event.prev_revaluation
+      || (b.revaluation_surplus != null ? b.revaluation_surplus : 0) != event.surplus_before
+      || b.monthly_depreciation != event.prev_monthly || string(b.outlet) != string(event.outlet)
+      || string(b.cost_center) != string(event.cost_center)
+    create: asset_guard
+    set: {reason: "'revaluation_stale'", document: event.book}
+  - update: b
+    set:
+      cost: event.new_value
+      opening_accumulated: '0'
+      accumulated: '0'
+      monthly_depreciation: event.new_monthly
+      life_end: add_months(event.next_month, event.remaining_months - 1)
+      year_basis: event.new_value - event.residual_value
+      year_from: event.next_month
+      revaluation_surplus: event.surplus_before + event.surplus_change
+      revaluation: event.name
+      revalued_after: event.prev_through
+      state: "'active'"
