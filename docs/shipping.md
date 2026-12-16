@@ -33,7 +33,8 @@ On the delivery note (section Kirim lewat kurir): Cara kirim **Kurir lewat Bites
 destination postal code and the recipient's phone (from the customer), and whether to insure it (the note's value with
 VAT). Submit takes the stock out as always and, in the same submit, makes the shipment (Pengiriman kurir, `KRM-…`),
 Belum dipesan, with the note's courier and service as the first pick and the sender copied from the location. Nothing
-goes to Biteship yet. The parcel goes as one package of that weight.
+goes to Biteship yet. The parcel goes as one package of that weight, or, when the note was packed with a packing slip
+(delivery 1.4), as the slip's packages, whose total weight is the note's weight ([docs/pick-and-pack.md](pick-and-pack.md)).
 
 ## Cek ongkir, then Pesan kurir
 
@@ -126,7 +127,9 @@ Biteship, `request_job`). Such shipments keep their state and go on with the web
 - **Rates are not re-checked at booking.** Pesan kurir books at Biteship's price of the moment (Ongkir) and keeps the
   rate it was picked from (Ongkir saat dipesan); a difference shows on the shipment, nothing is refused.
 - No cash on delivery: the money a courier collects would need its own settlement and journal.
-- One package per note; per-line weights and box sizes are not sent.
+- One package per note unless the note has a packing slip (shipping 1.2): then one Biteship item per package with its
+  weight and size, the note's value split by weight ([docs/pick-and-pack.md](pick-and-pack.md)). Per-line weights are not
+  sent.
 - The cost is recorded on the shipment only; it is not posted to the books.
 
 Tests: `tests/day_one_shipping.py` (in `tests/day_one.py --site demo-grosir`: no Biteship key, webhooks fed to the

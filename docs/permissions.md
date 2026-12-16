@@ -112,7 +112,10 @@ masters (`item`, `item_category`, `uom`, `outlet`, `user`: r).
 | sales_return | all | r p | all | | r p |
 | order_fulfilment (every field read_only; written by the delivery flows of whoever submits; warehouse_staff: r w) | r c w e | r c w e | r c w e | | r c w |
 | return_credit (credited value of a sales return; opened by the return's flow, written by the payment flows) | r c w e | r c w e | r c w | | |
-| delivery_guard (never stored; a flow's refusal of a cancel or submit) | c | c | c | | |
+| delivery_guard (never stored; a flow's refusal of a cancel or submit) | c | c | c | | c (and warehouse_staff: c; delivery 1.4, the packing slip check at submit) |
+| pick_list (delivery 1.4; warehouse_staff: r c w d s p) | all | | all | | r |
+| packing_slip (delivery 1.4; warehouse_staff: r c w d p) | r c w d e p | | r c w d e p | | r |
+| pick_bin (delivery 1.4; warehouse_staff: r c w d) | r | | r c w d e i | | |
 | bom | | | r c w d e p | r p | |
 | production_stage | | | r c w d e | r | |
 | work_order | | | all | r p | |

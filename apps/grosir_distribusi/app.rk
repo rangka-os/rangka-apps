@@ -4,9 +4,10 @@
 # delivers with a delivery note (stock out), invoices go out with PPN, giro is followed to the bank, a bounced giro
 # opens the invoices again, and AR is read per salesman. A delivery note can go by courier through Biteship (module
 # shipping, 1.2): a shipment on submit, Biteship's rates and the booking from its Cek ongkir and Pesan kurir buttons
-# (shipping 1.1), followed to delivered, with a parcel label.
+# (shipping 1.1), followed to delivered, with a parcel label. 1.3: pick lists for several orders at once (lines by bin,
+# lots by FEFO) and packing slips whose packages go to Biteship (delivery 1.4, shipping 1.2; docs/pick-and-pack.md).
 name: grosir_distribusi
-version: 1.2.0
+version: 1.3.0
 title: {id: Grosir dan distribusi, en: Wholesale distribution}
 label: {id: Rangka Grosir Distribusi, en: Rangka Wholesale Distribution}
 summary:
@@ -27,8 +28,8 @@ modules:
   payments: ^1.0
   procurement: ^1.0
   distribution: ^1.0
-  delivery: ^1.3
-  shipping: ^1.0
+  delivery: ^1.4
+  shipping: ^1.2
   bank_statement: ^1.0
 optional: {commission: ^1.0}
 dashboards: [grosir_overview, grosir_ar, gudang_harian, salesman_harian]
@@ -39,7 +40,7 @@ menu:
   - group: {id: Penjualan}
     items: [customer_order, sales_invoice, payment, giro, bank_transaction, qris_settlement, bank_account]
   - group: {id: Pengiriman}
-    items: [delivery_note, shipment, sales_return, order_fulfilment, return_credit, shipping_origin]
+    items: [pick_list, packing_slip, delivery_note, shipment, sales_return, order_fulfilment, return_credit, shipping_origin, pick_bin]
   - group: {id: Gudang}
     items: [stock_balance, stock_lot_balance, stock_expiry, serial_no, stock_move, stock_layer, stock_valuation, stock_request, stock_transfer, stock_transfer_receipt, stock_count, stock_adjustment, stock_setting, item_valuation]
   - group: {id: Pembelian}
