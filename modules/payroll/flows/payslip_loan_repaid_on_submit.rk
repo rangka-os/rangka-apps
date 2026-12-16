@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: payslip_loan_repaid_on_submit
+label: {id: Sisa pinjaman berkurang saat slip diajukan}
+# The loan the slip repays: its balance's repaid_total and paid_count are the sum and the count of the deductions of the
+# submitted slips that link it (this one included), recomputed, never added to, so a retried submit cannot count twice.
+# payslip_loan_guard refuses the submit first when that sum would pass the loan. The balance's state turns closed when
+# the sum reaches the loan.
+on: payslip.submitted
+if: event.employee_loan != ''
+steps:
+  - find: employee_loan_balance
+    where: employee_loan == event.employee_loan
+    as: bal
+  - if: bal != null
+    find_all: payslip
+    where: employee_loan == event.employee_loan && docstatus == 1 && name != event.name
+    as: others
+  - if: bal != null
+    update: bal
+    set:
+      repaid_total: "others.map(p, p.loan_deduction).sum() + event.loan_deduction"
+      paid_count: "others.filter(p, p.loan_deduction > 0).size() + (event.loan_deduction > 0 ? 1 : 0)"

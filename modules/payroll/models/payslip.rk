@@ -186,6 +186,12 @@ fields:
   # against its receipt is not a reward for work). At submit it must still equal the claims due (claim_settlement_on_payslip_submit),
   # which are then marked paid by this slip; a cancel releases them.
   - {name: reimbursement, type: currency, label: {id: Penggantian biaya (tidak kena pajak), en: Expense reimbursement (untaxed)}, default: '0'}
+  # Employee loan (payroll 2.11, rangka-apps#173): the installment this slip repays of the worker's open loan, apart from
+  # the kasbon so both can be repaid on one slip. The slip-making flows fill it with the balance's next_installment (the
+  # last month takes the remainder); editable while the slip is a draft. A deduction, not a wage: outside cash_gross,
+  # so PPh 21 and BPJS do not change, only net_pay. 0 (no loan) leaves every amount as before.
+  - {name: employee_loan, type: link, to: employee_loan, label: {id: Pinjaman yang dipotong, en: Employee loan repaid}, depends_on: "employee_loan != '' || loan_deduction > 0"}
+  - {name: loan_deduction, type: currency, label: {id: Cicilan pinjaman karyawan, en: Loan installment}, default: '0'}
   - name: ptkp_status
     hidden_for: [cashier, collector, course_admin, employee, field_sales, field_worker, head_office, instructor, kitchen, outlet_staff, outlet_supervisor, purchasing_manager, rental_staff, sales_manager, sales_rep, service_staff, site_supervisor, warehouse_staff]
     type: select
@@ -401,15 +407,15 @@ fields:
   - name: total_deduction
     type: currency
     label: {id: Jumlah potongan, en: Total deductions}
-    compute: employee_bpjs + pph21 + other_deduction
+    compute: employee_bpjs + pph21 + other_deduction + loan_deduction
   # The reimbursement is added after the deductions: it is paid with the salary, never taxed (rangka-apps#117). This is
   # the one amount the employee receives and the salary transfer list pays: after BPJS, PPh 21 and the kasbon
   # installment, with the reimbursement included.
   - name: net_pay
     type: currency
     label: {id: Gaji bersih diterima, en: Net pay received}
-    help: {id: 'Yang ditransfer ke karyawan: sudah dipotong BPJS, PPh 21 dan kasbon, sudah ditambah penggantian biaya'}
-    compute: cash_gross - employee_bpjs - pph21 - other_deduction + reimbursement
+    help: {id: 'Yang ditransfer ke karyawan: sudah dipotong BPJS, PPh 21, kasbon dan cicilan pinjaman, sudah ditambah penggantian biaya'}
+    compute: cash_gross - employee_bpjs - pph21 - other_deduction - loan_deduction + reimbursement
     in_list: true
   - name: employer_cost
     hidden_for: [cashier, collector, course_admin, employee, field_sales, field_worker, head_office, instructor, kitchen, outlet_staff, outlet_supervisor, purchasing_manager, rental_staff, sales_manager, sales_rep, service_staff, site_supervisor, warehouse_staff]
@@ -476,6 +482,15 @@ rules:
     on: save
     check: cash_advance == '' || (cash_advance.worker == profile.worker && cash_advance.docstatus == 1 && other_deduction > 0)
     message: {id: 'Kasbon yang dipotong harus milik pekerja ini, sudah diajukan, dan potongannya diisi'}
+  # employee loans (payroll 2.11): a whole-rupiah installment that names the worker's submitted loan
+  - name: loan_deduction_valid
+    on: save
+    check: loan_deduction >= 0 && loan_deduction == round(loan_deduction) && (loan_deduction == 0 || employee_loan != '')
+    message: {id: 'Cicilan pinjaman rupiah bulat, tidak negatif, dan menyebut pinjamannya'}
+  - name: loan_of_worker
+    on: save
+    check: employee_loan == '' || (employee_loan.worker == profile.worker && employee_loan.docstatus == 1 && loan_deduction > 0)
+    message: {id: 'Pinjaman yang dipotong harus milik pekerja ini, sudah diajukan, dan cicilannya diisi'}
   - name: same_tax_month
     on: save
     check: tax_year == payroll_run.tax_year && tax_month == payroll_run.tax_month
@@ -524,7 +539,7 @@ views:
       - section: {id: Kehadiran dan upah}
         columns:
           - [pay_basis, employment, days, leave_days, unpaid_days, late_min_total, day_rate, monthly_salary, fixed_allowance, daily_allowance]
-          - [overtime_hours, overtime_days, overtime_rate, thr_tenure_months, other_income, piece_income, other_deduction, cash_advance, open_advance]
+          - [overtime_hours, overtime_days, overtime_rate, thr_tenure_months, other_income, piece_income, other_deduction, cash_advance, open_advance, loan_deduction, employee_loan]
       - section: {id: Hari libur masuk kerja}
         columns:
           - [holiday_overtime_days]

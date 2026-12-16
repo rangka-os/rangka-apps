@@ -48,6 +48,7 @@
   {{if .Doc.kes_employee}}<tr><td>BPJS Kesehatan 1%</td><td class="num">{{rupiah .Doc.kes_employee}}</td></tr>{{end}}
   <tr><td>PPh 21{{if .Doc.ter_daily}} (TER harian){{else if .Doc.last_month}} (hitung tahunan){{end}}</td><td class="num">{{rupiah .Doc.pph21}}</td></tr>
   {{if .Doc.other_deduction}}<tr><td>Potongan lain{{if .Doc.cash_advance}} (kasbon {{.Doc.cash_advance}}){{end}}</td><td class="num">{{rupiah .Doc.other_deduction}}</td></tr>{{end}}
+  {{if .Doc.loan_deduction}}<tr><td>Cicilan pinjaman {{.Doc.employee_loan}}</td><td class="num">{{rupiah .Doc.loan_deduction}}</td></tr>{{end}}
   <tr class="total"><td>Jumlah potongan</td><td class="num">{{rupiah .Doc.total_deduction}}</td></tr>
   </tbody>
 </table>

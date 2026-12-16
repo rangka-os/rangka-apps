@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: employee_loan_balance_on_submit
+label: {id: Sisa pinjaman karyawan dicatat}
+# A submitted employee loan gets its balance record (employee_loan_balance), kept by the slip flows from then on. An
+# amended loan is a new document with a new balance; the cancelled one keeps its own, marked cancelled.
+on: employee_loan.submitted
+steps:
+  - create: employee_loan_balance
+    set:
+      employee_loan: event.name
+      worker: event.worker
+      employee: event.employee
+      loan_date: event.loan_date
+      amount: event.amount
+      months: event.months
+      installment: event.installment

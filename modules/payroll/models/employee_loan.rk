@@ -1,0 +1,100 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+name: employee_loan
+label: {id: Pinjaman karyawan, en: Employee loan}
+icon: hand-coin-line
+is_submittable: true
+naming: PJK-{YYYY}-{#####}
+title_field: worker
+# Money the business lends a worker over a fixed number of months, repaid from the monthly slips (rangka-apps#173,
+# payroll 2.11). Apart from the kasbon (cash_advance): a kasbon is a small advance on the next wages with an installment
+# the worker picks, a loan is a larger sum agreed for a term (motor, school fees, a family need), always interest-free
+# like the kasbon, so it stays a receivable (1-1350 Piutang pinjaman karyawan) and never a credit product.
+#
+# Submitting it is paying it out: Dr 1-1350 / Cr Kas or Bank (accounting module). The installment is amount / months
+# rounded down to the rupiah; the last month takes what is left (last_installment), so the months add up to the amount
+# exactly. The slip-making flows put the next installment on each new slip (payslip.loan_deduction with the link
+# employee_loan), read from employee_loan_balance, which keeps what was repaid (a submitted loan cannot change). The
+# payroll close credits 1-1350 with the run's loan deductions, so the receivable reaches 0 with the last slip.
+#
+# One open loan per worker (employee_loan_open_guard): a slip repays one loan, and one kasbon beside it. A loan cannot
+# be cancelled while a submitted slip repays it (employee_loan_cancel_guard); the live slips never deduct more than the
+# loan (payslip_loan_guard). Finance gives loans; a site that wants a second person above an amount adds an approvals:
+# policy in custom/employee_loan.rk (contract 0007 §1). Rules and sources: docs/payroll.md, docs/hr-lifecycle.md.
+permissions:
+  - {role: finance_manager, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+  # the recap flow of a client run reads the loan's balance and the link check reads the loan (payslip_from_recap runs
+  # as the project admin)
+  - {role: project_admin, read: true}
+  # Every employee whatever their role reads their own loans (member grant, rangka-os contract 0074).
+  - {role: member, read: true, if: "employee == user.name"}
+fields:
+  - name: worker
+    type: link
+    to: worker
+    label: {id: Tenaga kerja}
+    required: true
+    in_list: true
+  # The worker's employee record: who reads the loan and its balance on their phone.
+  - name: employee
+    type: link
+    to: user
+    label: {id: Karyawan, en: Employee}
+    compute: worker.employee
+  - name: loan_date
+    type: date
+    label: {id: Tanggal pinjaman, en: Loan date}
+    required: true
+    default: today()
+    in_list: true
+  - name: amount
+    type: currency
+    label: {id: Jumlah pinjaman, en: Amount}
+    required: true
+    in_list: true
+  - name: months
+    type: int
+    label: {id: Lama cicilan (bulan), en: Term (months)}
+    required: true
+    default: '12'
+    in_list: true
+  # amount / months rounded down for whole rupiah (the floor of a non-negative x written round(x - 0.5), as in
+  # cash_advance.rk); the last month takes the rest.
+  - name: installment
+    type: currency
+    label: {id: Cicilan per bulan, en: Monthly installment}
+    compute: "months > 0 ? round(amount * 1.0 / months - 0.5) : 0"
+  - name: last_installment
+    type: currency
+    label: {id: Cicilan bulan terakhir, en: Last installment}
+    compute: "months > 0 ? amount - round(amount * 1.0 / months - 0.5) * (months - 1) : 0"
+  - name: method
+    type: select
+    label: {id: Dibayar dari}
+    default: "'bank'"
+    options:
+      - {value: cash, label: {id: Kas}}
+      - {value: bank, label: {id: Bank}}
+  - name: purpose
+    type: text
+    label: {id: Keperluan, en: Purpose}
+rules:
+  - name: amount_positive
+    on: save
+    check: amount > 0 && amount == round(amount)
+    message: {id: Jumlah pinjaman harus rupiah bulat lebih dari 0}
+  # at most five years of installments, and at least one rupiah a month
+  - name: months_range
+    on: save
+    check: months >= 1 && months <= 60 && amount >= months
+    message: {id: 'Lama cicilan 1 sampai 60 bulan, dan cicilannya paling sedikit Rp 1 per bulan'}
+views:
+  list:
+    columns: [name, loan_date, worker, amount, months, installment, status]
+    filters: [worker]
+    sort: -loan_date
+  form:
+    layout:
+      - section: {id: Pinjaman karyawan}
+        columns:
+          - [worker, loan_date, amount, months]
+          - [installment, last_installment, method, purpose]

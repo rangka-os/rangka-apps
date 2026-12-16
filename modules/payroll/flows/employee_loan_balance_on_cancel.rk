@@ -1,0 +1,14 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: employee_loan_balance_on_cancel
+label: {id: Sisa pinjaman ditutup saat pinjaman dibatalkan}
+# A loan can only be cancelled while no submitted slip repays it (employee_loan_cancel_guard), so nothing was repaid:
+# its balance is marked cancelled (a flow does not delete).
+on: employee_loan.cancelled
+steps:
+  - find: employee_loan_balance
+    where: employee_loan == event.name
+    as: bal
+  - if: bal != null
+    update: bal
+    set:
+      cancelled: 'true'

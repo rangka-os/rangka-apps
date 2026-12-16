@@ -49,6 +49,12 @@ steps:
     where: worker == event.worker && !cancelled && installment > 0 && repaid_total < amount
     sort: advance_date
     as: bal
+  # The open employee loan (payroll 2.11, rangka-apps#173; at most one, employee_loan_open_guard): the slip deducts its
+  # next installment (the last month takes the remainder).
+  - find_all: employee_loan_balance
+    where: worker == event.worker && !cancelled && repaid_total < amount
+    sort: loan_date
+    as: loans
   # Expense claims of the employee to be paid with salary and not paid yet (module reimbursement, rangka-apps#117).
   - if: "app_installed('reimbursement') && event.employee != ''"
     then:
@@ -80,3 +86,6 @@ steps:
       cash_advance: "event.cash_advance == '' && event.other_deduction == 0 && size(bal) > 0 ? bal[0].cash_advance : event.cash_advance"
       other_deduction: "event.cash_advance == '' && event.other_deduction == 0 && size(bal) > 0 ? (bal[0].installment < bal[0].remaining ? bal[0].installment : bal[0].remaining) : event.other_deduction"
       reimbursement: "event.reimbursement == 0 ? claims.map(c, c.amount).sum() : event.reimbursement"
+      # only where finance typed nothing, as for the kasbon
+      employee_loan: "event.employee_loan == '' && event.loan_deduction == 0 && size(loans) > 0 ? loans[0].employee_loan : event.employee_loan"
+      loan_deduction: "event.employee_loan == '' && event.loan_deduction == 0 && size(loans) > 0 ? loans[0].next_installment : event.loan_deduction"

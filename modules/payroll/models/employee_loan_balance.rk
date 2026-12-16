@@ -1,0 +1,66 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+name: employee_loan_balance
+label: {id: Sisa pinjaman karyawan, en: Employee loan balance}
+icon: wallet
+naming: SPJ-{######}
+title_field: employee_loan
+# What is left of one submitted employee loan (rangka-apps#173). A submitted employee_loan cannot change (contract
+# 0022), so its repayment is kept here: made by flow employee_loan_balance_on_submit, repaid_total and paid_count
+# recomputed from the submitted slips that link the loan by payslip_loan_repaid_on_submit and _on_cancel (never added
+# to, so a retried submit cannot count twice), cancelled by employee_loan_balance_on_cancel. Nobody types it.
+# next_installment is what the next slip deducts: the loan's installment, or everything left once the slips have repaid
+# months - 1 installments or less than one installment is left, so the last month takes the remainder and the balance
+# closes at 0.
+permissions:
+  # finance's slip submits and cancels keep it (flows run as the person acting)
+  - {role: finance_manager, read: true, create: true, write: true, export: true}
+  - {role: head_office, read: true, export: true}
+  # the recap flow of a client run reads it when it drafts a slip (payslip_from_recap runs as the project admin)
+  - {role: project_admin, read: true}
+  # what is left of their own loan: every employee whatever their role (member grant, rangka-os contract 0074)
+  - {role: member, read: true, if: "employee == user.name"}
+fields:
+  - name: employee_loan
+    type: link
+    to: employee_loan
+    label: {id: Pinjaman karyawan, en: Employee loan}
+    required: true
+    unique: true
+    read_only: true
+    in_list: true
+  - {name: worker, type: link, to: worker, label: {id: Tenaga kerja}, read_only: true, in_list: true}
+  - {name: employee, type: link, to: user, label: {id: Karyawan, en: Employee}, read_only: true}
+  - {name: loan_date, type: date, label: {id: Tanggal pinjaman}, read_only: true}
+  - {name: amount, type: currency, label: {id: Jumlah pinjaman}, default: '0', read_only: true, in_list: true}
+  - {name: months, type: int, label: {id: Lama cicilan (bulan)}, default: '0', read_only: true}
+  - {name: installment, type: currency, label: {id: Cicilan per bulan}, default: '0', read_only: true}
+  - {name: repaid_total, type: currency, label: {id: Sudah dipotong, en: Repaid}, default: '0', read_only: true, in_list: true}
+  # submitted slips with a deduction for this loan
+  - {name: paid_count, type: int, label: {id: Sudah dipotong (kali), en: Installments paid}, default: '0', read_only: true}
+  - {name: cancelled, type: check, label: {id: Pinjaman dibatalkan}, default: 'false', read_only: true}
+  - name: remaining
+    type: currency
+    label: {id: Sisa, en: Remaining}
+    compute: "cancelled ? 0 : amount - repaid_total"
+    in_list: true
+  - name: next_installment
+    type: currency
+    label: {id: Cicilan berikutnya, en: Next installment}
+    compute: >-
+      cancelled || amount - repaid_total <= 0 ? 0
+      : (paid_count >= months - 1 || amount - repaid_total < installment ? amount - repaid_total : installment)
+  - name: state
+    type: select
+    label: {id: Status pinjaman, en: State}
+    compute: "cancelled ? 'cancelled' : (repaid_total >= amount ? 'closed' : 'open')"
+    in_list: true
+    chip: true
+    options:
+      - {value: open, label: {id: Belum lunas, en: Open}, tone: info}
+      - {value: closed, label: {id: Lunas, en: Closed}, tone: ok}
+      - {value: cancelled, label: {id: Dibatalkan, en: Cancelled}, tone: muted}
+views:
+  list:
+    columns: [employee_loan, worker, amount, repaid_total, remaining, next_installment, state]
+    filters: [worker, state]
+    sort: -loan_date

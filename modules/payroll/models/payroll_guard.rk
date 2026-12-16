@@ -38,6 +38,10 @@ fields:
       - {value: opening_counted, label: {id: Penghasilan sebelumnya sudah dihitung}}
       - {value: leave_week, label: {id: Hari kerja per minggu beda dengan jenis cuti}}
       - {value: flow_only, label: {id: Hanya dicatat oleh sistem}}
+      # employee loans (payroll 2.11, rangka-apps#173)
+      - {value: loan_open, label: {id: Pinjaman sebelumnya belum lunas}}
+      - {value: loan_exceeded, label: {id: Potongan melebihi pinjaman}}
+      - {value: loan_repaid, label: {id: Pinjaman sudah dipotong dari gaji}}
   - name: document
     type: data
     label: {id: Dokumen}
@@ -123,3 +127,16 @@ rules:
     on: save
     check: reason != 'flow_only'
     message: {id: 'Riwayat dasar gaji dicatat otomatis saat Data gaji pekerja diubah; tidak bisa dibuat sendiri'}
+  # employee loans (payroll 2.11, rangka-apps#173)
+  - name: loan_open
+    on: save
+    check: reason != 'loan_open'
+    message: {id: 'Pekerja ini masih punya pinjaman yang belum lunas; satu pinjaman per pekerja sampai lunas'}
+  - name: loan_exceeded
+    on: save
+    check: reason != 'loan_exceeded'
+    message: {id: 'Potongan pinjaman di slip-slip yang diajukan melebihi pinjamannya, atau pinjamannya belum diajukan: kurangi potongannya'}
+  - name: loan_repaid
+    on: save
+    check: reason != 'loan_repaid'
+    message: {id: 'Pinjaman ini sudah dipotong dari slip gaji yang diajukan; batalkan slip gajinya dulu'}

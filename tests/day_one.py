@@ -3312,6 +3312,10 @@ MATRIX = {
     # what is left of a kasbon, kept by finance's slip flows; staff read their own
     "cash_advance_balance": {"finance_manager": {"read", "create", "write", "export"}, "head_office": {"read", "export"}, "project_admin": _R,
                              "employee": _R, "cashier": _R, "outlet_staff": _R, "outlet_supervisor": _R},
+    # employee loans (payroll 2.11, rangka-apps#173): finance gives them; the balance is kept by finance's slip flows;
+    # every employee reads their own (MEMBER)
+    "employee_loan": {"finance_manager": _ALL, "project_admin": _R},
+    "employee_loan_balance": {"finance_manager": {"read", "create", "write", "export"}, "head_office": {"read", "export"}, "project_admin": _R},
     # expense claims (module reimbursement): staff claim their own, the supervisor of the outlet or head office approves
     # (approvals, not a grant), finance pays (claim_payment) and with head office may cancel
     "expense_category": {"finance_manager": _CATEGORY, "head_office": _CATEGORY, "outlet_supervisor": _R, "employee": _R, "cashier": _R,
@@ -3353,7 +3357,7 @@ APPEND_ONLY = {"project_ledger", "stock_adjustment_value", "gateway_entry"}
 
 
 # Member grants (rangka-os contract 0074): every member holds them next to their own role, read-only own records here.
-MEMBER = {"payslip": _RP, "pph21_annual": _RP, "attendance_summary": _R, "staff_attendance": _R, "cash_advance": _R, "cash_advance_balance": _R,
+MEMBER = {"payslip": _RP, "pph21_annual": _RP, "attendance_summary": _R, "staff_attendance": _R, "cash_advance": _R, "cash_advance_balance": _R, "employee_loan": _R, "employee_loan_balance": _R,
           "leave_request": _R, "leave_balance": _R, "leave_profile": _R, "attendance_day": _R, "expense_claim": _R, "claim_settlement": _R, "shift_assignment": _R, "shift_swap": _R}
 
 
@@ -6141,6 +6145,7 @@ import day_one_shipping  # noqa: E402
 import day_one_payouts  # noqa: E402
 import day_one_fx_deferrals  # noqa: E402
 import day_one_pick_pack  # noqa: E402
+import day_one_hr  # noqa: E402
 day_one_grosir.bind(sys.modules[__name__])
 day_one_produksi.bind(sys.modules[__name__])
 day_one_accounting.bind(sys.modules[__name__])
@@ -6188,6 +6193,7 @@ day_one_shipping.bind(sys.modules[__name__])
 day_one_payouts.bind(sys.modules[__name__])
 day_one_fx_deferrals.bind(sys.modules[__name__])   # also the matrix rows of the month-end accounting models
 day_one_pick_pack.bind(sys.modules[__name__])
+day_one_hr.bind(sys.modules[__name__])   # demo-karyawan's employee lifecycle (rangka-apps#173)
 day_one_approval_presets.bind(sys.modules[__name__])
 
 SCENARIOS = {
@@ -6210,7 +6216,8 @@ SCENARIOS = {
 SCENARIOS["demo-whatsapp"] = day_one_whatsapp.SCENARIOS + day_one_whatsapp_order.SCENARIOS   # orders need its shift and key
 # QRIS through DOKU from Rangka Cloud and the gateway ledger: after the WhatsApp scenarios (their paid cashier receipt)
 SCENARIOS["demo-whatsapp"] += day_one_doku_hosted.SCENARIOS
-SCENARIOS["demo-karyawan"] = day_one_karyawan.SCENARIOS + day_one_commission.SCENARIOS_KARYAWAN + day_one_leave.SCENARIOS + [scenario_permissions]
+SCENARIOS["demo-karyawan"] = (day_one_karyawan.SCENARIOS + day_one_commission.SCENARIOS_KARYAWAN + day_one_leave.SCENARIOS + day_one_hr.SCENARIOS
+                              + [scenario_permissions])
 SCENARIOS["demo-salon"] = day_one_appointments.SCENARIOS + day_one_calendar_sync.SCENARIOS + [scenario_permissions]
 # module promotions on demo-jasa: the invoice promo as a new line's default discount, before the permission matrix
 _i = SCENARIOS["demo-jasa"].index(scenario_permissions)

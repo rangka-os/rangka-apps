@@ -74,6 +74,12 @@ steps:
     where: worker == event.worker && !cancelled && installment > 0 && repaid_total < amount
     sort: advance_date
     as: bal
+  # The open employee loan (payroll 2.11, rangka-apps#173): the slip deducts its next installment.
+  - if: prof != null && run != null
+    find_all: employee_loan_balance
+    where: worker == event.worker && !cancelled && repaid_total < amount
+    sort: loan_date
+    as: loans
   - if: prof != null && run != null
     find: worker
     where: name == event.worker
@@ -112,4 +118,6 @@ steps:
       open_advance: "kas.exists(k, repaid.map(p, p.cash_advance == k.name ? p.other_deduction : 0).sum() < k.amount) ? kas.filter(k, repaid.map(p, p.cash_advance == k.name ? p.other_deduction : 0).sum() < k.amount)[0].name : ''"
       cash_advance: "size(bal) > 0 ? bal[0].cash_advance : ''"
       other_deduction: "size(bal) > 0 ? (bal[0].installment < bal[0].remaining ? bal[0].installment : bal[0].remaining) : 0"
+      employee_loan: "size(loans) > 0 ? loans[0].employee_loan : ''"
+      loan_deduction: "size(loans) > 0 ? loans[0].next_installment : 0"
       reimbursement: "claims.map(c, c.amount).sum()"
