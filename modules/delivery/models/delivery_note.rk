@@ -4,6 +4,9 @@
 # it back (stock.reverse_moves). A line may not deliver more than the order still has open (order_fulfilment).
 # With module shipping, a note sent by courier (ship_by courier) books Biteship on submit; its shipment record follows
 # the parcel to delivered.
+# A note made from a pick list (delivery 1.4, flow pick_list_on_submit) names it and keeps to the lots picked for its
+# order (rules picked_lots, pick_list_live, picked_lot_fresh); a packing slip packs it into packages whose weight is the
+# parcel weight (flow packing_on_delivery_submitted checks both at submit). A note without them is checked as before.
 name: delivery_note
 label: {id: Surat jalan, en: Delivery note}
 icon: stock
@@ -30,6 +33,8 @@ fields:
   - {name: driver, type: data, label: {id: Sopir}}
   - {name: vehicle_no, type: data, label: {id: No. kendaraan}}
   - {name: ship_to, type: text, label: {id: Alamat kirim}, default: customer_order.customer.address}
+  # delivery 1.4: the pick list this note was made from (flow pick_list_on_submit); empty for a note made by hand
+  - {name: pick_list, type: link, to: pick_list, label: {id: Daftar ambil}, read_only: true, in_list: true}
   # Sent by courier through Biteship (module shipping): submit books the courier (flow shipment_on_delivery_submitted,
   # one shipment record per booking, state and waybill from Biteship's webhooks). The parcel goes as one package of
   # this weight; the courier and service are Biteship's codes (jne + reg, sicepat + reg, gojek + instant ...).
@@ -122,6 +127,21 @@ rules:
     on: save
     check: "items.map(l, items.map(x, x.item == l.item ? x.qty : 0).sum() <= fulfilment.items.map(b, b.item == l.item ? b.ordered_qty - b.delivered_qty : 0).sum() + 0.0005 ? 0 : 1).sum() == 0"
     message: {id: Jumlah kirim melebihi sisa pesanan yang belum dikirim}
+  # delivery 1.4, a note from a pick list: its lines are what was picked for its order, lot by lot (no other lot, no
+  # more than picked), the pick list is still live, and a picked lot has not expired by the delivery date (the stock
+  # block takes a picked lot even when expired, contract 0070 §5, so the check is here)
+  - name: pick_list_live
+    on: save
+    check: "pick_list == '' || pick_list.docstatus == 1"
+    message: {id: 'Daftar ambil surat jalan ini sudah dibatalkan; hapus surat jalan ini dan buat lagi dari daftar ambil yang baru'}
+  - name: picked_lots
+    on: save
+    check: "pick_list == '' || items.all(l, items.filter(x, x.item == l.item && x.lot == l.lot).map(x, x.qty).sum() <= pick_list.items.filter(p, p.customer_order == customer_order && p.item == l.item && p.lot == l.lot).map(p, p.picked_qty).sum() + 0.0005)"
+    message: {id: 'Surat jalan dari daftar ambil hanya mengirim barang dan lot yang diambil untuk pesanan ini, tidak lebih dari qty diambil'}
+  - name: picked_lot_fresh
+    on: save
+    check: "pick_list == '' || items.all(l, l.lot_expiry == '' || l.lot_expiry >= delivery_date)"
+    message: {id: 'Ada lot yang sudah kedaluwarsa pada tanggal kirim; ambil lot lain lewat daftar ambil yang baru'}
 views:
   list:
     columns: [name, delivery_date, customer, salesman, outlet, total_qty, status]
@@ -132,7 +152,7 @@ views:
       - section: {id: Surat jalan}
         columns:
           - [customer_order, customer, salesman, ship_to]
-          - [outlet, delivery_date, driver, vehicle_no]
+          - [outlet, delivery_date, driver, vehicle_no, pick_list]
       - section: {id: Kirim lewat kurir}
         columns:
           - [ship_by, courier_company, courier_service, insure]

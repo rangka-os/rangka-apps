@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Selesai diambil (submit of a pick list): one draft delivery note per order with something picked, from the pick
+# list's location, naming the pick list, one line per picked line with its lot and quantity. The note's rules keep it
+# to those lots (picked_lots, picked_lot_fresh); a person adds courier details or a packing slip and submits it, and
+# the stock leaves then, from the picked lots.
+name: pick_list_on_submit
+label: {id: Daftar ambil selesai membuat surat jalan, en: A picked list drafts its delivery notes}
+description: {id: 'Begitu daftar ambil diajukan, tiap pesanan yang barangnya diambil dapat satu surat jalan draf dengan barang dan lot yang diambil.'}
+on: pick_list.submitted
+steps:
+  - for_each: "event.orders.filter(o, event.items.exists(l, l.customer_order == o.customer_order && l.picked_qty > 0))"
+    as: o
+    do:
+      - create: delivery_note
+        set:
+          customer_order: o.customer_order
+          outlet: event.outlet
+          pick_list: event.name
+          items: "event.items.filter(l, l.customer_order == o.customer_order && l.picked_qty > 0).map(l, {'item': l.item, 'qty': l.picked_qty, 'lot': l.lot, 'uom': l.uom})"

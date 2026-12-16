@@ -13,3 +13,5 @@ fields:
   # item, the serials that leave, one per line. The lots taken are on the stock moves of this note.
   - {name: lot, type: link, to: stock_lot, label: {id: Lot}, depends_on: "item.tracking in ['lot', 'lot_expiry']", help: {id: 'Kosongkan: lot yang paling dulu kedaluwarsa dikirim'}}
   - {name: serial_nos, type: text, label: {id: Nomor seri}, depends_on: "item.tracking == 'serial'", help: {id: 'Satu nomor seri per baris'}}
+  # delivery 1.4: the lot's expiry, for the rule picked_lot_fresh of a note made from a pick list
+  - {name: lot_expiry, type: date, label: {id: Kedaluwarsa lot}, read_only: true, hidden: true, compute: "lot != '' ? lot.expiry_date : ''"}

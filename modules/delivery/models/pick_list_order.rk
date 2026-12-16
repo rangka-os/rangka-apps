@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# One customer order picked by a pick list (batch picking): Susun daftar ambil takes what the order still has open.
+name: pick_list_order
+is_child: true
+fields:
+  - {name: customer_order, type: link, to: customer_order, label: {id: Pesanan}, required: true}
+  - {name: customer, type: link, to: customer, label: {id: Pelanggan}, default: customer_order.customer, read_only: true}
+  # the order's state and its fulfilment, for the rules and the build (a rule reads a child row's own fields)
+  - {name: order_docstatus, type: int, label: {id: Status pesanan}, hidden: true, compute: "customer_order != '' ? customer_order.docstatus : 0"}
+  - {name: fulfilment, type: link, to: order_fulfilment, label: {id: Pemenuhan pesanan}, hidden: true, compute: "customer_order != '' ? customer_order.fulfilment : ''"}

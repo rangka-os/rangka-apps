@@ -1,0 +1,36 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Where an item sits in a warehouse, a van or a store: one shelf (rak) or bin code per location and item, typed by the
+# warehouse (A-01-2: aisle, rack, level, as the business numbers them). A pick list copies the code onto its lines and
+# lists them by it, so the picker walks the aisles once (docs/pick-and-pack.md). Items without a code come last.
+name: pick_bin
+label: {id: Rak barang, en: Item bin}
+icon: map-pin-line
+naming: RAK-{#####}
+title_field: bin
+permissions:
+  - {role: head_office, read: true, create: true, write: true, delete: true, export: true, import: true}
+  - {role: sales_manager, read: true}
+  - {role: warehouse_staff, read: true, create: true, write: true, delete: true}
+fields:
+  - {name: outlet, type: link, to: outlet, label: {id: Lokasi}, help: {id: 'Gudang, mobil kanvas, atau toko'}, required: true, in_list: true}
+  - {name: item, type: link, to: item, label: {id: Barang}, required: true, in_list: true}
+  - {name: bin, type: data, label: {id: Kode rak}, help: {id: 'Misalnya A-01-2 (lorong, rak, tingkat); daftar ambil diurutkan menurut kode ini'}, required: true, max_length: 40, in_list: true}
+  # one code per location and item
+  - {name: bin_key, type: data, label: {id: Kunci rak}, hidden: true, unique: true, compute: "outlet + '/' + item"}
+  - {name: notes, type: text, label: {id: Catatan}}
+rules:
+  - name: bin_trimmed
+    on: save
+    check: "bin.trim() == bin && bin != ''"
+    message: {id: 'Kode rak tanpa spasi di awal atau akhir'}
+views:
+  list:
+    columns: [bin, item, outlet]
+    filters: [outlet, item]
+    sort: bin
+  form:
+    layout:
+      - section: {id: Rak barang}
+        columns:
+          - [outlet, item]
+          - [bin, notes]

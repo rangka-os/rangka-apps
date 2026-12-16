@@ -1,0 +1,90 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Susun daftar ambil (flow action susun on a draft pick list): the lines to pick for every order of the list, rebuilt
+# from scratch on each press.
+# - What each order still has open: per item of its order_fulfilment, ordered minus delivered, in the order of the
+#   list and of the order's items.
+# - Lots by FEFO as a delivery note takes them (rangka-os contract 0070 §5): the location's lot balances with stock,
+#   earliest expiry first, no expiry last, then the oldest lot (its number LOT-#####). Lots expired on the pick date
+#   are skipped. The orders are served one after the other from the same lots, so two orders never get the same unit.
+# - What the fresh lots do not cover (and every item that is not tracked by lot) is one line without a lot; for a lot
+#   item it is flagged short.
+# - Lines in bin order (pick_bin of the location; items without a bin last), then item, then FEFO, then the order.
+# picked_qty starts at the line's qty. Nothing is reserved: another pick list or a delivery note made before this one
+# is submitted may take the same lots (docs/pick-and-pack.md, limits).
+name: pick_list_build
+label: {id: Susun daftar ambil dari pesanan, en: Build a pick list from its orders}
+description: {id: 'Mengisi barang yang masih harus dikirim dari pesanan-pesanan di daftar ambil: lot yang paling dulu kedaluwarsa lebih dulu, lot kedaluwarsa dilewati, diurutkan menurut rak.'}
+steps:
+  - {find: pick_list, where: name == event.name, as: pl}
+  - return: "'Daftar ambil yang sudah diajukan tidak disusun ulang'"
+    if: pl == null || pl.docstatus != 0
+  # what each order still has open, in list order; k numbers the demand lines
+  - set:
+      demand: '[]'
+  - for_each: pl.orders
+    as: o
+    do:
+      - {find: order_fulfilment, where: "name == o.fulfilment", as: f}
+      - for_each: "f != null ? f.items.filter(b, b.ordered_qty - b.delivered_qty > 0.0005) : []"
+        as: b
+        do:
+          - set:
+              demand: "demand + [{'k': size(demand), 'order': o.customer_order, 'item': b.item, 'q': b.ordered_qty - b.delivered_qty}]"
+  - find_all: stock_lot_balance
+    where: "outlet == pl.outlet && item in demand.map(d, d.item) && lot != '' && qty > 0"
+    as: lb
+  - find_all: pick_bin
+    where: "outlet == pl.outlet && item in demand.map(d, d.item)"
+    as: bins
+  - find_all: item
+    where: "name in demand.map(d, d.item) && tracking in ['lot', 'lot_expiry']"
+    as: tracked
+  - set:
+      fresh: "lb.filter(l, l.expiry_date == '' || l.expiry_date >= pl.pick_date)"
+      expired: "lb.filter(l, l.expiry_date != '' && l.expiry_date < pl.pick_date).map(l, l.lot)"
+      lot_items: "tracked.map(i, i.name)"
+  # each fresh lot's place in its item's FEFO queue (s: the quantity of the lots before it), each demand line's place
+  # in its item's queue of orders
+  - set:
+      lots: >-
+        fresh.map(l, {'lot': l.lot, 'item': l.item, 'exp': l.expiry_date, 'q': l.qty,
+        's': fresh.filter(x, x.item == l.item && ((x.expiry_date != '' && (l.expiry_date == '' || x.expiry_date < l.expiry_date))
+        || (x.expiry_date == l.expiry_date && x.lot < l.lot))).map(x, x.qty).sum()})
+      dem: >-
+        demand.map(d, {'k': d.k, 'order': d.order, 'item': d.item, 'q': d.q,
+        's': demand.filter(x, x.item == d.item && x.k < d.k).map(x, x.q).sum(),
+        'bin': bins.exists(b, b.item == d.item) ? bins.filter(b, b.item == d.item)[0].bin : ''})
+  # a line per order and lot where the two queues overlap, and the part past the item's fresh lots without a lot
+  - set:
+      lines: '[]'
+  - for_each: dem
+    as: d
+    do:
+      - set:
+          lines: >-
+            lines + lots.filter(l, l.item == d.item && min(d.s + d.q, l.s + l.q) - max(d.s, l.s) > 0.0005).map(l,
+            {'order': d.order, 'item': d.item, 'lot': l.lot, 'q': min(d.s + d.q, l.s + l.q) - max(d.s, l.s), 'short': false, 'bin': d.bin,
+            'key': (d.bin == '' ? '1' : '0' + d.bin) + ' ' + d.item + ' ' + (l.exp == '' ? '1' : '0' + l.exp) + ' 0' + l.lot + ' ' + string(1000000 + d.k)})
+            + (d.s + d.q - max(d.s, lots.filter(l, l.item == d.item).map(l, l.q).sum()) > 0.0005
+            ? [{'order': d.order, 'item': d.item, 'lot': '', 'q': d.s + d.q - max(d.s, lots.filter(l, l.item == d.item).map(l, l.q).sum()),
+            'short': d.item in lot_items, 'bin': d.bin,
+            'key': (d.bin == '' ? '1' : '0' + d.bin) + ' ' + d.item + ' 1 1 ' + string(1000000 + d.k)}] : [])
+  # in bin order: each line goes in after the lines whose key is not greater
+  - set:
+      sorted: '[]'
+  - for_each: lines
+    as: x
+    do:
+      - set:
+          sorted: "sorted.filter(y, y.key <= x.key) + [x] + sorted.filter(y, y.key > x.key)"
+  - update: pl
+    set:
+      items: "sorted.map(x, {'bin': x.bin, 'item': x.item, 'customer_order': x.order, 'lot': x.lot, 'qty': x.q, 'picked_qty': x.q, 'short': x.short})"
+  - find_all: stock_lot
+    where: "name in expired"
+    as: skipped
+  - return: >-
+      size(sorted) == 0 ? 'Tidak ada barang yang masih harus dikirim dari pesanan-pesanan ini'
+      : 'Daftar ambil: ' + string(size(sorted)) + ' baris dari ' + string(size(pl.orders)) + ' pesanan'
+      + (sorted.exists(x, x.short) ? ', ' + string(sorted.filter(x, x.short).size()) + ' baris tanpa lot karena stok lot kurang' : '')
+      + (size(skipped) > 0 ? '; lot kedaluwarsa dilewati: ' + skipped.map(l, l.lot_no).join(', ') : '')

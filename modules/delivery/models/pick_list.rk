@@ -1,0 +1,92 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Daftar ambil: one walk through a warehouse for several customer orders at once (batch picking). The warehouse lists
+# the submitted orders and presses Susun daftar ambil (flow pick_list_build): one line per order, item and lot for what
+# each order still has open, lots proposed by FEFO as a delivery note takes them (rangka-os contract 0070 §5: earliest
+# expiry first, then the oldest lot; expired lots are skipped), the orders served in list order from the same lots, the
+# lines in bin order (pick_bin) so the picker walks the aisles once. What no fresh lot covers is a line without a lot,
+# flagged short. The picker writes what was taken (picked_qty) and may swap a lot for another of the item, never an
+# expired one. Submit (Selesai diambil) makes one draft delivery note per order with the picked lines and their lots
+# (flow pick_list_on_submit); the note keeps to those lots (delivery_note rules picked_lots and picked_lot_fresh).
+# Nothing here moves stock: the delivery note does. docs/pick-and-pack.md.
+name: pick_list
+label: {id: Daftar ambil barang, en: Pick list}
+icon: list-check-2
+is_submittable: true
+naming: PL-{YYYY}-{#####}
+title_field: outlet
+permissions:
+  - {role: head_office, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+  - {role: sales_manager, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+  # the warehouse picks and submits; cancelling is head office's or the sales manager's, as for delivery notes
+  - {role: warehouse_staff, read: true, create: true, write: true, delete: true, submit: true, print: true}
+  # a salesman's delivery note from a pick list reads the pick list's lines in its rules
+  - {role: field_sales, read: true}
+fields:
+  - {name: outlet, type: link, to: outlet, label: {id: Diambil dari}, help: {id: 'Gudang, mobil kanvas, atau toko'}, required: true, in_list: true}
+  - {name: pick_date, type: date, label: {id: Tanggal ambil}, default: today(), required: true, in_list: true}
+  - {name: picker, type: data, label: {id: Pengambil barang}, in_list: true}
+  - {name: orders, type: table, of: pick_list_order, label: {id: Pesanan}, min_rows: 1}
+  - {name: items, type: table, of: pick_list_item, label: {id: Barang diambil}}
+  - {name: order_count, type: int, label: {id: Jumlah pesanan}, compute: size(orders), in_list: true}
+  - {name: total_qty, type: float, label: {id: Total qty diminta}, compute: "items.map(i, i.qty).sum()"}
+  - {name: picked_total, type: float, label: {id: Total qty diambil}, compute: "items.map(i, i.picked_qty).sum()", in_list: true}
+  - {name: short_lines, type: int, label: {id: Baris tanpa lot}, compute: "items.filter(i, i.short).size()"}
+  - {name: notes, type: text, label: {id: Catatan}}
+actions:
+  - name: susun
+    label: {id: Susun daftar ambil, en: Build pick list}
+    description: {id: 'Mengisi barang yang masih harus dikirim dari pesanan-pesanan di daftar ini, lot yang paling dulu kedaluwarsa lebih dulu, diurutkan menurut rak.'}
+    icon: list-check-2
+    flow: pick_list_build
+    if: docstatus == 0
+rules:
+  - name: ships_from_stock
+    on: save
+    check: "outlet.location_type in ['', 'store', 'warehouse', 'vehicle']"
+    message: {id: 'Barang diambil dari gudang, mobil kanvas, atau toko; bukan dari ruang barang rusak atau ruang produksi'}
+  - name: orders_submitted
+    on: save
+    check: "orders.all(o, o.order_docstatus == 1)"
+    message: {id: 'Daftar ambil hanya untuk pesanan yang sudah diajukan'}
+  - name: orders_once
+    on: save
+    check: "orders.all(o, orders.filter(x, x.customer_order == o.customer_order).size() == 1)"
+    message: {id: 'Satu pesanan cukup sekali di daftar ambil'}
+  - name: lines_on_orders
+    on: save
+    check: "items.all(l, orders.exists(o, o.customer_order == l.customer_order))"
+    message: {id: 'Ada barang untuk pesanan yang tidak ada di daftar ini; tekan Susun daftar ambil lagi'}
+  - name: picked_within
+    on: save
+    check: "items.all(l, l.picked_qty >= 0 && l.picked_qty <= l.qty + 0.0005)"
+    message: {id: 'Qty diambil 0 sampai qty diminta'}
+  - name: lot_of_item
+    on: save
+    check: "items.all(l, l.lot == '' || l.lot_item == l.item)"
+    message: {id: 'Lot yang dipilih bukan lot barang itu'}
+  # rangka-os contract 0070: an expired lot never leaves for a customer from a pick list
+  - name: lot_not_expired
+    on: save
+    check: "items.all(l, l.expiry_date == '' || l.expiry_date >= pick_date)"
+    message: {id: 'Lot yang sudah kedaluwarsa tidak boleh diambil untuk pelanggan; pilih lot lain atau tekan Susun daftar ambil lagi'}
+  - name: something_picked
+    on: submit
+    check: "items.exists(l, l.picked_qty > 0)"
+    message: {id: 'Belum ada barang yang diambil; tekan Susun daftar ambil dan isi qty diambil'}
+views:
+  list:
+    columns: [name, pick_date, outlet, picker, order_count, picked_total, status]
+    filters: [outlet]
+    sort: -pick_date
+  form:
+    layout:
+      - section: {id: Daftar ambil}
+        columns:
+          - [outlet, pick_date, picker]
+          - [order_count, total_qty, picked_total, short_lines]
+      - section: {id: Pesanan}
+        fields: [orders]
+      - section: {id: Barang diambil}
+        fields: [items]
+      - section: {id: Catatan}
+        fields: [notes]

@@ -1,0 +1,52 @@
+{{define "style"}}
+.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 6mm; padding-bottom: 4mm; margin-bottom: 5mm; border-bottom: 1px solid #1C1917; }
+.head h1 { font-size: 1.6em; margin: 0; }
+.head .no { font-size: 1.1em; font-weight: 600; margin-top: 1mm; }
+.box { min-width: 62mm; padding: 3mm 4mm; border: 1px solid #D6D3D1; border-radius: 2mm; background: #F5F5F4; }
+.box .k { color: #57534E; }
+.box .v { font-size: 1.15em; font-weight: 600; }
+.items th { border-bottom: 1px solid #1C1917; color: #57534E; font-weight: 600; font-size: 0.9em; }
+.items td.bin { font-weight: 700; white-space: nowrap; }
+.items td.qty { font-size: 1.1em; font-weight: 600; }
+.items td.check { width: 14mm; }
+.num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.short { font-size: 0.85em; font-weight: 600; }
+.sign { display: flex; gap: 6mm; margin-top: 10mm; break-inside: avoid; }
+.sign > div { flex: 1; text-align: center; }
+.sign .space { height: 18mm; border-bottom: 1px solid #1C1917; margin-bottom: 1.5mm; }
+{{end}}
+{{- $ds := printf "%v" .Doc.docstatus -}}
+<div class="head">
+  <div>
+    <h1>Daftar ambil barang</h1>
+    <div class="no">{{.Doc.name}}</div>
+    <div class="muted">{{if eq $ds "0"}}Draf{{else if eq $ds "2"}}Batal{{else}}Selesai diambil{{end}}</div>
+  </div>
+  <div class="box">
+    <div class="k">Diambil dari</div>
+    <div class="v">{{with .Links.outlet.outlet_name}}{{.}}{{else}}{{.Doc.outlet}}{{end}}</div>
+    <div class="k">{{date .Doc.pick_date "long"}}{{with .Doc.picker}} · {{.}}{{end}}</div>
+  </div>
+</div>
+<table class="items">
+  <thead><tr><th>Rak</th><th>Barang</th><th>Lot</th><th>Kedaluwarsa</th><th>Pesanan</th><th class="num">Qty</th><th>Satuan</th><th>Diambil</th></tr></thead>
+  <tbody>
+  {{range $row := .Doc.items}}
+  <tr>
+    <td class="bin">{{$row.bin}}</td>
+    <td>{{if $row.description}}{{$row.description}}{{else}}{{$row.item}}{{end}}</td>
+    <td>{{if $row.lot_no}}{{$row.lot_no}}{{else if $row.short}}<span class="short">Lot tidak cukup</span>{{else}}<span class="muted">-</span>{{end}}</td>
+    <td>{{with $row.expiry_date}}{{date . "short"}}{{end}}</td>
+    <td>{{$row.customer_order}}</td>
+    <td class="num qty">{{number $row.qty}}</td>
+    <td>{{or $row.uom_name $row.uom}}</td>
+    <td class="check">{{if eq $ds "1"}}{{number $row.picked_qty}}{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{if .Doc.notes}}<p class="muted">Catatan: {{.Doc.notes}}</p>{{end}}
+<div class="sign">
+  <div><div>Pengambil barang</div><div class="space"></div><div>{{.Doc.picker}}</div></div>
+  <div><div>Diperiksa</div><div class="space"></div><div class="muted">Nama dan tanda tangan</div></div>
+</div>
