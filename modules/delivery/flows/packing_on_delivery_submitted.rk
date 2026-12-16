@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Inside a delivery note's submit: when the note has a packing slip, every item and lot of the note must be packed in
+# exactly its quantity, nothing else packed, and a note by courier must weigh what its packages weigh; otherwise the
+# submit is refused (delivery_guard packing_mismatch). A note without a slip submits as before. The slip is found by
+# the note's number or by the draft name it was made under (the submit renames the draft).
+name: packing_on_delivery_submitted
+label: {id: Slip kemas cocok dengan surat jalan, en: The packing slip matches its delivery note}
+description: {id: 'Surat jalan yang punya slip kemas hanya bisa diajukan kalau isi paketnya sama dengan barang surat jalan dan, untuk kurir, beratnya sama dengan berat paket.'}
+on: delivery_note.submitted
+steps:
+  - find: packing_slip
+    where: "delivery_note == event.name || (before != null && delivery_note == before.name)"
+    as: ps
+  - create: delivery_guard
+    if: >-
+      ps != null && (!event.items.all(l, ps.items.filter(x, x.item == l.item && x.lot == l.lot).map(x, x.qty).sum()
+      == event.items.filter(y, y.item == l.item && y.lot == l.lot).map(y, y.qty).sum())
+      || !ps.items.all(x, event.items.exists(l, l.item == x.item && l.lot == x.lot))
+      || (event.ship_by == 'courier' && event.parcel_weight != ps.total_weight))
+    set: {reason: "'packing_mismatch'", document: ps.name}

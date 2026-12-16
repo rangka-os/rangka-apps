@@ -11,6 +11,9 @@ permissions:
   - {role: head_office, create: true}
   - {role: sales_manager, create: true}
   - {role: finance_manager, create: true}
+  # delivery 1.4: the submit of a note checks its packing slip as whoever submits it (warehouse, salesman's van)
+  - {role: warehouse_staff, create: true}
+  - {role: field_sales, create: true}
 fields:
   - name: reason
     type: select
@@ -22,6 +25,7 @@ fields:
       - {value: note_invoiced, label: {id: Surat jalan sudah ditagih}}
       - {value: return_credited, label: {id: Retur sudah dipotongkan}}
       - {value: return_over_credited, label: {id: Retur dipotongkan melebihi nilainya}}
+      - {value: packing_mismatch, label: {id: Slip kemas tidak sama dengan surat jalan}}
   - name: document
     type: data
     label: {id: Dokumen}
@@ -46,3 +50,7 @@ rules:
     on: save
     check: reason != 'return_over_credited'
     message: {id: 'Retur ini sudah dipotongkan; total potongan melebihi nilai retur'}
+  - name: packing_mismatch
+    on: save
+    check: reason != 'packing_mismatch'
+    message: {id: 'Slip kemas surat jalan ini tidak sama dengan barangnya, atau beratnya beda dengan berat paket; perbaiki slip kemasnya dulu'}

@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# What went into which package: an item (and its lot) of the delivery note, the quantity, the package number.
+name: packing_slip_item
+is_child: true
+fields:
+  - {name: package_no, type: int, label: {id: No. paket}, default: '1', required: true}
+  - {name: item, type: link, to: item, label: {id: Barang}, required: true}
+  - {name: description, type: text, label: {id: Uraian}, default: item.item_name}
+  - {name: lot, type: link, to: stock_lot, label: {id: Lot}, depends_on: "item.tracking in ['lot', 'lot_expiry']"}
+  - {name: lot_no, type: data, label: {id: Nomor lot}, read_only: true, compute: "lot != '' ? lot.lot_no : ''"}
+  - {name: qty, type: float, label: {id: Qty}, default: '1'}
+  - {name: uom, type: link, to: uom, label: {id: Satuan}, default: item.stock_uom}
+  - {name: uom_name, type: data, label: {id: Nama satuan}, hidden: true, compute: "uom != '' ? uom.uom_name : ''"}

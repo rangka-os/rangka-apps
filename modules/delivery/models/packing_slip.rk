@@ -1,0 +1,80 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Slip kemas: how a draft delivery note's goods were packed, package by package (number, weight in grams, size), and
+# what went into each. Saving it writes the total weight onto the note's parcel weight (flows
+# packing_slip_weight_on_create and _on_update), and a note sent by courier through Biteship (module shipping 1.2) goes
+# as these packages, one Biteship item each. At the note's submit everything on the note must be packed, no more, and a
+# courier note's weight must be the packages' (flow packing_on_delivery_submitted, delivery_guard packing_mismatch).
+# Once the note is submitted the slip is kept as it was (rule note_draft). A note without a slip ships as before: one
+# package of the note's weight. Isi dari surat jalan puts every line of the note into package 1. docs/pick-and-pack.md.
+name: packing_slip
+label: {id: Slip kemas, en: Packing slip}
+icon: archive-line
+naming: PK-{YYYY}-{#####}
+title_field: delivery_note
+permissions:
+  - {role: head_office, read: true, create: true, write: true, delete: true, export: true, print: true}
+  - {role: sales_manager, read: true, create: true, write: true, delete: true, export: true, print: true}
+  - {role: warehouse_staff, read: true, create: true, write: true, delete: true, print: true}
+  # the submit of a delivery note checks its packing slip as whoever submits it (a salesman from the canvas van too)
+  - {role: field_sales, read: true}
+fields:
+  - {name: delivery_note, type: link, to: delivery_note, label: {id: Surat jalan}, required: true, unique: true, set_once: true, in_list: true, peek: [customer, outlet, delivery_date]}
+  - {name: customer, type: link, to: customer, label: {id: Pelanggan}, default: delivery_note.customer, read_only: true, in_list: true}
+  - {name: outlet, type: link, to: outlet, label: {id: Dikemas di}, default: delivery_note.outlet, read_only: true}
+  - {name: packed_by, type: data, label: {id: Dikemas oleh}}
+  - {name: packages, type: table, of: packing_package, label: {id: Paket}, min_rows: 1}
+  - {name: items, type: table, of: packing_slip_item, label: {id: Isi paket}}
+  - {name: package_count, type: int, label: {id: Jumlah paket}, compute: size(packages), in_list: true}
+  - {name: total_weight, type: int, label: {id: Berat total (gram)}, compute: "packages.map(p, p.weight).sum()", in_list: true}
+  # every line of the note packed, no more (checked again at the note's submit, which may change the note after this)
+  - name: complete
+    type: check
+    label: {id: Semua barang surat jalan sudah dikemas}
+    in_list: true
+    compute: "delivery_note != '' && delivery_note.items.all(l, items.filter(x, x.item == l.item && x.lot == l.lot).map(x, x.qty).sum() == delivery_note.items.filter(y, y.item == l.item && y.lot == l.lot).map(y, y.qty).sum()) && items.all(x, delivery_note.items.exists(l, l.item == x.item && l.lot == x.lot))"
+  - {name: notes, type: text, label: {id: Catatan}}
+actions:
+  - name: isi_barang
+    label: {id: Isi dari surat jalan, en: Fill from the delivery note}
+    description: {id: 'Mengisi isi paket dengan semua barang surat jalan, di paket 1; pindahkan barang ke paket lain dengan mengganti nomor paketnya.'}
+    icon: file-list-3-line
+    flow: packing_slip_fill
+    if: delivery_note.docstatus == 0
+rules:
+  - name: note_draft
+    on: save
+    check: delivery_note.docstatus == 0
+    message: {id: 'Surat jalan ini sudah diajukan atau dibatalkan; slip kemasnya tidak bisa diubah lagi'}
+  - name: package_numbers
+    on: save
+    check: "packages.all(p, p.package_no >= 1 && packages.filter(x, x.package_no == p.package_no).size() == 1)"
+    message: {id: 'Nomor paket mulai dari 1 dan tidak boleh ada yang sama'}
+  - name: package_weight
+    on: save
+    check: "packages.all(p, p.weight >= 1 && p.weight <= 150000) && packages.all(p, p.length >= 0 && p.width >= 0 && p.height >= 0)"
+    message: {id: 'Isi berat tiap paket dalam gram, 1 sampai 150.000; ukuran tidak boleh minus'}
+  - name: items_in_packages
+    on: save
+    check: "items.all(x, x.qty > 0 && packages.exists(p, p.package_no == x.package_no))"
+    message: {id: 'Tiap barang masuk ke paket yang ada, dengan qty lebih dari 0'}
+  - name: items_on_note
+    on: save
+    check: "items.all(x, delivery_note.items.exists(l, l.item == x.item && l.lot == x.lot))"
+    message: {id: 'Ada barang atau lot yang tidak ada di surat jalan'}
+views:
+  list:
+    columns: [name, delivery_note, customer, package_count, total_weight, complete]
+    filters: [outlet, customer]
+    sort: -name
+  form:
+    layout:
+      - section: {id: Slip kemas}
+        columns:
+          - [delivery_note, customer, outlet, packed_by]
+          - [package_count, total_weight, complete]
+      - section: {id: Paket}
+        fields: [packages]
+      - section: {id: Isi paket}
+        fields: [items]
+      - section: {id: Catatan}
+        fields: [notes]

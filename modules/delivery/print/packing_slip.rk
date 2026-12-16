@@ -1,0 +1,9 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/print.json
+# Slip kemas: one block per package with its weight, size and what is inside (item, lot, quantity), to tape on or put
+# in the box. No prices.
+name: packing_slip
+model: packing_slip
+label: {id: Slip kemas, en: Packing slip}
+paper: A4
+template: packing_slip.html
+default: true

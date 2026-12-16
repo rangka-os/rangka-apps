@@ -1,0 +1,12 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# A packing slip saved (updated): its total weight becomes the parcel weight of its draft delivery note, the weight a
+# note by courier sends to Biteship. A submitted note is never written (the slip's rule note_draft refuses first).
+name: packing_slip_weight_on_update
+label: {id: Berat slip kemas ke surat jalan, en: Packing slip weight onto the delivery note}
+description: {id: 'Berat total paket di slip kemas jadi berat paket surat jalannya selama surat jalan itu masih draf.'}
+on: packing_slip.updated
+steps:
+  - {find: delivery_note, where: name == event.delivery_note, as: dn}
+  - update: dn
+    if: "dn != null && dn.docstatus == 0 && dn.parcel_weight != event.total_weight"
+    set: {parcel_weight: event.total_weight}

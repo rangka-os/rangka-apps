@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# Isi dari surat jalan (flow action isi_barang on a packing slip): every line of the draft note, with its lot, into
+# package 1, replacing what was there. The packer then moves lines to other packages by their number.
+name: packing_slip_fill
+label: {id: Isi slip kemas dari surat jalan, en: Fill a packing slip from its delivery note}
+description: {id: 'Mengisi isi paket dengan semua barang surat jalan di paket 1.'}
+steps:
+  - {find: packing_slip, where: name == event.name, as: ps}
+  - {find: delivery_note, where: "ps != null && name == ps.delivery_note", as: dn}
+  - return: "'Surat jalannya sudah diajukan atau tidak ada'"
+    if: dn == null || dn.docstatus != 0
+  - update: ps
+    set:
+      items: "dn.items.map(l, {'package_no': 1, 'item': l.item, 'lot': l.lot, 'qty': l.qty, 'uom': l.uom})"
+  - return: "'Semua barang surat jalan (' + string(size(dn.items)) + ' baris) masuk paket 1'"

@@ -1,0 +1,11 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# One box or sack of a packing slip: its number, weight in grams and, optionally, its size in centimetres. Biteship
+# gets one item per package (module shipping 1.2), the weight and size as typed.
+name: packing_package
+is_child: true
+fields:
+  - {name: package_no, type: int, label: {id: No. paket}, required: true}
+  - {name: weight, type: int, label: {id: Berat (gram)}, required: true}
+  - {name: length, type: int, label: {id: Panjang (cm)}}
+  - {name: width, type: int, label: {id: Lebar (cm)}}
+  - {name: height, type: int, label: {id: Tinggi (cm)}}

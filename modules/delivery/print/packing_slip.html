@@ -1,0 +1,44 @@
+{{define "style"}}
+.head { display: flex; justify-content: space-between; align-items: flex-start; gap: 6mm; padding-bottom: 4mm; margin-bottom: 5mm; border-bottom: 1px solid #1C1917; }
+.head h1 { font-size: 1.6em; margin: 0; }
+.head .no { font-size: 1.1em; font-weight: 600; margin-top: 1mm; }
+.box { min-width: 62mm; padding: 3mm 4mm; border: 1px solid #D6D3D1; border-radius: 2mm; background: #F5F5F4; }
+.box .k { color: #57534E; }
+.box .v { font-size: 1.15em; font-weight: 600; }
+.pkg { margin-bottom: 6mm; break-inside: avoid; }
+.pkg h2 { font-size: 1.15em; margin: 0 0 1.5mm; }
+.pkg th { border-bottom: 1px solid #1C1917; color: #57534E; font-weight: 600; font-size: 0.9em; }
+.num { text-align: right !important; font-variant-numeric: tabular-nums; white-space: nowrap; }
+{{end}}
+{{- $doc := .Doc -}}
+<div class="head">
+  <div>
+    <h1>Slip kemas</h1>
+    <div class="no">{{.Doc.name}}</div>
+    <div>Surat jalan {{.Doc.delivery_note}}</div>
+  </div>
+  <div class="box">
+    <div class="k">Kepada</div>
+    <div class="v">{{with .Links.customer.customer_name}}{{.}}{{else}}{{.Doc.customer}}{{end}}</div>
+    <div class="k">{{number .Doc.package_count}} paket · {{number .Doc.total_weight}} gram{{with .Doc.packed_by}} · dikemas oleh {{.}}{{end}}</div>
+  </div>
+</div>
+{{range $p := .Doc.packages}}
+<div class="pkg">
+  <h2>Paket {{$p.package_no}} dari {{$doc.package_count}} · {{number $p.weight}} gram{{if and $p.length $p.width $p.height}} · {{$p.length}} x {{$p.width}} x {{$p.height}} cm{{end}}</h2>
+  <table>
+    <thead><tr><th>Barang</th><th>Lot</th><th class="num">Qty</th><th>Satuan</th></tr></thead>
+    <tbody>
+    {{range $row := $doc.items}}{{if eq (printf "%v" $row.package_no) (printf "%v" $p.package_no)}}
+    <tr>
+      <td>{{if $row.description}}{{$row.description}}{{else}}{{$row.item}}{{end}}</td>
+      <td>{{$row.lot_no}}</td>
+      <td class="num">{{number $row.qty}}</td>
+      <td>{{or $row.uom_name $row.uom}}</td>
+    </tr>
+    {{end}}{{end}}
+    </tbody>
+  </table>
+</div>
+{{end}}
+{{if .Doc.notes}}<p class="muted">Catatan: {{.Doc.notes}}</p>{{end}}
