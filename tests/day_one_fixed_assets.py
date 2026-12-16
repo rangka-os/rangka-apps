@@ -30,6 +30,8 @@ MATRIX = {
     "asset_book": {"finance_manager": {"read", "create", "write", "export", "print"}, "head_office": {"read", "create", "write", "export", "print"}, "rental_staff": {"read"}},
     "depreciation_run": {"finance_manager": _DOC - {"amend"}, "head_office": _DOC - {"amend"}},
     "asset_disposal": {"finance_manager": _DOC, "head_office": _DOC},
+    "asset_movement": {"finance_manager": _DOC, "head_office": _DOC},
+    "asset_revaluation": {"finance_manager": _DOC, "head_office": _DOC},
     "asset_category": {"finance_manager": {"read", "create", "write", "delete", "export"}, "head_office": {"read", "create", "write", "delete", "export"},
                        "purchasing_manager": {"read"}, "rental_staff": {"read"}},
     "fixed_asset_setting": {"finance_manager": {"read", "create", "write"}, "head_office": {"read", "create", "write"}, "purchasing_manager": {"read"}},
@@ -190,6 +192,7 @@ def scenario_fixed_assets_register(api):
     _asset("resid", fm, "car with a 20% residual", {"cost": 150_000_000, "residual": 30_000_000, "life": 96, "start": D(2023, 11, 1)},
            asset_name="Mobil box Contoh", category=S.get("cats", {}).get("Kendaraan", {}).get("name"), acquisition_date="2023-10-25",
            cost=150_000_000, useful_life_months=96, residual_value=30_000_000, source="other", paid_from="bank")
+    _declining_assets(api, fm)
     # below the capitalisation threshold: an expense, not an asset
     x = new_asset(fm, "a Rp 500.000 kettle", asset_name="Ketel", category=cat, acquisition_date="2023-10-01", cost=500_000,
                   useful_life_months=12, source="other")
@@ -212,6 +215,70 @@ def scenario_fixed_assets_register(api):
         check("rental staff read the register row without cost or book value", r.get("asset_name") == "Kamera Contoh A" and "cost" not in r and "book_value" not in r, r)
         st, resp = gd.create("fixed_asset", {"asset_name": "x", "acquisition_date": "2023-10-01", "cost": 2_000_000, "source": "other"})
         check("rental staff cannot create an asset", denied(st, resp), (st, resp))
+
+
+def _declining_assets(api, fm):
+    """rangka-apps#174: two declining-balance assets (saldo menurun, PMK 72/2023) and the rules of the method.
+    k2: the acceptance fixture's Kelompok 2 machine, Rp 100.000.000 bought 2 October 2023, 25% a year from October 2023;
+    k1: a Kelompok 1 laptop, Rp 40.000.000 bought 5 October 2022, 50% a year, whose useful life ends in September 2026
+    (that month takes the book value left), first depreciated by the run of October 2023 (catch-up up to December 2022
+    only: a line never crosses a year end)."""
+    D = datetime.date
+    cats = S.get("cats", {})
+    mesin, komputer, bangunan = (cats.get(n, {}).get("name") for n in ("Mesin", "Komputer dan HP", "Bangunan"))
+    k2 = _asset("k2", fm, "Kelompok 2 machine Rp 100.000.000, declining 25%",
+                O.declining({"cost": 100_000_000, "residual": 0, "life": 96, "start": D(2023, 10, 1)}),
+                asset_name="Mesin bubut Contoh", category=mesin, depreciation_method="declining", acquisition_date="2023-10-02",
+                cost=100_000_000, useful_life_months=96, residual_value=0, source="other", paid_from="bank")
+    _asset("drev", fm, "Kelompok 2 machine Rp 48.000.000, declining, to be revalued in June 2024",
+           O.declining({"cost": 48_000_000, "residual": 0, "life": 96, "start": D(2023, 10, 1)}),
+           asset_name="Mesin press Contoh", category=mesin, depreciation_method="declining", acquisition_date="2023-10-10",
+           cost=48_000_000, useful_life_months=96, residual_value=0, source="other", paid_from="bank")
+    if k2:
+        eq("declining: depreciation starts in the month of acquisition (PMK 72/2023 Pasal 5)", k2.get("depreciation_start"), "2023-10-01")
+        eq("declining: first month 25% / 12 of Rp 100.000.000", k2.get("monthly_depreciation"), 2_083_333)
+        b = book(api, k2["name"])
+        eq("declining: register row method, life, last month of life, first year's basis",
+           (b.get("depreciation_method"), b.get("useful_life_months"), b.get("life_end"), b.get("year_basis"), b.get("year_from")),
+           ("declining", 96, "2031-09-01", 100_000_000, "2023-10-01"))
+    _asset("k1", fm, "Kelompok 1 laptop Rp 40.000.000 from October 2022, declining 50%",
+           O.declining({"cost": 40_000_000, "residual": 0, "life": 48, "start": D(2022, 10, 1)}),
+           asset_name="Laptop editing Contoh", category=komputer, depreciation_method="declining", acquisition_date="2022-10-05",
+           cost=40_000_000, useful_life_months=48, residual_value=0, source="other", paid_from="bank")
+    # the category's method is the asset's default
+    st, cat = fm.create("asset_category", {"category_name": "Mesin saldo menurun", "useful_life_months": 96, "fiscal_group": "kelompok_2",
+                                           "depreciation_method": "declining"})
+    if check("a category whose method is declining balance -> 201", st == 201, (st, cat)):
+        x = new_asset(fm, "an asset of a declining category", asset_name="Mesin jahit", category=rec(cat)["name"], acquisition_date="2026-11-03",
+                      cost=8_000_000, source="other")
+        eq("an asset takes its category's method and starts in its month", (x.get("depreciation_method"), x.get("depreciation_start")), ("declining", "2026-11-01"))
+        fm.call("DELETE", f"/api/v1/r/fixed_asset/{Api.q(x.get('name', 'x'))}")
+    st, r = fm.create("asset_category", {"category_name": "Gedung saldo menurun", "useful_life_months": 240, "fiscal_group": "bangunan_permanen",
+                                         "depreciation_method": "declining"})
+    check("a building category cannot be declining balance: 422 (declining_not_building)", st == 422 and "declining_not_building" in rules(r), (st, r))
+    x = new_asset(fm, "a building set to declining balance", asset_name="Ruko", category=bangunan, depreciation_method="declining",
+                  acquisition_date="2023-10-01", cost=900_000_000, useful_life_months=240, source="other")
+    if x:
+        st, r = submit(fm, "fixed_asset", x["name"])
+        check("a building cannot be submitted declining balance: 422 (declining_not_building)", st == 422 and "declining_not_building" in rules(r), (st, r))
+        fm.call("DELETE", f"/api/v1/r/fixed_asset/{Api.q(x['name'])}")
+    st, r = fm.create("fixed_asset", {"asset_name": "x", "category": mesin, "depreciation_method": "declining", "acquisition_date": "2023-10-01",
+                                      "cost": 10_000_000, "residual_value": 1_000_000, "useful_life_months": 96, "source": "other"})
+    check("declining balance has no residual value: 422 (declining_no_residual)", st == 422 and "declining_no_residual" in rules(r), (st, r))
+    st, r = fm.create("fixed_asset", {"asset_name": "x", "category": mesin, "acquisition_date": "2023-10-10", "depreciation_start": "2023-10-01",
+                                      "cost": 10_000_000, "useful_life_months": 96, "source": "other"})
+    check("straight line still starts after the month of purchase: 422 (start_after_book)", st == 422 and "start_after_book" in rules(r), (st, r))
+
+
+def _per_year(key):
+    """The submitted run lines of one asset, summed by the year of the months they cover (a line stays in one year)."""
+    out = {}
+    for run in (S.get("runs") or {}).values():
+        for ln in (run or {}).get("lines", []):
+            if ln["asset"] == S[key]["doc"]["name"]:
+                y = int(str(ln.get("through") or run["period"])[:4])
+                out[y] = out.get(y, 0) + ln["amount"]
+    return out
 
 
 def _lines(run):
@@ -301,6 +368,12 @@ def scenario_fixed_assets_depreciation(api):
             _write_off(api, fm)
         if period == D(2024, 10, 1) and S.get("sold"):
             _sell(api, fm)
+        if period == D(2024, 3, 1) and S.get("round"):
+            _move(api, fm, runs)
+        if period == D(2024, 4, 1) and S.get("move1"):
+            _move_after_run(api, fm, runs)
+        if period == D(2024, 6, 1) and S.get("resid") and S.get("drev"):
+            _revalue(api, fm, runs)
         if period == D(2023, 11, 1):
             # cancelling a depreciated asset is refused
             st, r = cancel(fm, "fixed_asset", S["cam"]["doc"]["name"])
@@ -317,7 +390,141 @@ def scenario_fixed_assets_depreciation(api):
     eq("Rp 10.000.000 / 36: the 36th month is 277.770", [l["amount"] for l in ln], [277_770])
     eq("old asset: fully depreciated after 12 runs", (book(api, S["old"]["doc"]["name"]).get("state"), book(api, S["old"]["doc"]["name"]).get("book_value")), ("fully_depreciated", 0))
     car = book(api, S["resid"]["doc"]["name"])
-    eq("car: depreciated to the oracle, never below its residual", (car.get("accumulated"), car.get("book_value") >= 30_000_000), (S["resid"]["o"]["acc"], True))
+    eq("car: depreciated to the oracle, never below its residual", (car.get("accumulated"), car.get("book_value") - car.get("residual_value", 0) >= 0), (S["resid"]["o"]["acc"], True))
+    _declining_checks(api)
+
+
+def _declining_checks(api):
+    """The acceptance of rangka-apps#174: the declining-balance runs add up, year by year, to the PMK table."""
+    if not (S.get("k2") and S.get("k1")):
+        fail("declining balance: the two assets", "not created")
+        return
+    D = datetime.date
+    k2 = {y: a for y, a, _ in O.declining_years(100_000_000, 96, D(2023, 10, 1))}
+    got = _per_year("k2")
+    eq("Kelompok 2 Rp 100.000.000 from October 2023: 2023 (3/12 x 25%), 2024 and 2025 as the PMK table",
+       [got.get(y) for y in (2023, 2024, 2025)], [6_250_000, 23_437_500, 17_578_125])
+    eq("Kelompok 2: those years are the oracle's PMK schedule", [got.get(y) for y in (2023, 2024, 2025)], [k2[y] for y in (2023, 2024, 2025)])
+    k1 = O.declining_years(40_000_000, 48, D(2022, 10, 1))
+    eq("Kelompok 1 Rp 40.000.000 from October 2022: every year as the PMK table, 2026 takes the book value left",
+       _per_year("k1"), {y: a for y, a, _ in k1})
+    eq("Kelompok 1 schedule: 5.000.000, 17.500.000, 8.750.000, 4.375.000 and 4.375.000 at once", [a for _, a, _ in k1],
+       [5_000_000, 17_500_000, 8_750_000, 4_375_000, 4_375_000])
+    b = book(api, S["k1"]["doc"]["name"])
+    eq("Kelompok 1: fully depreciated in September 2026, the end of its useful life",
+       (b.get("book_value"), b.get("state"), b.get("depreciated_through")), (0, "fully_depreciated", "2026-09-01"))
+    sep = [l for l in (S["runs"].get(D(2026, 9, 1)) or {}).get("lines", []) if l["asset"] == S["k1"]["doc"]["name"]]
+    eq("Kelompok 1: September 2026 takes all that is left (2026's 4.375.000 less January-August)",
+       [l["amount"] for l in sep], [4_375_000 - (4_375_000 * 2 * 8 * 2 + 48) // 96])
+    first = [l for l in (S["runs"].get(D(2023, 10, 1)) or {}).get("lines", []) if l["asset"] == S["k1"]["doc"]["name"]]
+    eq("Kelompok 1 bought 2022: October 2023's run catches up October to December 2022 only",
+       [(l["months"], l["amount"], l.get("through")) for l in first], [(3, 5_000_000, "2022-12-01")])
+
+
+def _move(api, fm, runs):
+    """rangka-apps#174: the projector moves to cost center Gudang A on 31 March 2024, after March's run. demo-sewa has no
+    outlets, so the move is between cost centers; the journal moves its cost and depreciation across at book value."""
+    ccs = {}
+    for name, code in (("Gudang sewa A", "GSA"), ("Gudang sewa B", "GSB")):
+        st, c = api.create("cost_center", {"cost_center_name": name, "code": code})
+        if not check(f"cost center {name} -> 201", st == 201, (st, c)):
+            return
+        ccs[code] = rec(c)["name"]
+    S["ccs"] = ccs
+    b = book(api, S["round"]["doc"]["name"])
+    st, d = fm.create("asset_movement", {"book": b["name"], "move_date": "2024-03-15", "to_cost_center": ccs["GSA"]})
+    check("a move dated before the end of the last run's month: refused 422 (after_last_run)", st == 422 and "after_last_run" in rules(d), (st, d))
+    st, d = fm.create("asset_movement", {"book": b["name"], "move_date": "2024-03-31"})
+    check("a move to where the asset already is: refused 422 (moves_somewhere)", st == 422 and "moves_somewhere" in rules(d), (st, d))
+    st, d = fm.create("asset_movement", {"book": b["name"], "move_date": "2024-03-31", "to_cost_center": ccs["GSA"]})
+    if not check("projector moved to Gudang sewa A on 31 March 2024: draft -> 201", st == 201, (st, d)):
+        return
+    st, m = submit(fm, "asset_movement", rec(d)["name"])
+    if not check("the move submits -> 200", st == 200, (st, m)):
+        return
+    acc = S["round"]["o"]["acc"]   # its depreciation so far, from the oracle (five months of 277.778)
+    rows = fm.find("gl_entry", f"voucher_type == 'asset_movement' && voucher == '{m['name']}' && entry == 'post'")
+    eq("move journal: cost and depreciation leave the old cost center and enter Gudang sewa A, nothing gained or lost",
+       sorted((r["account"], r["amount"], r.get("cost_center") or "") for r in rows),
+       sorted([("12100", 10_000_000, ccs["GSA"]), ("12100", -10_000_000, ""), ("12900", acc, ""), ("12900", -acc, ccs["GSA"])]))
+    eq("moved: the register row is in Gudang sewa A, its last move this one",
+       (book(api, S["round"]["doc"]["name"]).get("cost_center"), book(api, S["round"]["doc"]["name"]).get("last_movement")), (ccs["GSA"], m["name"]))
+    st, r = cancel(fm, "fixed_asset", S["round"]["doc"]["name"])
+    check("a moved asset cannot be cancelled: 422 (asset_in_use)", st == 422 and "asset_in_use" in rules(r), (st, r))
+    S["move1"] = m["name"]
+
+
+def _move_after_run(api, fm, runs):
+    """April's run books the projector on Gudang A; the move cannot be cancelled after it; a second move is cancelled."""
+    ccs = S["ccs"]
+    run = runs.get(datetime.date(2024, 4, 1)) or {}
+    ln = [l for l in run.get("lines", []) if l["asset"] == S["round"]["doc"]["name"]]
+    eq("April 2024's run: the moved projector's line on Gudang sewa A", [l.get("cost_center") for l in ln], [ccs["GSA"]])
+    rows = fm.find("gl_entry", f"voucher_type == 'depreciation_run' && voucher == '{run.get('name', 'x')}' && party == '{S['round']['doc']['name']}'")
+    eq("April 2024's journal: the projector's depreciation on Gudang sewa A", sorted({r.get("cost_center") for r in rows}), [ccs["GSA"]])
+    st, r = cancel(fm, "asset_movement", S["move1"])
+    check("a move with a run after it cannot be cancelled: 422 (move_not_latest)", st == 422 and "move_not_latest" in rules(r), (st, r))
+    b = book(api, S["round"]["doc"]["name"])
+    st, d = fm.create("asset_movement", {"book": b["name"], "move_date": "2024-04-30", "to_cost_center": ccs["GSB"]})
+    st, m = submit(fm, "asset_movement", rec(d).get("name", "x"))
+    if check("a second move to Gudang sewa B -> 200", st == 200, (st, m)):
+        st, r = cancel(fm, "asset_movement", m["name"])
+        check("the latest move cancels -> 200", st == 200, (st, r))
+        eq("cancelled move: the register row is back in Gudang sewa A, its journal reversed",
+           (book(api, S["round"]["doc"]["name"]).get("cost_center"), book(api, S["round"]["doc"]["name"]).get("last_movement"),
+            sum(x["amount"] for x in fm.find("gl_entry", f"voucher_type == 'asset_movement' && voucher == '{m['name']}' && entry == 'reverse'"))),
+           (ccs["GSA"], S["move1"], 0))
+
+
+def _revalue(api, fm, runs):
+    """rangka-apps#174: on 30 June 2024, after June's run, the car (straight line, 20% residual) is revalued up to
+    Rp 160.000.000 and the declining-balance press up to Rp 42.000.000; both are depreciated on the new value over the
+    months left (the oracle's revalue()), which every later run checks. A decrease below the car's surplus is a loss,
+    and is cancelled again."""
+    car, press = book(api, S["resid"]["doc"]["name"]), book(api, S["drev"]["doc"]["name"])
+    eq("before revaluation: car book value 140.000.000, press 39.375.000 (3.000.000 in 2023, 5.625.000 in 2024)",
+       (car.get("book_value"), press.get("book_value")), (140_000_000, 39_375_000))
+    st, d = fm.create("asset_revaluation", {"book": car["name"], "revaluation_date": "2024-06-30", "new_value": 160_000_000, "appraiser": "KJPP Contoh"})
+    d = rec(d)
+    eq("car revaluation draft: months left 88, surplus 20.000.000, new monthly (160.000.000 - 30.000.000) / 88",
+       (st, d.get("remaining_months"), d.get("surplus_change"), d.get("loss"), d.get("new_monthly")), (201, 88, 20_000_000, 0, 1_477_273))
+    st, r = submit(fm, "asset_revaluation", d.get("name", "x"))
+    if not check("car revalued to 160.000.000 -> 200", st == 200, (st, r)):
+        return
+    j = O.revalue(S["resid"]["o"], 160_000_000, 88)
+    eq("car revaluation journal: depreciation eliminated, cost to the new value, surplus 3-1400",
+       gl(api, "asset_revaluation", r["name"]), {k: v for k, v in j.items() if v})
+    b = book(api, S["resid"]["doc"]["name"])
+    eq("car register row: cost 160.000.000, no depreciation, surplus 20.000.000, 1.477.273 a month",
+       (b.get("cost"), b.get("accumulated_total"), b.get("revaluation_surplus"), b.get("monthly_depreciation"), b.get("revaluation")),
+       (160_000_000, 0, 20_000_000, 1_477_273, r["name"]))
+    st, x = cancel(fm, "depreciation_run", (runs.get(datetime.date(2024, 6, 1)) or {}).get("name", "x"))
+    check("the run before a revaluation cannot be cancelled: 422 (run_revalued)", st == 422 and "run_revalued" in rules(x), (st, x))
+    # a decrease: the surplus of 20.000.000 first, the 5.000.000 beyond it a loss on 6-1960; cancelled again
+    st, d2 = fm.create("asset_revaluation", {"book": car["name"], "revaluation_date": "2024-06-30", "new_value": 135_000_000})
+    st, r2 = submit(fm, "asset_revaluation", rec(d2).get("name", "x"))
+    if check("car revalued down to 135.000.000 -> 200", st == 200, (st, r2)):
+        eq("decrease journal: surplus 20.000.000 taken back, loss 5.000.000 on 6-1960", gl(api, "asset_revaluation", r2["name"]),
+           {"12100": -25_000_000, "31400": 20_000_000, "61960": 5_000_000})
+        st, x = cancel(fm, "asset_revaluation", r["name"])
+        check("an earlier revaluation cannot be cancelled: 422 (revaluation_not_latest)", st == 422 and "revaluation_not_latest" in rules(x), (st, x))
+        st, x = cancel(fm, "asset_revaluation", r2["name"])
+        b = book(api, S["resid"]["doc"]["name"])
+        check("the decrease cancels -> 200: cost 160.000.000 and surplus 20.000.000 again",
+              st == 200 and (b.get("cost"), b.get("revaluation_surplus"), b.get("revaluation")) == (160_000_000, 20_000_000, r["name"]), (st, x, b))
+    st, d = fm.create("asset_revaluation", {"book": press["name"], "revaluation_date": "2024-06-30", "new_value": 42_000_000})
+    d = rec(d)
+    eq("press revaluation draft: months left to September 2031 (87), surplus 2.625.000", (st, d.get("remaining_months"), d.get("surplus_change")),
+       (201, 87, 2_625_000))
+    st, r = submit(fm, "asset_revaluation", d.get("name", "x"))
+    if check("declining-balance press revalued to 42.000.000 -> 200", st == 200, (st, r)):
+        j = O.revalue(S["drev"]["o"], 42_000_000, 87)
+        eq("press revaluation journal", gl(api, "asset_revaluation", r["name"]), {k: v for k, v in j.items() if v})
+        b = book(api, S["drev"]["doc"]["name"])
+        eq("press register row: the year's basis is the new value from July 2024, life still ends September 2031",
+           (b.get("year_basis"), b.get("year_from"), b.get("life_end")), (42_000_000, "2024-07-01", "2031-09-01"))
+        st, x = cancel(fm, "fixed_asset", S["drev"]["doc"]["name"])
+        check("a revalued asset cannot be cancelled, even with no depreciation since: 422 (asset_in_use)", st == 422 and "asset_in_use" in rules(x), (st, x))
 
 
 def _write_off(api, fm):
@@ -538,3 +745,81 @@ def scenario_fixed_assets_from_bill(api):
         org2 = Api.login(k.base, k.owner_email, k.owner_pw, org="cv_contoh_pelatihan")
         if check("asset bill: owner signs in to the non-PKP PT", org2 is not None, "login refused"):
             _bill_assets(org2, "jasa non-PKP", False)
+
+
+# ---------- an asset moved between outlets (demo-jasa, which has outlets; rangka-apps#174)
+
+def scenario_fixed_assets_move_outlets(api):
+    """A Rp 4.800.000 laptop (straight line, 48 months, from October 2026) at outlet Bandung, depreciated in October,
+    moves to outlet Jakarta on 10 November: the journal moves its cost and October's depreciation across at book value
+    (no gain or loss), and November's run books its depreciation on Jakarta and Jakarta's cost center. The move cannot
+    be cancelled after that run; with the run cancelled it can, and the asset is back in Bandung."""
+    today = datetime.date.today()
+    if today < datetime.date(2026, 12, 1):
+        gap("asset move between outlets", "tests", "needs November 2026 to be over (runs are made for months that ended)")
+        return
+    setup(api)
+    st, cat = api.create("asset_category", {"category_name": "Komputer kantor cabang", "useful_life_months": 48, "fiscal_group": "kelompok_1"})
+    if not check("category Komputer kantor cabang -> 201", st == 201, (st, cat)):
+        return
+    outs, ccs = {}, {}
+    for label, code in (("Kantor Contoh Bandung", "AST-BDG"), ("Kantor Contoh Jakarta", "AST-JKT")):
+        st, o = api.create("outlet", {"outlet_name": label, "code": code})
+        if not check(f"outlet {label} -> 201", st == 201, (st, o)):
+            return
+        outs[code] = rec(o)["name"]
+        st, c = api.create("cost_center", {"cost_center_name": "Biaya " + label, "code": "PB-" + code, "outlet": outs[code]})
+        if not check(f"cost center of {label} -> 201", st == 201, (st, c)):
+            return
+        ccs[code] = rec(c)["name"]
+    st, a = api.create("fixed_asset", {"asset_name": "Laptop Contoh pindah", "category": rec(cat)["name"],
+                                       "acquisition_date": "2026-09-15", "cost": 4_800_000, "useful_life_months": 48, "source": "other",
+                                       "paid_from": "bank", "outlet": outs["AST-BDG"]})
+    st, a = submit(api, "fixed_asset", rec(a).get("name", "x"))
+    if not check("laptop at Bandung submitted -> 200", st == 200, (st, a)):
+        return
+    b = book(api, a["name"])
+    eq("laptop register row: Bandung and its cost center", (b.get("outlet"), b.get("cost_center")), (outs["AST-BDG"], ccs["AST-BDG"]))
+    oct_run = _jasa_run(api, "2026-10-01", a["name"])
+    st, d = api.create("asset_movement", {"book": b["name"], "move_date": "2026-11-10", "to_outlet": outs["AST-JKT"]})
+    d = rec(d)
+    eq("move draft: from Bandung, to Jakarta, book value 4.700.000", (st, d.get("from_outlet"), d.get("to_outlet"), d.get("book_value")),
+       (201, outs["AST-BDG"], outs["AST-JKT"], 4_700_000))
+    st, m = submit(api, "asset_movement", d.get("name", "x"))
+    if not check("laptop moved to Jakarta on 10 November 2026 -> 200", st == 200, (st, m)):
+        return
+    rows = api.find("gl_entry", f"voucher_type == 'asset_movement' && voucher == '{m['name']}' && entry == 'post'")
+    eq("move journal: cost and depreciation from Bandung to Jakarta, each with its outlet's cost center",
+       sorted((r["account"], r["amount"], r.get("outlet"), r.get("cost_center")) for r in rows),
+       sorted([("12100", 4_800_000, outs["AST-JKT"], ccs["AST-JKT"]), ("12100", -4_800_000, outs["AST-BDG"], ccs["AST-BDG"]),
+               ("12900", 100_000, outs["AST-BDG"], ccs["AST-BDG"]), ("12900", -100_000, outs["AST-JKT"], ccs["AST-JKT"])]))
+    eq("moved: the register row is in Jakarta with Jakarta's cost center", (book(api, a["name"]).get("outlet"), book(api, a["name"]).get("cost_center")),
+       (outs["AST-JKT"], ccs["AST-JKT"]))
+    nov_run = _jasa_run(api, "2026-11-01", a["name"])
+    if nov_run:
+        rows = api.find("gl_entry", f"voucher_type == 'depreciation_run' && voucher == '{nov_run['name']}' && party == '{a['name']}' && entry == 'post'")
+        eq("November's depreciation is Jakarta's: 6-1950 and 1-2900 on Jakarta and its cost center",
+           sorted((r["account"], r["amount"], r.get("outlet"), r.get("cost_center")) for r in rows),
+           sorted([("61950", 100_000, outs["AST-JKT"], ccs["AST-JKT"]), ("12900", -100_000, outs["AST-JKT"], ccs["AST-JKT"])]))
+        st, r = cancel(api, "asset_movement", m["name"])
+        check("the move cannot be cancelled after November's run: 422 (move_not_latest)", st == 422 and "move_not_latest" in rules(r), (st, r))
+        st, r = cancel(api, "depreciation_run", nov_run["name"])
+        check("November's run cancels -> 200", st == 200, (st, r))
+    st, r = cancel(api, "asset_movement", m["name"])
+    check("then the move cancels -> 200", st == 200, (st, r))
+    eq("cancelled move: back in Bandung with its cost center", (book(api, a["name"]).get("outlet"), book(api, a["name"]).get("cost_center")),
+       (outs["AST-BDG"], ccs["AST-BDG"]))
+    if oct_run:
+        st, r = cancel(api, "depreciation_run", oct_run["name"])
+        check("October's run cancels again -> 200 (the books of the other scenarios stay as they were)", st == 200, (st, r))
+
+
+def _jasa_run(api, period, asset):
+    """Draft and submit the run of `period`; the laptop's line is 100.000 for one month."""
+    st, r = api.create("depreciation_run", {"period": period})
+    run = api.get("depreciation_run", rec(r).get("name", "x")) or {}
+    ln = [(l["months"], l["amount"]) for l in run.get("lines", []) if l["asset"] == asset]
+    eq(f"run {period[:7]}: the laptop's line is one month of 100.000", ln, [(1, 100_000)])
+    st, s = submit(api, "depreciation_run", run.get("name", "x"))
+    return s if check(f"run {period[:7]} submitted -> 200", st == 200, (st, s)) else {}
+

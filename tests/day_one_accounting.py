@@ -231,6 +231,9 @@ def expected_pl(api, d0, d1):
     for x in docs(api, "asset_disposal"):               # gain (+) or loss (-) on selling or writing off (4-9300)
         if inm(x["disposal_date"]):
             e["other_income"] += x["gain_loss"]
+    for x in docs(api, "asset_revaluation"):            # a decrease beyond the asset's surplus (6-1960, rangka-apps#174)
+        if inm(x["revaluation_date"]):
+            e["operating_expenses"] += x["loss"]
     for x in docs(api, "expense_claim"):                # module reimbursement: an approved claim, on its category's account
         if inm(x["claim_date"]):
             e["project_costs" if x["expense_account"] == "51400" else "operating_expenses"] += x["amount"]
@@ -363,6 +366,9 @@ def fixed_assets_net(api, d1):
     for x in docs(api, "asset_disposal"):
         if upto(x["disposal_date"]):
             net -= x["book_value"]
+    for x in docs(api, "asset_revaluation"):        # restated at the new value (a move changes nothing in total)
+        if upto(x["revaluation_date"]):
+            net += x["change"]
     return net
 
 

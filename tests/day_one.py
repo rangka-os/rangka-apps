@@ -6268,6 +6268,8 @@ SCENARIOS["demo-manpower"][_i:_i] = day_one_payouts.SCENARIOS
 # accounting last: it checks the books against every document the scenarios above submitted
 for _site in ("demo-jasa", "demo-fnb", "demo-ritel", "demo-grosir", "demo-produksi", "demo-manpower", "demo-sewa", "demo-karyawan"):
     SCENARIOS[_site].append(day_one_accounting.scenario_accounting)
+# an asset moved between outlets (rangka-apps#174): after the books, whose cost-center checks take the site's first outlet
+SCENARIOS["demo-jasa"].append(day_one_fixed_assets.scenario_fixed_assets_move_outlets)
 # the business switched to FIFO (rangka-apps#168): after the books, as it turns every item of the business FIFO
 for _site, _extra in day_one_fifo.SCENARIOS_LAST.items():
     SCENARIOS[_site] += _extra
