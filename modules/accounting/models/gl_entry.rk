@@ -100,6 +100,7 @@ fields:
       - {value: '51200', label: {id: '5-1200 Selisih dan susut persediaan'}}
       - {value: '51300', label: {id: '5-1300 Upah langsung'}}
       - {value: '51400', label: {id: '5-1400 Biaya proyek'}}
+      - {value: '51500', label: {id: '5-1500 Biaya overhead pabrik'}}
       - {value: '61100', label: {id: '6-1100 Beban gaji kantor'}}
       - {value: '61200', label: {id: '6-1200 Biaya admin pembayaran'}}
       - {value: '61300', label: {id: '6-1300 Selisih kas'}}
@@ -110,6 +111,7 @@ fields:
       - {value: '61800', label: {id: '6-1800 Beban perlengkapan dan perawatan'}}
       - {value: '61900', label: {id: '6-1900 Beban operasional lain'}}
       - {value: '61950', label: {id: '6-1950 Beban penyusutan'}}
+      - {value: '61990', label: {id: '6-1990 Biaya overhead pabrik dibebankan'}}
       - {value: '61960', label: {id: '6-1960 Rugi revaluasi aset tetap'}}
       - {value: '69100', label: {id: '6-9100 Beban pajak'}}
     # accounts:end

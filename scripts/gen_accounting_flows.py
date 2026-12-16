@@ -68,10 +68,14 @@ ACCOUNTS = [
     ("4-9500", "Laba (rugi) selisih kurs belum terealisasi"),
     ("5-1100", "Harga pokok penjualan"), ("5-1200", "Selisih dan susut persediaan"), ("5-1300", "Upah langsung"),
     ("5-1400", "Biaya proyek"),
+    # rangka-apps#171: operations of a production batch at the workstations' hourly rates (job cards), charged into cost
+    # of revenue; the same amount leaves operating expenses through 6-1990 (applied, a credit), where the station's
+    # electricity, rent, depreciation and upkeep were booked
+    ("5-1500", "Biaya overhead pabrik"),
     ("6-1100", "Beban gaji kantor"), ("6-1200", "Biaya admin pembayaran"), ("6-1300", "Selisih kas"),
     ("6-1400", "Beban sewa"), ("6-1500", "Beban listrik, air, internet"), ("6-1600", "Beban transport dan kirim"),
     ("6-1700", "Beban pemasaran"), ("6-1800", "Beban perlengkapan dan perawatan"), ("6-1900", "Beban operasional lain"),
-    ("6-1950", "Beban penyusutan"),
+    ("6-1950", "Beban penyusutan"), ("6-1990", "Biaya overhead pabrik dibebankan"),
     # a revaluation below the book value beyond the asset's own surplus (module fixed_assets 1.2)
     ("6-1960", "Rugi revaluasi aset tetap"),
     ("6-9100", "Beban pajak"),
@@ -539,9 +543,12 @@ POSTINGS = {
     "production_batch": dict(
         label="Jurnal produksi", date="event.production_date", outlet="event.outlet", extra=MOVES + FIFO,
         # Outputs take in what the materials took out (contract 0021 consumed), so stock nets to 0 unless nothing
-        # came out. Piece-rate wages are labour owed.
+        # came out. Piece-rate wages are labour owed. rangka-apps#171: the job cards' operation cost (actual hours x the
+        # workstation's rate) is applied factory overhead: into cost of revenue (5-1500), out of the operating expenses
+        # that carried the stations' running costs (6-1990); 0 for a batch without job cards, so no line.
         lines=[("'11400'", NET_F), ("'51200'", "0 - " + NET_F),
-               ("'51300'", "event.labour_cost"), ("'21500'", "0 - event.labour_cost")]),
+               ("'51300'", "event.labour_cost"), ("'21500'", "0 - event.labour_cost"),
+               ("'51500'", "event.operation_cost"), ("'61990'", "0 - event.operation_cost")]),
     "payroll_close": dict(
         label="Jurnal gaji periode", date="event.period_to", project="event.project", party="event.customer",
         cc="event.cost_center", cc_outlet="event.outlet",

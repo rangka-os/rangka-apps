@@ -30,7 +30,10 @@ fields:
   - {name: stock_loss, type: currency, label: {id: Selisih dan susut persediaan}, read_only: true}
   - {name: direct_labour, type: currency, label: {id: Upah langsung}, read_only: true}
   - {name: project_costs, type: currency, label: {id: Biaya proyek}, read_only: true}
-  - {name: cost_of_revenue, type: currency, label: {id: Beban pokok pendapatan}, compute: cogs + stock_loss + direct_labour + project_costs}
+  # rangka-apps#171: operations of production batches at the workstations' rates (5-15xx); the same amount is off
+  # operating expenses (6-1990 Biaya overhead pabrik dibebankan)
+  - {name: factory_overhead, type: currency, label: {id: Biaya overhead pabrik}, read_only: true}
+  - {name: cost_of_revenue, type: currency, label: {id: Beban pokok pendapatan}, compute: cogs + stock_loss + direct_labour + project_costs + factory_overhead}
   - {name: gross_profit, type: currency, label: {id: Laba kotor}, compute: net_revenue - cost_of_revenue}
   - {name: operating_expenses, type: currency, label: {id: Beban operasional}, read_only: true}
   - {name: operating_profit, type: currency, label: {id: Laba usaha}, compute: gross_profit - operating_expenses}
@@ -78,7 +81,7 @@ views:
           - [outlet, project, cost_center, line_count]
       - section: {id: Laba rugi}
         columns:
-          - [revenue, sales_returns, net_revenue, cogs, stock_loss, direct_labour, project_costs]
+          - [revenue, sales_returns, net_revenue, cogs, stock_loss, direct_labour, project_costs, factory_overhead]
           - [cost_of_revenue, gross_profit, operating_expenses, operating_profit, other_income, tax_expense, net_profit]
       - section: {id: Neraca}
         columns:

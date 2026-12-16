@@ -27,6 +27,7 @@ steps:
       stock_loss: "pl.map(r, r.account.startsWith('512') ? r.amount : 0).sum()"
       direct_labour: "pl.map(r, r.account.startsWith('513') ? r.amount : 0).sum()"
       project_costs: "pl.map(r, r.account.startsWith('514') ? r.amount : 0).sum()"
+      factory_overhead: "pl.map(r, r.account.startsWith('515') ? r.amount : 0).sum()"
       operating_expenses: "pl.map(r, r.account.startsWith('61') ? r.amount : 0).sum()"
       tax_expense: "pl.map(r, r.account.startsWith('69') ? r.amount : 0).sum()"
       cash_and_bank: "upto.map(r, r.account.startsWith('111') || r.account.startsWith('112') ? r.amount : 0).sum()"

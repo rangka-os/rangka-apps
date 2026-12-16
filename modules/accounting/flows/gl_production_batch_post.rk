@@ -70,3 +70,29 @@ steps:
       outlet: "event.outlet"
       cost_center: "occ != null ? occ.name : ''"
       lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - create: gl_entry
+    if: "(event.operation_cost) != 0"
+    set:
+      posting_date: "event.production_date"
+      account: "'51500'"
+      amount: "event.operation_cost"
+      voucher_type: event.model
+      voucher: event.name
+      entry: "'post'"
+      line: "'5'"
+      outlet: "event.outlet"
+      cost_center: "occ != null ? occ.name : ''"
+      lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
+  - create: gl_entry
+    if: "(0 - event.operation_cost) != 0"
+    set:
+      posting_date: "event.production_date"
+      account: "'61990'"
+      amount: "0 - event.operation_cost"
+      voucher_type: event.model
+      voucher: event.name
+      entry: "'post'"
+      line: "'6'"
+      outlet: "event.outlet"
+      cost_center: "occ != null ? occ.name : ''"
+      lock_date: "locks.size() > 0 ? locks[0].closed_until : null"
