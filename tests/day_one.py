@@ -6138,6 +6138,7 @@ import day_one_project_tasks  # noqa: E402
 import day_one_shipping  # noqa: E402
 import day_one_payouts  # noqa: E402
 import day_one_fx_deferrals  # noqa: E402
+import day_one_pick_pack  # noqa: E402
 day_one_grosir.bind(sys.modules[__name__])
 day_one_produksi.bind(sys.modules[__name__])
 day_one_accounting.bind(sys.modules[__name__])
@@ -6184,6 +6185,7 @@ day_one_project_tasks.bind(sys.modules[__name__])
 day_one_shipping.bind(sys.modules[__name__])
 day_one_payouts.bind(sys.modules[__name__])
 day_one_fx_deferrals.bind(sys.modules[__name__])   # also the matrix rows of the month-end accounting models
+day_one_pick_pack.bind(sys.modules[__name__])
 day_one_approval_presets.bind(sys.modules[__name__])
 
 SCENARIOS = {
@@ -6241,6 +6243,10 @@ for _site, _extra in day_one_warehouses.SCENARIOS.items():
     SCENARIOS[_site][_i:_i] = _extra
 # lots, expiry, FEFO and serials (rangka-os#260 slice b): after warehouses, before the permission matrix
 for _site, _extra in day_one_lots.SCENARIOS.items():
+    _i = SCENARIOS[_site].index(scenario_permissions)
+    SCENARIOS[_site][_i:_i] = _extra
+# pick lists and packing (rangka-apps#169): after lots, before the permission matrix and the books
+for _site, _extra in day_one_pick_pack.SCENARIOS.items():
     _i = SCENARIOS[_site].index(scenario_permissions)
     SCENARIOS[_site][_i:_i] = _extra
 # FIFO valuation (rangka-apps#168): after lots, before the permission matrix and the books

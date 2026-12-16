@@ -173,3 +173,8 @@ jobs:
       - name: day_one action calls (Biteship, Flip)
         working-directory: rangka-apps
         run: python tests/day_one_action_calls.py
+      # Pick lists and packing (rangka-apps#169): two orders batch-picked by FEFO, a note packed into two packages, and
+      # the packages through Cek ongkir and Pesan kurir against the same local Biteship. Needs openssl.
+      - name: day_one pick and pack (Biteship)
+        working-directory: rangka-apps
+        run: python tests/day_one_pick_pack.py
