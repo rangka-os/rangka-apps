@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# One schedule in a monthly recognition run, written by flow deferral_run_fill. months_due: how many of the schedule's
+# months are recognised after this run (more than one month past prev_done when an earlier month had no run, so
+# nothing is skipped); prev_done: the schedule's months before this run, put back when the run is cancelled.
+name: deferral_run_line
+is_child: true
+fields:
+  - {name: schedule, type: link, to: deferral_schedule, label: {id: Jadwal}, required: true}
+  - {name: source, type: data, label: {id: Dokumen}}
+  - name: kind
+    type: select
+    label: {id: Jenis}
+    options:
+      - {value: revenue, label: {id: Pendapatan}}
+      - {value: expense, label: {id: Biaya}}
+  - {name: account, type: data, label: {id: Akun laba rugi}}
+  - {name: deferral_account, type: data, label: {id: Akun di muka}}
+  - {name: months_due, type: int, label: {id: Sampai bulan ke}}
+  - {name: prev_done, type: int, label: {id: Sebelumnya sampai bulan ke}, hidden: true}
+  - {name: amount, type: currency, label: {id: Diakui bulan ini}, required: true}
+  - {name: party, type: data, label: {id: Pihak}}
+  - {name: outlet, type: link, to: outlet, label: {id: Cabang}, depends_on: app_installed('outlets')}
+  - {name: project, type: data, label: {id: Proyek}, depends_on: app_installed('projects')}
+  - {name: cost_center, type: link, to: cost_center, label: {id: Pusat biaya}}

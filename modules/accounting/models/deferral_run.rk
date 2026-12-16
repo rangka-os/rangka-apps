@@ -1,0 +1,64 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Pengakuan bulanan (rangka-apps#167): one document per month (period = its first day). Flow deferral_run_fill lists
+# the schedules when the draft is made: every running schedule (deferral_schedule) that started on or before the month
+# and has months not recognised yet up to it, with what is due: round(total x months due / months) less what was
+# recognised, the last month all that is left. Its submit journals each line on the last day of the month (accounting
+# flow gl_deferral_run_post: Dr 2-1700 / Cr 4-1100 for revenue, Dr the expense / Cr 1-1600 for a cost) and moves the
+# schedules (flow deferral_run_on_submit, which refuses a run whose lines no longer match the schedules, a second run
+# for the month, or a run older than one already submitted). Only the latest run may be cancelled. On the 1st at 06:00
+# flow deferral_run_monthly drafts last month's run and tells finance; a person submits it.
+name: deferral_run
+label: {id: Pengakuan pendapatan dan biaya di muka, en: Deferral recognition}
+icon: calendar-check-line
+is_submittable: true
+naming: 'PDM-{period_key}-{##}'
+title_field: title
+permissions:
+  - {role: finance_manager, read: true, create: true, write: true, delete: true, submit: true, cancel: true, export: true, print: true}
+  - {role: head_office, read: true, create: true, write: true, delete: true, submit: true, cancel: true, export: true, print: true}
+fields:
+  - name: period
+    type: date
+    label: {id: Bulan (tanggal 1)}
+    required: true
+    in_list: true
+    default: "add_months(truncate(string(today()), 7) + '-01', -1)"
+  - {name: title, type: data, label: {id: Judul}, compute: "'Pengakuan di muka ' + truncate(string(period), 7)"}
+  - {name: period_key, type: data, label: {id: Kode bulan}, hidden: true, compute: "truncate(string(period), 7)"}
+  - name: posting_date
+    type: date
+    label: {id: Tanggal jurnal}
+    compute: "add_months(string(period), 1) - duration(1)"
+    in_list: true
+  - {name: lines, type: table, of: deferral_run_line, label: {id: Jadwal yang diakui}}
+  - {name: revenue_total, type: currency, label: {id: Pendapatan diakui}, compute: "lines.map(l, l.kind == 'revenue' ? l.amount : 0).sum()", in_list: true}
+  - {name: expense_total, type: currency, label: {id: Biaya diakui}, compute: "lines.map(l, l.kind == 'expense' ? l.amount : 0).sum()", in_list: true}
+  - {name: schedule_count, type: int, label: {id: Jumlah jadwal}, compute: size(lines)}
+  - {name: notes, type: text, label: {id: Catatan}}
+rules:
+  - name: period_is_month_start
+    on: save
+    check: "string(period) == truncate(string(period), 7) + '-01'"
+    message: {id: Bulan pengakuan diisi tanggal 1 bulan itu}
+  - name: period_over
+    on: save
+    check: "string(period) < truncate(string(today()), 7) + '-01'"
+    message: {id: 'Pengakuan dibuat setelah bulannya selesai: pilih bulan lalu atau sebelumnya'}
+  - name: amounts_positive
+    on: save
+    check: "lines.map(l, l.amount <= 0 ? 1 : 0).sum() == 0"
+    message: {id: Nilai yang diakui per jadwal harus lebih dari 0}
+views:
+  list:
+    columns: [name, period, posting_date, schedule_count, revenue_total, expense_total, status]
+    sort: -period
+  form:
+    layout:
+      - section: {id: Bulan}
+        columns:
+          - [period, posting_date]
+          - [revenue_total, expense_total]
+      - section: {id: Jadwal yang diakui}
+        fields: [lines]
+      - section: {id: Catatan}
+        fields: [notes]

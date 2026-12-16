@@ -66,6 +66,7 @@ fields:
       - {value: '11420', label: {id: '1-1420 Barang dalam proses'}}
       - {value: '11500', label: {id: '1-1500 PPN masukan'}}
       - {value: '11510', label: {id: '1-1510 PPh 23 dibayar dimuka'}}
+      - {value: '11600', label: {id: '1-1600 Biaya dibayar di muka'}}
       - {value: '12100', label: {id: '1-2100 Aset tetap'}}
       - {value: '12900', label: {id: '1-2900 Akumulasi penyusutan'}}
       - {value: '21100', label: {id: '2-1100 Utang usaha'}}
@@ -81,6 +82,7 @@ fields:
       - {value: '21500', label: {id: '2-1500 Utang upah'}}
       - {value: '21510', label: {id: '2-1510 Utang reimburse karyawan'}}
       - {value: '21600', label: {id: '2-1600 Utang BPJS'}}
+      - {value: '21700', label: {id: '2-1700 Pendapatan diterima di muka'}}
       - {value: '21900', label: {id: '2-1900 Utang lain-lain'}}
       - {value: '22100', label: {id: '2-2100 Utang bank'}}
       - {value: '31100', label: {id: '3-1100 Modal disetor'}}
@@ -92,6 +94,7 @@ fields:
       - {value: '49200', label: {id: '4-9200 Pendapatan denda dan ganti rugi sewa'}}
       - {value: '49300', label: {id: '4-9300 Laba (rugi) pelepasan aset tetap'}}
       - {value: '49400', label: {id: '4-9400 Selisih pembulatan'}}
+      - {value: '49500', label: {id: '4-9500 Laba (rugi) selisih kurs belum terealisasi'}}
       - {value: '51100', label: {id: '5-1100 Harga pokok penjualan'}}
       - {value: '51200', label: {id: '5-1200 Selisih dan susut persediaan'}}
       - {value: '51300', label: {id: '5-1300 Upah langsung'}}

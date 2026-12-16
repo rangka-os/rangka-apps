@@ -1,0 +1,87 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Revaluasi valas (rangka-apps#167): one document per month (period = its first day). Flow fx_revaluation_fill lists,
+# when the draft is made, every submitted foreign-currency invoice and bill dated on or before the month's last day
+# still open at that day (its outstanding plus what payments dated after the month took from it), and the foreign
+# money the business's foreign-currency payments left in Kas or Bank, each with the latest Kurs (module currency) on or
+# before the last day. Finance checks the rates and the money held, then submits. The journal (gl_fx_revaluation_post)
+# books each line's change of rupiah value against 4-9500 Laba (rugi) selisih kurs belum terealisasi on the last day of
+# the month and reverses it on the 1st of the next month (reversal_date), so the documents are settled at their own
+# rate as before and a revaluation never piles on the last one. One live revaluation per month (flow
+# fx_revaluation_on_submit, which also refuses a draft whose invoices and bills changed since it was made).
+name: fx_revaluation
+label: {id: Revaluasi valas, en: FX revaluation}
+icon: exchange-dollar-line
+is_submittable: true
+naming: 'RVL-{period_key}-{##}'
+title_field: title
+permissions:
+  # the draft reads invoices, bills and payments of both directions: finance's, not head office's (which reads paying
+  # payments only)
+  - {role: finance_manager, read: true, create: true, write: true, delete: true, submit: true, cancel: true, export: true, print: true}
+  - {role: head_office, read: true, export: true, print: true}
+fields:
+  - name: period
+    type: date
+    label: {id: Bulan (tanggal 1)}
+    required: true
+    in_list: true
+    default: "add_months(truncate(string(today()), 7) + '-01', -1)"
+  - {name: title, type: data, label: {id: Judul}, compute: "'Revaluasi valas ' + truncate(string(period), 7)"}
+  - {name: period_key, type: data, label: {id: Kode bulan}, hidden: true, compute: "truncate(string(period), 7)"}
+  - name: posting_date
+    type: date
+    label: {id: Tanggal jurnal}
+    compute: "add_months(string(period), 1) - duration(1)"
+    in_list: true
+  - name: reversal_date
+    type: date
+    label: {id: Dibalik tanggal}
+    compute: "add_months(string(period), 1)"
+    in_list: true
+  - {name: lines, type: table, of: fx_revaluation_line, label: {id: Saldo valas}}
+  - {name: total_gain, type: currency, label: {id: 'Laba (rugi) kurs belum terealisasi'}, compute: "lines.map(l, l.gain).sum()", in_list: true}
+  - {name: line_count, type: int, label: {id: Jumlah saldo}, compute: size(lines)}
+  - {name: notes, type: text, label: {id: Catatan}}
+rules:
+  - name: period_is_month_start
+    on: save
+    check: "string(period) == truncate(string(period), 7) + '-01'"
+    message: {id: Bulan revaluasi diisi tanggal 1 bulan itu}
+  - name: month_ended
+    on: save
+    check: "string(posting_date) <= string(today())"
+    message: {id: 'Revaluasi dibuat pada atau sesudah hari terakhir bulannya'}
+  - name: amounts_positive
+    on: save
+    check: "lines.map(l, l.amount_fx <= 0.0 ? 1 : 0).sum() == 0"
+    message: {id: Sisa valas tiap baris harus lebih dari 0}
+  - name: foreign_only
+    on: save
+    check: "lines.map(l, l.currency == 'IDR' || size(l.currency) != 3 ? 1 : 0).sum() == 0"
+    message: {id: 'Mata uang tiap baris diisi kode valas 3 huruf (bukan IDR)'}
+  - name: book_rate_set
+    on: save
+    check: "lines.map(l, l.book_rate <= 1.0 ? 1 : 0).sum() == 0"
+    message: {id: Isi kurs buku tiap baris (rupiah per 1 unit valas)}
+  - name: closing_rate_set
+    on: submit
+    check: "lines.map(l, l.closing_rate <= 1.0 ? 1 : 0).sum() == 0"
+    message: {id: 'Isi kurs akhir bulan tiap baris sebelum diajukan (rupiah per 1 unit valas)'}
+  - name: has_lines
+    on: submit
+    check: size(lines) > 0
+    message: {id: Tidak ada saldo valas untuk dinilai ulang}
+views:
+  list:
+    columns: [name, period, posting_date, reversal_date, line_count, total_gain, status]
+    sort: -period
+  form:
+    layout:
+      - section: {id: Bulan}
+        columns:
+          - [period, posting_date, reversal_date]
+          - [line_count, total_gain]
+      - section: {id: Saldo valas}
+        fields: [lines]
+      - section: {id: Catatan}
+        fields: [notes]

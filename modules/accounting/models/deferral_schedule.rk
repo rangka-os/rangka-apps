@@ -1,0 +1,93 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Jadwal pendapatan atau biaya di muka (rangka-apps#167): one per invoice or bill line billed for months to come
+# (defer_months), written by the document's journal flow (gl_sales_invoice_post, gl_vendor_bill_post) with the share
+# it moved to 2-1700 Pendapatan diterima di muka or 1-1600 Biaya dibayar di muka. Pengakuan bulanan (deferral_run)
+# recognises it month by month from start: after k of its months, round(total x k / months) in all, the last month
+# what is left, so the months add up to total exactly. Cancelling the document cancels its schedules, refused once a
+# month was recognised. Nobody writes one by hand.
+name: deferral_schedule
+label: {id: Jadwal pendapatan dan biaya di muka, en: Deferral schedule}
+icon: calendar-schedule-line
+naming: JDM-{YYYY}-{#####}
+title_field: title
+permissions:
+  # the flows run as the person who submits or cancels the document, and as finance for the monthly recognition
+  - {role: finance_manager, read: true, create: true, write: true, export: true, print: true}
+  - {role: head_office, read: true, create: true, write: true, export: true, print: true}
+  - {role: sales_manager, read: true, create: true, write: true, if: "source_type == 'sales_invoice'"}
+  - {role: purchasing_manager, read: true, create: true, write: true, if: "source_type == 'vendor_bill'"}
+fields:
+  - name: source_type
+    type: select
+    label: {id: Jenis dokumen}
+    required: true
+    read_only: true
+    in_list: true
+    options:
+      - {value: sales_invoice, label: {id: Faktur penjualan}}
+      - {value: vendor_bill, label: {id: Tagihan pemasok}}
+  - {name: source, type: data, label: {id: Dokumen}, required: true, read_only: true, in_list: true}
+  - {name: row, type: int, label: {id: Baris ke}, read_only: true}
+  - {name: description, type: text, label: {id: Uraian}, read_only: true}
+  - name: kind
+    type: select
+    label: {id: Jenis}
+    required: true
+    read_only: true
+    in_list: true
+    chip: true
+    options:
+      - {value: revenue, label: {id: Pendapatan diterima di muka}}
+      - {value: expense, label: {id: Biaya dibayar di muka}}
+  # the profit and loss account the months move into (4-1100, or the bill's expense account) and the account the
+  # unrecognised part waits on (2-1700 or 1-1600), as stored values of gl_entry.account
+  - {name: account, type: data, label: {id: Akun laba rugi}, required: true, read_only: true}
+  - {name: deferral_account, type: data, label: {id: Akun di muka}, required: true, read_only: true}
+  - {name: party, type: data, label: {id: Pihak}, read_only: true, in_list: true}
+  - {name: outlet, type: link, to: outlet, label: {id: Cabang}, read_only: true}
+  - {name: project, type: data, label: {id: Proyek}, read_only: true}
+  - {name: cost_center, type: link, to: cost_center, label: {id: Pusat biaya}, read_only: true}
+  - {name: document_date, type: date, label: {id: Tanggal dokumen}, read_only: true}
+  - {name: total, type: currency, label: {id: Nilai di muka}, required: true, read_only: true, in_list: true}
+  - {name: months, type: int, label: {id: Jumlah bulan}, required: true, read_only: true, in_list: true}
+  - {name: start, type: date, label: {id: Bulan pertama}, required: true, read_only: true, in_list: true}
+  - {name: last_month, type: date, label: {id: Bulan terakhir}, compute: "add_months(string(start), months - 1)"}
+  # moved only by Pengakuan bulanan (deferral_run_on_submit / _on_cancel) and the document's cancel: read_only to people
+  - {name: months_done, type: int, label: {id: Bulan sudah diakui}, default: '0', read_only: true, in_list: true}
+  - {name: recognized, type: currency, label: {id: Sudah diakui}, default: '0', read_only: true, in_list: true}
+  - {name: remaining, type: currency, label: {id: Sisa di muka}, compute: total - recognized, in_list: true}
+  - {name: last_run, type: data, label: {id: Pengakuan terakhir}, read_only: true}
+  - name: state
+    type: select
+    label: {id: Status}
+    default: "'active'"
+    read_only: true
+    in_list: true
+    chip: true
+    options:
+      - {value: active, label: {id: Berjalan}}
+      - {value: done, label: {id: Selesai diakui}}
+      - {value: cancelled, label: {id: Dibatalkan}}
+  - {name: title, type: data, label: {id: Judul}, compute: "source + ' baris ' + string(row)"}
+rules:
+  - name: months_positive
+    on: save
+    check: months > 0 && months <= 120
+    message: {id: Jadwal di muka 1 sampai 120 bulan}
+  - name: total_positive
+    on: save
+    check: total > 0
+    message: {id: Nilai di muka harus lebih dari 0}
+  - name: start_is_month_start
+    on: save
+    check: "string(start) == truncate(string(start), 7) + '-01'"
+    message: {id: Bulan pertama diisi tanggal 1 bulan itu}
+  - name: within_total
+    on: save
+    check: recognized >= 0 && recognized <= total && months_done >= 0 && months_done <= months
+    message: {id: Yang sudah diakui tidak boleh melebihi nilai dan jumlah bulannya}
+views:
+  list:
+    columns: [source, kind, party, start, months, total, recognized, remaining, state]
+    filters: [kind, state, source_type]
+    sort: -start

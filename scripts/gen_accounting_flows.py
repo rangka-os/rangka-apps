@@ -38,6 +38,9 @@ ACCOUNTS = [
     ("1-1300", "Piutang usaha"), ("1-1320", "Piutang retensi"), ("1-1330", "Piutang karyawan"), ("1-1340", "Piutang dana gaji klien"),
     ("1-1400", "Persediaan"), ("1-1410", "Persediaan dalam perjalanan"), ("1-1420", "Barang dalam proses"),
     ("1-1500", "PPN masukan"), ("1-1510", "PPh 23 dibayar dimuka"),
+    # rangka-apps#167: the part of a bill line paid for months to come (a year's rent or insurance), moved into the
+    # expense month by month by Pengakuan bulanan (deferral_run)
+    ("1-1600", "Biaya dibayar di muka"),
     ("1-2100", "Aset tetap"), ("1-2900", "Akumulasi penyusutan"),
     ("2-1100", "Utang usaha"), ("2-1150", "Utang belum ditagih"), ("2-1200", "PPN keluaran"),
     ("2-1300", "Utang PPh 23"), ("2-1310", "Utang PPh final"), ("2-1320", "Utang PPh 21"), ("2-1330", "Utang pajak restoran (PBJT)"),
@@ -48,12 +51,19 @@ ACCOUNTS = [
     ("2-1450", "Dana DOKU belum dicocokkan"),
     ("2-1500", "Utang upah"),
     # expense claims of employees approved and not paid back yet (module reimbursement, rangka-apps#117)
-    ("2-1510", "Utang reimburse karyawan"), ("2-1600", "Utang BPJS"), ("2-1900", "Utang lain-lain"), ("2-2100", "Utang bank"),
+    ("2-1510", "Utang reimburse karyawan"), ("2-1600", "Utang BPJS"),
+    # rangka-apps#167: the part of an invoice line billed for months to come (a 12-month contract), moved into revenue
+    # month by month by Pengakuan bulanan (deferral_run)
+    ("2-1700", "Pendapatan diterima di muka"),
+    ("2-1900", "Utang lain-lain"), ("2-2100", "Utang bank"),
     ("3-1100", "Modal disetor"), ("3-1900", "Ekuitas saldo awal"),
     ("4-1100", "Pendapatan usaha"), ("4-1200", "Retur penjualan"), ("4-1300", "Pendapatan service charge"), ("4-9100", "Pendapatan lain-lain"),
     ("4-9200", "Pendapatan denda dan ganti rugi sewa"),
     # signed: a gain on selling a fixed asset is a credit, a loss (or a write-off) a debit (module fixed_assets)
     ("4-9300", "Laba (rugi) pelepasan aset tetap"), ("4-9400", "Selisih pembulatan"),
+    # rangka-apps#167: signed like 4-9300: the month-end revaluation of foreign-currency receivables, payables and money
+    # (Revaluasi valas, fx_revaluation), a gain a credit and a loss a debit, reversed on the 1st of the next month
+    ("4-9500", "Laba (rugi) selisih kurs belum terealisasi"),
     ("5-1100", "Harga pokok penjualan"), ("5-1200", "Selisih dan susut persediaan"), ("5-1300", "Upah langsung"),
     ("5-1400", "Biaya proyek"),
     ("6-1100", "Beban gaji kantor"), ("6-1200", "Biaya admin pembayaran"), ("6-1300", "Selisih kas"),
@@ -246,6 +256,11 @@ def own_cc(e):
 
 
 PL = "({a}).startsWith('4') || ({a}).startsWith('5') || ({a}).startsWith('6')"
+# rangka-apps#167: the signed change of a revaluation line's account: the rupiah value grows by adjustment on an asset
+# (receivable, money) and on a liability (payable), which is a credit there
+FX_ADJ = "l.kind == 'payable' ? 0 - l.adjustment : l.adjustment"
+# the deferral account's side of a recognition line: revenue leaves 2-1700 (a debit), an expense leaves 1-1600 (a credit)
+DEFER_RUN = "l.kind == 'revenue' ? l.amount : 0 - l.amount"
 
 # model: label, date, outlet, project, party, cc (the document's cost center), cc_outlet (the outlet whose cost center
 # applies when the document names none; default: outlet), extra steps (before the lock), after_lock
@@ -278,7 +293,13 @@ POSTINGS = {
                ("'21310'", "0 - " + PPH_FINAL_INVOICE)],
         # rangka-apps#166: a line with its own cost center takes its share of the revenue (line 5, net of the header
         # discount); a down payment or retention invoice books no revenue, so nothing moves
-        splits=[dict(line=5, over="event.items", var="l", cc="l.cost_center")]),
+        splits=[dict(line=5, over="event.items", var="l", cc="l.cost_center")],
+        # rangka-apps#167: a line of a regular invoice billed for months to come (defer_months) takes its share of the
+        # revenue (line 5's, net of the header discount) back out of 4-1100 into 2-1700 Pendapatan diterima di muka
+        # (lines 9 and 10 per row), and gets its schedule; Pengakuan bulanan recognises it month by month.
+        deferrals=dict(over="event.items", var="d", cond="event.kind == 'regular'", kind="revenue",
+                       share="0 - " + row_share("0 - (event.subtotal - event.discount_amount)", "event.items", "d"),
+                       account="'41100'", deferral_account="'21700'", keys=(9, 10), lines=(("'41100'", 1), ("'21700'", -1)))),
     "payment": dict(
         label="Jurnal pembayaran", date="event.payment_date", party="event.direction == 'receive' ? event.customer : event.vendor",
         extra=["  - find: sales_return", "    if: event.method == 'sales_return' && event.sales_return != ''",
@@ -313,7 +334,14 @@ POSTINGS = {
         # rangka-apps#166: a line with its own cost center takes its share of an expense or project cost (line 1);
         # goods and fixed assets are balance-sheet lines and stay whole. Line 1 itself keeps the bill's whole cost, as a
         # project expense on the bill reads it.
-        splits=[dict(line=1, over="event.items", var="l", cc="l.cost_center")]),
+        splits=[dict(line=1, over="event.items", var="l", cc="l.cost_center")],
+        # rangka-apps#167: a line of a bill booked as an expense and paid for months to come (defer_months: a year's
+        # rent or insurance) takes its share of the cost before PPN (line 1's) back out of the expense account into
+        # 1-1600 Biaya dibayar di muka (lines 6 and 7 per row), and gets its schedule; Pengakuan bulanan expenses it
+        # month by month. Line 1 itself keeps the bill's whole cost, as a project expense on the bill reads it.
+        deferrals=dict(over="event.items", var="d", cond="(" + BILL_KIND + ") == 'expense'", kind="expense",
+                       share=row_share("event.dpp", "event.items", "d"),
+                       account=BILL_DEBIT, deferral_account="'11600'", keys=(6, 7), lines=(("'11600'", 1), (BILL_DEBIT, -1)))),
     "outlet_sales": dict(
         label="Jurnal penjualan outlet", date="event.date", outlet="event.outlet", extra=PP55_FIND,
         # Takings held at the outlet, revenue net of PPN, final PPh as tax expense, HPP out of stock.
@@ -654,6 +682,28 @@ POSTINGS = {
         rows=dict(over="event.lines", var="l",
                   lines=[("'61950'", "l.amount", {"outlet": "l.outlet", "project": "l.project", "party": "l.asset", "cc": "l.cost_center"}),
                          ("'12900'", "0 - l.amount", {"outlet": "l.outlet", "project": "l.project", "party": "l.asset", "cc": "l.cost_center"})])),
+    # rangka-apps#167: Revaluasi valas. Per line (an open foreign-currency invoice or bill, or foreign money held), the
+    # change of its rupiah value at the month-end rate (adjustment: revalued - book value) on its account (1-1300, 2-1100
+    # with the opposite sign as a liability, 1-1100/1-1200) against 4-9500, on the last day of the month (lines 1 and 2),
+    # and the same lines the other way on the 1st of the next month (lines 3 and 4), so the books carry the documents at
+    # their own rate again and a payment settles them as before. A cancel reverses all four on their own dates.
+    "fx_revaluation": dict(
+        label="Jurnal revaluasi valas", date="event.posting_date",
+        description="Saat revaluasi valas diajukan, piutang, utang dan uang valas yang masih terbuka dinilai ulang dengan kurs akhir bulan, dan selisihnya dibalik lagi tanggal 1 bulan berikutnya.",
+        rows=dict(over="event.lines", var="l",
+                  lines=[("l.account", FX_ADJ, {"party": "l.party"}),
+                         ("'49500'", "0 - (" + FX_ADJ + ")", {"party": "l.party"}),
+                         ("l.account", "0 - (" + FX_ADJ + ")", {"party": "l.party", "date": "event.reversal_date"}),
+                         ("'49500'", FX_ADJ, {"party": "l.party", "date": "event.reversal_date"})])),
+    # rangka-apps#167: Pengakuan bulanan. Per schedule due, the month's part moves out of the deferral account into the
+    # revenue (Dr 2-1700, Cr 4-1100) or the expense (Dr the bill's expense account, Cr 1-1600), on the last day of the
+    # month, with the schedule's party, outlet, project and cost center.
+    "deferral_run": dict(
+        label="Jurnal pengakuan pendapatan dan biaya di muka", date="event.posting_date",
+        description="Saat pengakuan bulanan diajukan, bagian bulan itu dari pendapatan diterima di muka dan biaya dibayar di muka masuk ke laba rugi di akhir bulan.",
+        rows=dict(over="event.lines", var="l",
+                  lines=[("l.deferral_account", DEFER_RUN, {"outlet": "l.outlet", "project": "l.project", "party": "l.party", "cc": "l.cost_center"}),
+                         ("l.account", "0 - (" + DEFER_RUN + ")", {"outlet": "l.outlet", "project": "l.project", "party": "l.party", "cc": "l.cost_center"})])),
     "asset_disposal": dict(
         label="Jurnal pelepasan aset tetap", date="event.disposal_date",
         description="Saat aset dijual atau dihapus, harga dan penyusutannya keluar dari buku, dan laba atau ruginya tercatat.", outlet="event.outlet", project="event.project",
@@ -761,6 +811,8 @@ def post_flow(model, p):
         out.append(f"      lock_date: {q(LOCK_DATE)}")
     for sp in p.get("splits", []):
         out += split_steps(p, sp)
+    if p.get("deferrals"):
+        out += deferral_steps(p, p["deferrals"])
     if p.get("row_lines"):
         out += extra_row_steps(p, len(p["lines"]))
     return "\n".join(out) + "\n"
@@ -846,7 +898,7 @@ def row_steps(p):
         out += ["      - create: gl_entry",
                 f"        if: {q('(' + amt + ') != 0')}",
                 "        set:",
-                f"          posting_date: {q(p['date'])}",
+                f"          posting_date: {q(own.get('date', p['date']))}",
                 f"          account: {q(acct)}",
                 f"          amount: {q(amt)}",
                 "          voucher_type: event.model",
@@ -861,6 +913,59 @@ def row_steps(p):
         if v:
             out.append(f"          cost_center: {q(v)}")
         out.append(f"          lock_date: {q(LOCK_DATE)}")
+    return out
+
+
+def deferral_steps(p, df):
+    """rangka-apps#167: the rows deferred over months to come (defer_months > 0): per such row the row's share of the
+    revenue or expense moves to the deferral account (two lines keyed '<n>-<row idx>', numbered after the document's
+    own lines), and its schedule (deferral_schedule) is written, which Pengakuan bulanan (deferral_run) recognises
+    month by month. The share is the one the cost-center split moves (row_share), so a row's revenue or cost leaves
+    the period exactly once; on a row with its own cost center the lines carry it, else the document's."""
+    v = df["var"]
+    share = df["share"]
+    cond = f"({df['cond']}) && {v}.defer_months != null && {v}.defer_months > 0 && ({share}) > 0"
+    dcc = "(" + (doc_cc(p) or "''") + ")"
+    rcc = f"{own_cc(v + '.cost_center')} ? {v}.cost_center : {dcc}"
+    out = [f"  - for_each: {q(df['over'])}",
+           f"    as: {v}",
+           "    do:"]
+    for n, (acct, sign) in zip(df["keys"], df["lines"]):
+        out += ["      - create: gl_entry",
+                f"        if: {q(cond)}",
+                "        set:",
+                f"          posting_date: {q(p['date'])}",
+                f"          account: {q(acct)}",
+                f"          amount: {q(('' if sign > 0 else '0 - ') + '(' + share + ')')}",
+                "          voucher_type: event.model",
+                "          voucher: event.name",
+                "          entry: \"'post'\"",
+                f"          line: {q(chr(39) + str(n) + '-' + chr(39) + ' + string(' + v + '.idx)')}"]
+        for f in ("outlet", "project", "party"):
+            if p.get(f):
+                out.append(f"          {f}: {q(p[f])}")
+        out.append(f"          cost_center: {q(rcc)}")
+        out.append(f"          lock_date: {q(LOCK_DATE)}")
+    start = f"truncate(string({v}.defer_start != '' ? {v}.defer_start : {p['date']}), 7) + '-01'"
+    out += ["      - create: deferral_schedule",
+            f"        if: {q(cond)}",
+            "        set:",
+            "          source_type: event.model",
+            "          source: event.name",
+            f"          row: {v}.idx",
+            f"          kind: \"'{df['kind']}'\"",
+            f"          account: {q(df['account'])}",
+            f"          deferral_account: \"{df['deferral_account']}\"",
+            f"          description: {q(v + '.description')}",
+            f"          party: {q(p['party'])}"]
+    for f in ("outlet", "project"):
+        if p.get(f):
+            out.append(f"          {f}: {q(p[f])}")
+    out += [f"          cost_center: {q(rcc)}",
+            f"          total: {q(share)}",
+            f"          months: {v}.defer_months",
+            f"          start: {q(start)}",
+            f"          document_date: {q(p['date'])}"]
     return out
 
 
@@ -889,7 +994,7 @@ def reverse_flow(model, p):
                 "    sort: line",
                 "    as: posts"]
     out += LOCK
-    if p.get("rows") or p.get("splits") or p.get("row_lines"):
+    if p.get("rows") or p.get("splits") or p.get("row_lines") or p.get("deferrals"):
         # one reverse line per post line, however many rows the document had
         out += ["  - for_each: posts",
                 "    as: p",

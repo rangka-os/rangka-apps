@@ -1,0 +1,52 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Never stored: a flow of this module creates one when the document it runs in must be refused (the pattern of
+# asset_guard); the matching rule fails with the reason's message, which rolls the whole submit or cancel back.
+name: accounting_guard
+label: {id: Penjaga pembukuan, en: Accounting guard}
+icon: check
+naming: ACG-{######}
+title_field: reason
+permissions:
+  - {role: finance_manager, create: true}
+  - {role: head_office, create: true}
+  # cancelling an invoice or a bill whose deferral was already recognised is refused as the person cancelling it
+  - {role: sales_manager, create: true}
+  - {role: purchasing_manager, create: true}
+fields:
+  - name: reason
+    type: select
+    label: {id: Alasan}
+    required: true
+    options:
+      - {value: deferral_recognized, label: {id: Sudah diakui sebagian}}
+      - {value: deferral_run_exists, label: {id: Pengakuan bulan itu sudah ada}}
+      - {value: deferral_run_not_latest, label: {id: Bukan pengakuan terakhir}}
+      - {value: deferral_run_stale, label: {id: Jadwal berubah}}
+      - {value: reval_exists, label: {id: Revaluasi bulan itu sudah ada}}
+      - {value: reval_stale, label: {id: Sisa dokumen valas berubah}}
+  - {name: document, type: data, label: {id: Dokumen}}
+rules:
+  - name: deferral_recognized
+    on: save
+    check: reason != 'deferral_recognized'
+    message: {id: 'Sebagian pendapatan atau biaya di muka dokumen ini sudah diakui. Batalkan pengakuan bulanannya dulu, mulai dari bulan terakhir.'}
+  - name: deferral_run_exists
+    on: save
+    check: reason != 'deferral_run_exists'
+    message: {id: 'Pengakuan bulan ini atau bulan sesudahnya sudah diajukan.'}
+  - name: deferral_run_not_latest
+    on: save
+    check: reason != 'deferral_run_not_latest'
+    message: {id: 'Hanya pengakuan bulan terakhir yang bisa dibatalkan. Batalkan bulan sesudahnya dulu.'}
+  - name: deferral_run_stale
+    on: save
+    check: reason != 'deferral_run_stale'
+    message: {id: 'Jadwal pendapatan atau biaya di muka sudah berubah sejak draft dibuat. Hapus draft ini dan buat pengakuan bulan itu lagi.'}
+  - name: reval_exists
+    on: save
+    check: reason != 'reval_exists'
+    message: {id: 'Revaluasi valas bulan ini sudah diajukan. Batalkan yang lama dulu kalau perlu diulang.'}
+  - name: reval_stale
+    on: save
+    check: reason != 'reval_stale'
+    message: {id: 'Sisa faktur atau tagihan valas sudah berubah sejak draft dibuat. Hapus draft ini dan buat revaluasi bulan itu lagi.'}

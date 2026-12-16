@@ -1,0 +1,75 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/test.json
+# Month-end foreign currency and deferrals (rangka-apps#167, docs/fx-and-deferrals.md). A 12-month contract invoiced in
+# January moves its revenue to 2-1700 Pendapatan diterima di muka and Pengakuan bulanan brings a twelfth back each
+# month; a euro invoice is revalued at the February month-end Kurs on 28 February and the revaluation reverses on
+# 1 March, the next period's start: 1.887.000 at 17.000 is 1.998.000 at 18.000 (the Kurs of 27 February, not the later
+# one), a gain of 111.000 on 4-9500.
+name: valas_dan_di_muka
+label: {id: 'Revaluasi valas dan pendapatan di muka'}
+needs: [invoicing, currency]
+today: '2026-03-16'
+records:
+  uom:
+    - {name: UOM-VD1, uom_name: Paket uji}
+  customer:
+    - {name: CUST-VD1, customer_name: PT Uji Valas, payment_days: 30}
+  item:
+    - {name: BRG-VD1, item_name: Jasa uji kontrak, kind: service, stock_uom: UOM-VD1, sales_uom: UOM-VD1, rate: 0}
+  currency:
+    - {name: EUR, code: EUR, currency_name: Euro}
+  exchange_rate:
+    - {name: KURS-VD1, currency: EUR, rate_date: '2026-02-27', rate: 18000}
+    - {name: KURS-VD2, currency: EUR, rate_date: '2026-03-05', rate: 19000}
+cases:
+  - name: kontrak 12 bulan masuk pendapatan diterima di muka
+    steps:
+      - create: sales_invoice
+        as: inv
+        submit: true
+        set: {customer: CUST-VD1, posting_date: '2026-01-10', items: [{item: BRG-VD1, qty: 1, rate: 12000000, defer_months: 12}]}
+      - ledger: gl_entry
+        match: {voucher: $inv, entry: post, account: '21700'}
+        by: account
+        sum: amount
+        equals: {'21700': -12000000}
+      - count: deferral_schedule
+        match: {source: $inv, months: 12, total: 12000000, start: '2026-01-01', state: active}
+        equals: 1
+  - name: pengakuan Januari membawa seperduabelas ke pendapatan
+    steps:
+      - create: deferral_run
+        as: run
+        submit: true
+        set: {period: '2026-01-01'}
+      - check: run
+        fields: {docstatus: 1, revenue_total: 1000000, posting_date: '2026-01-31'}
+      - ledger: gl_entry
+        match: {voucher: $run, entry: post}
+        by: account
+        sum: amount
+        equals: {'21700': 1000000, '41100': -1000000}
+  - name: revaluasi Februari dibalik tanggal 1 Maret
+    steps:
+      - create: sales_invoice
+        as: eur
+        submit: true
+        force: true
+        set: {customer: CUST-VD1, posting_date: '2026-02-10', currency: EUR, exchange_rate: 17000, items: [{item: BRG-VD1, qty: 1, rate_fx: 100}]}
+      - check: eur
+        fields: {docstatus: 1, dpp: 1700000, ppn: 187000, amount_due: 1887000}
+      - create: fx_revaluation
+        as: rvl
+        submit: true
+        set: {period: '2026-02-01'}
+      - check: rvl
+        fields: {docstatus: 1, posting_date: '2026-02-28', reversal_date: '2026-03-01', total_gain: 111000}
+      - ledger: gl_entry
+        match: {voucher: $rvl, posting_date: '2026-02-28'}
+        by: account
+        sum: amount
+        equals: {'11300': 111000, '49500': -111000}
+      - ledger: gl_entry
+        match: {voucher: $rvl, posting_date: '2026-03-01'}
+        by: account
+        sum: amount
+        equals: {'11300': -111000, '49500': 111000}

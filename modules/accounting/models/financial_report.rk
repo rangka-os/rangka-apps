@@ -42,6 +42,8 @@ fields:
   - {name: receivables, type: currency, label: {id: Piutang}, read_only: true}
   - {name: inventory, type: currency, label: {id: Persediaan}, read_only: true}
   - {name: prepaid_taxes, type: currency, label: {id: Pajak dibayar dimuka}, read_only: true}
+  # rangka-apps#167: 1-1600 Biaya dibayar di muka, the part of bills paid for months to come
+  - {name: prepaid_expenses, type: currency, label: {id: Biaya dibayar di muka}, read_only: true}
   - {name: fixed_assets_net, type: currency, label: {id: Aset tetap bersih}, read_only: true}
   - {name: total_assets, type: currency, label: {id: Jumlah aset}, read_only: true}
   - {name: trade_payables, type: currency, label: {id: Utang usaha dan belum ditagih}, read_only: true}
@@ -80,7 +82,7 @@ views:
           - [cost_of_revenue, gross_profit, operating_expenses, operating_profit, other_income, tax_expense, net_profit]
       - section: {id: Neraca}
         columns:
-          - [cash_and_bank, receivables, inventory, prepaid_taxes, fixed_assets_net, total_assets]
+          - [cash_and_bank, receivables, inventory, prepaid_taxes, prepaid_expenses, fixed_assets_net, total_assets]
           - [trade_payables, tax_payables, other_liabilities, total_liabilities, capital, retained_earnings, current_profit, total_equity, difference, balanced]
       - section: {id: Arus kas}
         columns:

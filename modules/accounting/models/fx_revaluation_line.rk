@@ -1,0 +1,39 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# One foreign-currency balance in a month-end revaluation: an open invoice (receivable) or bill (payable), filled by
+# flow fx_revaluation_fill with its rupiah value at month end (book_idr: what the books carry, at the document's own
+# rate) and its foreign amount; or foreign money held in Kas or Bank (bank), proposed from the foreign-currency
+# payments and corrected by finance to the statement's balance. revalued is the rupiah value at the month-end rate
+# (closing_rate); adjustment the change of the rupiah value; gain the profit (+) or loss (-) it means (a payable that
+# grows is a loss).
+name: fx_revaluation_line
+is_child: true
+fields:
+  - name: kind
+    type: select
+    label: {id: Jenis}
+    required: true
+    default: "'bank'"
+    options:
+      - {value: receivable, label: {id: Piutang usaha}}
+      - {value: payable, label: {id: Utang usaha}}
+      - {value: bank, label: {id: Kas dan bank valas}}
+  - {name: document, type: data, label: {id: Faktur atau tagihan}}
+  - {name: party, type: data, label: {id: Pihak}}
+  - name: cash_account
+    type: select
+    label: {id: Disimpan di}
+    default: "'11200'"
+    depends_on: kind == 'bank'
+    options:
+      - {value: '11200', label: {id: '1-1200 Bank'}}
+      - {value: '11100', label: {id: '1-1100 Kas'}}
+  - {name: account, type: data, label: {id: Akun}, hidden: true, compute: "kind == 'receivable' ? '11300' : (kind == 'payable' ? '21100' : cash_account)"}
+  - {name: currency, type: data, label: {id: Mata uang}, required: true}
+  - {name: amount_fx, type: float, label: {id: Sisa valas}, required: true}
+  - {name: book_rate, type: float, label: {id: Kurs buku}, help: {id: 'Kurs dokumennya; untuk kas dan bank valas, kurs rata-rata uang itu di buku'}}
+  - {name: book_idr, type: currency, label: {id: Nilai buku dokumen}, read_only: true, hidden: true}
+  - {name: closing_rate, type: float, label: {id: Kurs akhir bulan}, help: {id: 'Rupiah per 1 unit valas pada tanggal terakhir bulan itu (kurs tengah BI atau kurs pajak yang dipakai usaha)'}}
+  - {name: book_value, type: currency, label: {id: Nilai buku}, compute: "kind == 'bank' ? round(amount_fx * book_rate) : book_idr"}
+  - {name: revalued, type: currency, label: {id: Nilai kurs akhir bulan}, compute: "book_rate > 0 ? round(book_value * closing_rate / book_rate) : 0"}
+  - {name: adjustment, type: currency, label: {id: Selisih nilai}, compute: revalued - book_value}
+  - {name: gain, type: currency, label: {id: 'Laba (rugi) kurs'}, compute: "kind == 'payable' ? 0 - adjustment : adjustment"}
