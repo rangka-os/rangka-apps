@@ -28,6 +28,10 @@ runs) and `reimbursement`. Install `absen_karyawan` next to it for the clock scr
 5. Kasbon (rangka-apps#117): staff ask from their phone (screen `ajukan_kasbon`, a draft `cash_advance`); finance picks
    the worker and submits it, which pays it out. Interest-free, one open kasbon per worker; the slips deduct its
    monthly installment by themselves until `cash_advance_balance` shows it repaid.
+   A larger loan over a term is an employee loan (`employee_loan`, payroll 2.11, rangka-apps#173): finance gives it for
+   1 to 60 months, interest-free, the installment rounded down and the last month taking the remainder; each new slip
+   deducts it (`loan_deduction`) until `employee_loan_balance` is closed at 0, and a cancelled slip gives it back.
+   docs/hr-lifecycle.md.
 6. Expense claims: staff claim with a receipt photo (screen `klaim_biaya`); the outlet supervisor or head office
    approves; finance pays it from cash or bank (`claim_payment`) or it rides on the next slip as `reimbursement`,
    outside the taxable gross. docs/reimbursement.md.

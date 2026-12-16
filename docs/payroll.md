@@ -150,11 +150,30 @@ which pay date is three days away or less, with what is still missing. It runs n
   made by hand) puts `cash_advance` = the open kasbon and `other_deduction` = min(installment, remaining) when the kasbon
   has an installment; finance may change both while the slip is a draft, and the cap of `payslip_advance_guard` stays.
   A kasbon without an installment (0, all kasbon of before 2.2) keeps the typed deduction.
+- Employee loans (payroll 2.11, rangka-apps#173; docs/hr-lifecycle.md): `employee_loan` (Pinjaman karyawan) is an
+  interest-free loan finance gives for a term of 1 to 60 months, apart from the kasbon (a small advance on the next
+  wages): submitting it pays it out, Dr 1-1350 Piutang pinjaman karyawan / Cr Kas or Bank (accounting 1.27). The
+  installment is `amount / months` rounded down to the rupiah and the last month takes what is left
+  (`last_installment`): Rp 1.000.000 over 3 months is 333.333, 333.333, 333.334. `employee_loan_balance` keeps
+  `repaid_total` and `paid_count`, recomputed from the submitted slips that link the loan on every slip submit and
+  cancel (`payslip_loan_repaid_on_*`), and `next_installment`: the installment, or everything left once `months - 1`
+  installments were repaid or less than one installment is left; `state` open, closed (repaid to 0) or cancelled.
+  Every slip-making flow puts `employee_loan` = the open loan and `loan_deduction` = `next_installment` on a new slip
+  (by hand: only when finance typed neither); finance may change both on the draft. `loan_deduction` is a deduction
+  like the kasbon (`total_deduction` and `net_pay` include it, PPh 21 and BPJS do not change) and stays apart from
+  `other_deduction`, so a kasbon and a loan are repaid on one slip. The run and the close total it
+  (`total_loan_deduction`); the close credits 1-1350 with it. A cancelled slip gives its installment back (the balance
+  opens again and the next slip takes it). Guards: one open loan per worker (`employee_loan_open_guard`, `loan_open`),
+  the live slips never deduct more than the loan (`payslip_loan_guard`, `loan_exceeded`), a loan repaid by a submitted
+  slip cannot be cancelled (`employee_loan_cancel_guard`, `loan_repaid`), an installment names a submitted loan of the
+  slip's worker (rules `loan_deduction_valid`, `loan_of_worker`). A slip without a loan has `loan_deduction` 0 and
+  computes exactly as before 2.11.
 - Expense claims paid with the salary (module `reimbursement`, docs/reimbursement.md): `reimbursement` is the sum of the
   employee's approved claims to be paid with salary and still due, filled by the same slip-making flows. It is a
   company expense paid back against its receipt, not a reward for work, so not PPh 21 income: it is
   outside `cash_gross` and `gross_taxable`, so PPh 21 and BPJS do not change, and `net_pay = cash_gross - employee_bpjs
-  - pph21 - other_deduction + reimbursement`. `total_deduction` (employee BPJS + PPh 21 + other deductions) is what the
+  - pph21 - other_deduction - loan_deduction + reimbursement`. `total_deduction` (employee BPJS + PPh 21 + other
+  deductions + the loan installment) is what the
   printed slip shows as Jumlah potongan. At submit the field must equal the claims still due
   (`claim_settlement_on_payslip_submit`, a claim approved, paid in cash or cancelled since refuses the submit until the
   field is corrected); they are then marked paid by the slip, and a slip cancel releases them. The run keeps

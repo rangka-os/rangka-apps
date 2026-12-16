@@ -26,6 +26,8 @@ r c w d s p. The tables below list role grants; these member grants come on top 
 | staff_attendance, attendance_summary | r (`employee == user.name`) |
 | cash_advance | r (`requested_by == user.name \|\| employee == user.name`) |
 | cash_advance_balance, expense_claim, claim_settlement | r (`employee == user.name`) |
+| employee_loan, employee_loan_balance, employee_onboarding | r (`employee == user.name`) |
+| appraisal | r, once submitted (`employee == user.name && docstatus == 1`) |
 | shift_assignment | r, published days only (`employee == user.name && published`) |
 | shift_swap | r (`requested_by == user.name`) |
 
@@ -171,6 +173,8 @@ keeps create on `leave_balance` for the hand-run grant flow, but a balance creat
 | pph21_annual (Rekap PPh 21 setahun for the 1721-A1; made by flows only: every field is read-only, so finance cannot hand-edit it; staff read and print their own once released) | | r c w e p | | |
 | payroll_close (Tutup periode gaji: freezes totals, margin row, client invoice) | | all | | r |
 | cash_advance (kasbon: Dr Piutang karyawan / Cr Kas or Bank; repaid through payslip other_deduction) | | all | | r |
+| employee_loan (Pinjaman karyawan, payroll 2.11: Dr 1-1350 / Cr Kas or Bank; repaid through payslip loan_deduction) | | all | | r |
+| employee_loan_balance (what is left of a loan, written by finance's slip flows; head office r e) | | r c w e | | r |
 | payroll_guard (never stored; a flow's refusal, also inside a recap cancel and an invoice save) | c | c | | c |
 
 Payroll 2.0 internal runs (own staff, no project) use the same grants: finance makes, submits and closes them; the
@@ -478,3 +482,24 @@ An approval or a cancel recomputes the balance as the person acting (flows `leav
 so the outlet supervisor needs write on `leave_balance`; the numbers cannot be typed in a form (read only), and a request
 needs `submit` that only the supervisor of its outlet and head office hold. A supervisor never approves their own request
 (rule `no_self_approve`); head office does. A request of an outlet without a supervisor is decided by head office.
+
+## Employee lifecycle (modules recruitment, onboarding and appraisal, app sdm_karyawan, rangka-apps#173)
+
+Head office recruits, keeps the onboarding templates and runs the appraisal cycles; the owner may do everything. The
+outlet supervisor works on what is given to them: the applications naming them as interviewer and the appraisals
+naming them as reviewer (permission `if:`), and the onboarding checklists (ticking tasks). Member grants (see the top)
+let the new employee read their own checklist and every employee their own appraisal once submitted. A visitor of the
+public form `lamaran` writes one `job_applicant` as the open link's actor (rangka-os contract 0109), never a member.
+
+| Model | head_office | outlet_supervisor | finance_manager |
+| --- | --- | --- | --- |
+| job_opening | r c w d e | r | |
+| job_applicant (personal fields, contract 0128) | r c w d e p | r w (if `interviewer == user.name`) | |
+| onboarding_template | r c w d e | r | |
+| employee_onboarding (submit = done, all tasks ticked) | all | r w | r |
+| appraisal_cycle | r c w d e | r | |
+| appraisal | all | r w s (if `reviewer == user.name`) | |
+| appraisal_guard (never stored; a flow's refusal) | c | c | |
+
+Hiring (stage hired) makes a `worker` as the person saving, so only head office (and the owner) can hire: an
+interviewer's save to hired is refused. Opening a cycle drafts appraisals as head office.
