@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Kartu kerja (rangka-apps#171): one operation of a batch, drafted from the routing (flow job_cards_from_routing) or
+# added by hand. Planned minutes are the routing's setup plus its time per unit for the SPK's qty; the actual minutes are
+# the time between start and finish, or typed when no clock times are kept. The cost is the actual hours at the
+# workstation's hourly rate, rounded to the rupiah per card; the batch adds the cards into its HPP (operation_cost).
+name: job_card
+is_child: true
+fields:
+  - {name: operation, type: data, label: {id: Operasi}, required: true}
+  - {name: workstation, type: link, to: workstation, label: {id: Stasiun kerja}, required: true}
+  - {name: workstation_outlet, type: link, to: outlet, label: {id: Tempat stasiun}, compute: workstation.outlet, hidden: true}
+  - {name: workstation_active, type: check, label: {id: Stasiun aktif}, compute: workstation.active, hidden: true}
+  # the routing's times, copied when the card is drafted (a card added by hand plans nothing)
+  - {name: setup_minutes, type: float, label: {id: Menit persiapan (rute)}, read_only: true}
+  - {name: minutes_per_unit, type: float, label: {id: Menit per satuan (rute)}, read_only: true}
+  - {name: planned_minutes, type: float, label: {id: Menit rencana}, compute: "round((setup_minutes + minutes_per_unit * parent.planned_qty) * 100) / 100"}
+  - {name: operator, type: link, to: worker, label: {id: Operator}}
+  - {name: started_at, type: datetime, label: {id: Mulai}}
+  - {name: finished_at, type: datetime, label: {id: Selesai}}
+  - {name: minutes_entered, type: float, label: {id: Menit aktual (tanpa jam)}, help: {id: 'Isi bila jam mulai dan selesai tidak dicatat'}}
+  - name: actual_minutes
+    type: float
+    label: {id: Menit aktual}
+    compute: "started_at != '' && finished_at != '' ? (epoch(finished_at) - epoch(started_at)) / 60 : minutes_entered"
+  - {name: hour_rate, type: currency, label: {id: Tarif per jam}, compute: workstation.hour_rate, hidden_for: [outlet_staff]}
+  - {name: cost, type: currency, label: {id: Biaya operasi}, compute: round(actual_minutes * hour_rate / 60), hidden_for: [outlet_staff]}

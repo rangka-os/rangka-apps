@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Stasiun kerja (rangka-apps#171): a machine or a work place that operations run on (mixer, oven, mesin jahit, meja
+# kemas), with the cost of one hour of its time. The hourly rate covers what the station costs to run that the books
+# carry in operating expenses (electricity, rent of its floor, machine depreciation, upkeep): the batch charges its
+# operations at this rate into HPP (job_card.cost), and the journal moves that amount from operating expenses
+# (6-1990) into cost of revenue (5-1500). Piece-rate wages stay on the batch's labour rows, not in the rate. An outlet
+# ties the station to one production place; empty = any. hours_per_day is its capacity (report beban_stasiun_kerja).
+name: workstation
+label: {id: Stasiun kerja, en: Workstation}
+icon: settings-3-line
+naming: STK-{###}
+title_field: workstation_name
+permissions:
+  - {role: head_office, read: true, create: true, write: true, delete: true, export: true}
+  - {role: outlet_staff, read: true}
+fields:
+  - {name: workstation_name, type: data, label: {id: Nama stasiun}, required: true, in_list: true}
+  - {name: outlet, type: link, to: outlet, label: {id: Tempat produksi}, help: {id: 'Kosongkan bila stasiun bisa dipakai di tempat produksi mana saja'}, in_list: true}
+  - name: hour_rate
+    type: currency
+    label: {id: Tarif per jam}
+    help: {id: 'Biaya satu jam stasiun ini: listrik, sewa tempat, penyusutan dan perawatan mesin. Upah borongan tidak termasuk'}
+    required: true
+    in_list: true
+    hidden_for: [outlet_staff]
+  - {name: hours_per_day, type: float, label: {id: Jam kerja per hari}, default: '8', help: {id: Kapasitas stasiun per hari}}
+  - {name: active, type: check, label: {id: Aktif}, default: 'true', in_list: true}
+  - {name: notes, type: text, label: {id: Catatan}}
+rules:
+  - name: rate_not_negative
+    on: save
+    check: hour_rate >= 0
+    message: {id: Tarif per jam tidak boleh minus}
+  - name: hours_in_day
+    on: save
+    check: hours_per_day > 0 && hours_per_day <= 24
+    message: {id: 'Jam kerja per hari antara 0 dan 24'}
+views:
+  list:
+    columns: [name, workstation_name, outlet, hour_rate, hours_per_day, active]
+  form:
+    layout:
+      - section: {id: Stasiun}
+        columns:
+          - [workstation_name, outlet, active]
+          - [hour_rate, hours_per_day]
+      - section: {id: Catatan}
+        fields: [notes]

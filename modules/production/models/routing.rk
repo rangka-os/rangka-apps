@@ -1,0 +1,48 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# Rute produksi (rangka-apps#171): the operations a product goes through, in order, each on a workstation with a setup
+# time per batch and a time per unit of output. A BOM names its routing (bom.routing); an SPK and its batches take it
+# from there. The totals feed the BOM's standard cost and the SPK's planned time; the batch's job cards are drafted from
+# the operations (flow job_cards_from_routing). One routing may serve several BOMs.
+name: routing
+label: {id: Rute produksi, en: Routing}
+icon: list
+naming: RUTE-{###}
+title_field: routing_name
+permissions:
+  - {role: head_office, read: true, create: true, write: true, delete: true, export: true}
+  - {role: outlet_staff, read: true}
+fields:
+  - {name: routing_name, type: data, label: {id: Nama rute}, required: true, in_list: true}
+  - {name: active, type: check, label: {id: Aktif}, default: 'true', in_list: true}
+  - {name: operations, type: table, of: routing_operation, label: {id: Operasi}, min_rows: 1}
+  - {name: setup_minutes, type: float, label: {id: Total menit persiapan per batch}, compute: "operations.map(o, o.setup_minutes).sum()", in_list: true}
+  - {name: minutes_per_unit, type: float, label: {id: Total menit per satuan hasil}, compute: "operations.map(o, o.minutes_per_unit).sum()", in_list: true}
+  - {name: setup_cost, type: float, label: {id: Biaya persiapan per batch}, compute: "operations.map(o, o.setup_cost).sum()", hidden_for: [outlet_staff]}
+  - {name: run_cost_per_unit, type: float, label: {id: Biaya operasi per satuan hasil}, compute: "operations.map(o, o.run_cost).sum()", hidden_for: [outlet_staff]}
+  - {name: notes, type: text, label: {id: Catatan}}
+rules:
+  - name: minutes_not_negative
+    on: save
+    check: "operations.map(o, o.setup_minutes < 0 || o.minutes_per_unit < 0 ? 1 : 0).sum() == 0"
+    message: {id: Menit operasi tidak boleh minus}
+  - name: operation_has_time
+    on: save
+    check: "operations.map(o, o.setup_minutes + o.minutes_per_unit > 0 ? 0 : 1).sum() == 0"
+    message: {id: 'Setiap operasi butuh waktu: isi menit persiapan atau menit per satuan'}
+views:
+  list:
+    columns: [name, routing_name, setup_minutes, minutes_per_unit, active]
+  form:
+    layout:
+      - section: {id: Rute}
+        columns:
+          - [routing_name, active]
+          - [setup_minutes, minutes_per_unit]
+      - section: {id: Operasi}
+        fields: [operations]
+      - section: {id: Biaya standar}
+        columns:
+          - [setup_cost]
+          - [run_cost_per_unit]
+      - section: {id: Catatan}
+        fields: [notes]

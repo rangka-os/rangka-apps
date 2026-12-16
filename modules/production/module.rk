@@ -4,8 +4,15 @@
 # simple overhead rate) and piece-rate wage sheets per worker. A batch takes materials out and puts the products in
 # at the value of those materials through the declarative stock block of contract 0021 (K-o). Wages and overhead are
 # in the batch's actual cost (HPP) but not in the stock value until K-r.
+# 1.4: routing, workstations and job cards (rangka-apps#171, docs/production-routing.md): workstation (hourly rate,
+# outlet, hours per day), routing (ordered operations: workstation, setup minutes per batch, minutes per unit) named by
+# a BOM (bom.routing, its operation_cost in the standard unit cost) and taken by the SPK (planned minutes and operation
+# cost) and its batches; a batch's job cards (one per operation, drafted by flow job_cards_from_routing: planned and
+# actual minutes, operator, start and finish) cost actual hours x the workstation's rate (operation_cost), added to
+# hpp_total and hpp_per_unit like the wages, not to the stock value; query report beban_stasiun_kerja (load per
+# workstation and day against its capacity). A BOM, SPK or batch without a routing or job cards costs as before.
 name: production
-version: 1.3.0
+version: 1.4.0
 title: {id: Produksi, en: Production}
 summary:
   id: Resep produksi, SPK, hasil per batch dan upah borongan.

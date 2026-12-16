@@ -2,6 +2,8 @@
 # Surat perintah kerja (SPK): make qty of a product with a BOM, for stock or for a customer order. The material need
 # is filled from the BOM scaled to qty (flow work_order_materials) and can be edited before release (submit). A
 # semi-finished line is made with its own SPK first. Batches (production_batch) report what was made against it.
+# rangka-apps#171: the SPK takes the BOM's routing; its planned time (setup plus time per unit for qty, all operations)
+# and planned operation cost are what the workstations are booked for.
 name: work_order
 label: {id: SPK produksi, en: Work order}
 icon: stock
@@ -16,6 +18,9 @@ fields:
   - {name: bom, type: link, to: bom, label: {id: Resep (BOM)}, default: item.default_bom, required: true}
   - {name: qty, type: float, label: {id: Qty rencana}, required: true, in_list: true}
   - {name: uom, type: link, to: uom, label: {id: Satuan}, default: item.stock_uom}
+  - {name: routing, type: link, to: routing, label: {id: Rute produksi}, default: bom.routing}
+  - {name: planned_minutes, type: float, label: {id: Waktu operasi rencana (menit)}, compute: "routing != '' ? round((routing.setup_minutes + routing.minutes_per_unit * qty) * 100) / 100 : 0"}
+  - {name: planned_operation_cost, type: currency, label: {id: Biaya operasi rencana}, compute: "routing != '' ? round(routing.setup_cost + routing.run_cost_per_unit * qty) : 0", hidden_for: [outlet_staff]}
   - {name: outlet, type: link, to: outlet, label: {id: Tempat produksi}, required: true, in_list: true}
   - {name: start_date, type: date, label: {id: Mulai}, default: today(), required: true, in_list: true}
   - {name: due_date, type: date, label: {id: Target selesai}, in_list: true}
@@ -43,6 +48,10 @@ rules:
     on: submit
     check: bom.active
     message: {id: Resep tidak aktif}
+  - name: routing_active
+    on: submit
+    check: routing == '' || routing.active
+    message: {id: Rute produksi tidak aktif}
   - name: due_after_start
     on: save
     check: due_date == '' || due_date >= start_date
@@ -57,6 +66,10 @@ views:
         columns:
           - [item, bom, qty, uom]
           - [outlet, start_date, due_date, customer_order]
+      - section: {id: Operasi}
+        columns:
+          - [routing]
+          - [planned_minutes, planned_operation_cost]
       - section: {id: Kebutuhan bahan}
         fields: [materials]
       - section: {id: Spesifikasi}

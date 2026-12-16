@@ -4,6 +4,9 @@
 # the outputs into the finished-goods outlet at the value of those materials, split by cost_share (contract 0021,
 # K-o). The actual cost (HPP) of the batch adds the piece-rate wages and the overhead rate to the material cost; the
 # stock value holds the material cost only until K-r. Cancel reverses the stock (stock.reverse_moves).
+# rangka-apps#171: job cards (job_cards), one per operation of the SPK's routing (flow job_cards_from_routing) or added
+# by hand: planned against actual minutes, operator, start and finish. Their cost (actual hours x the workstation's
+# hourly rate, operation_cost) is part of the HPP like the wages; a batch without job cards costs as before.
 name: production_batch
 label: {id: Hasil produksi (batch), en: Production batch}
 icon: stock
@@ -33,11 +36,15 @@ fields:
     in_list: true
   # the SPK's qty, not typed on the batch: output, materials and wages are checked against it
   - {name: planned_qty, type: float, label: {id: Qty rencana}, default: work_order.qty, read_only: true}
+  - {name: routing, type: link, to: routing, label: {id: Rute produksi}, default: work_order.routing, read_only: true}
   # no min_rows: a batch created empty is drafted from its BOM by the flow batch_from_bom (rules check at submit)
   - {name: materials, type: table, of: production_material, label: {id: Bahan terpakai}}
   - {name: outputs, type: table, of: production_output, label: {id: Hasil}}
   - {name: reject_qty, type: float, label: {id: Qty reject}}
   - {name: labour, type: table, of: production_labour, label: {id: Upah borongan}}
+  - {name: job_cards, type: table, of: job_card, label: {id: Kartu kerja}}
+  - {name: planned_minutes, type: float, label: {id: Menit operasi rencana}, compute: "job_cards.map(j, j.planned_minutes).sum()"}
+  - {name: actual_minutes, type: float, label: {id: Menit operasi aktual}, compute: "job_cards.map(j, j.actual_minutes).sum()"}
   - {name: good_qty, type: float, label: {id: Hasil baik (produk utama)}, compute: "outputs.map(o, o.item == item ? o.qty : 0).sum()", in_list: true}
   # the unit good_qty is counted in (the product's stock unit), so a list of batches of different products never reads
   # 100 pak and 30 kg as the same kind of number (gladi G10)
@@ -49,11 +56,14 @@ fields:
   - {name: labour_cost, type: currency, label: {id: Upah borongan}, compute: "labour.map(l, l.amount).sum()"}
   - {name: overhead_rate, type: currency, label: {id: Overhead per satuan}, default: bom.overhead_per_unit, hidden_for: [outlet_staff]}
   - {name: overhead_cost, type: currency, label: {id: Overhead}, compute: round(good_qty * overhead_rate), hidden_for: [outlet_staff]}
-  # The product's share of the materials, plus all wages and overhead (by-products carry only their material share).
+  # the job cards' cost: each card's actual hours at its workstation's rate, rounded per card
+  - {name: operation_cost, type: currency, label: {id: Biaya operasi (stasiun kerja)}, compute: "job_cards.map(j, j.cost).sum()", hidden_for: [outlet_staff]}
+  # The product's share of the materials, plus all wages, overhead and operations (by-products carry only their
+  # material share).
   - name: hpp_total
     type: currency
     label: {id: HPP batch (produk utama)}
-    compute: "round(material_cost * main_share / 100) + labour_cost + overhead_cost"
+    compute: "round(material_cost * main_share / 100) + labour_cost + overhead_cost + operation_cost"
     in_list: true
     hidden_for: [outlet_staff]
   - {name: hpp_per_unit, type: currency, label: {id: HPP per satuan}, compute: "good_qty > 0 ? round(hpp_total / good_qty) : 0", in_list: true, hidden_for: [outlet_staff]}
@@ -100,6 +110,13 @@ approvals:
     when: good_qty > planned_qty * 1.1
     approvers: [head_office]
     label: {id: Hasil melebihi rencana, en: Output above plan}
+  # rangka-apps#171: operations that took more than 120% of the planned minutes (or work on a card that planned none)
+  # put more operation cost into the HPP than the routing allows for
+  - name: operation_time_above_plan
+    on: submit
+    when: size(job_cards) > 0 && actual_minutes > planned_minutes * 1.2
+    approvers: [head_office]
+    label: {id: Waktu operasi melebihi rencana, en: Operation time above plan}
 rules:
   - name: outputs_of_bom
     on: save
@@ -133,6 +150,22 @@ rules:
     on: save
     check: reject_qty >= 0
     message: {id: Qty reject tidak boleh minus}
+  - name: job_card_workstation_here
+    on: save
+    check: "job_cards.map(j, j.workstation_outlet == '' || j.workstation_outlet == null || j.workstation_outlet == outlet ? 0 : 1).sum() == 0"
+    message: {id: Stasiun kerja kartu kerja harus di tempat produksi batch ini}
+  - name: job_card_workstation_active
+    on: submit
+    check: "job_cards.map(j, j.workstation_active ? 0 : 1).sum() == 0"
+    message: {id: Ada kartu kerja di stasiun yang tidak aktif}
+  - name: job_card_times
+    on: save
+    check: "job_cards.map(j, (j.finished_at != '' && j.started_at == '') || (j.started_at != '' && j.finished_at != '' && epoch(j.finished_at) < epoch(j.started_at)) || j.minutes_entered < 0 ? 1 : 0).sum() == 0"
+    message: {id: 'Jam selesai kartu kerja harus sesudah jam mulai, dan menit aktual tidak boleh minus'}
+  - name: job_cards_done
+    on: submit
+    check: "job_cards.map(j, j.actual_minutes > 0 ? 0 : 1).sum() == 0"
+    message: {id: 'Isi waktu aktual setiap kartu kerja (jam mulai dan selesai, atau menitnya); hapus operasi yang tidak dikerjakan'}
 views:
   list:
     columns: [name, production_date, item, good_qty, yield_percent, hpp_per_unit, expiry_date, status]
@@ -150,9 +183,11 @@ views:
         fields: [outputs, reject_qty]
       - section: {id: Upah borongan}
         fields: [labour]
+      - section: {id: Kartu kerja}
+        fields: [routing, job_cards, planned_minutes, actual_minutes]
       - section: {id: HPP aktual}
         columns:
-          - [material_cost, labour_cost, overhead_rate, overhead_cost]
+          - [material_cost, labour_cost, overhead_rate, overhead_cost, operation_cost]
           - [good_qty, yield_percent, hpp_total, hpp_per_unit, standard_unit_cost]
       - section: {id: Catatan}
         fields: [notes]

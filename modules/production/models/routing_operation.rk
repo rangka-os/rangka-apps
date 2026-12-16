@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+# One operation of a routing, in the order it runs: setup once per batch plus a time per unit of output.
+name: routing_operation
+is_child: true
+fields:
+  - {name: operation, type: data, label: {id: Operasi}, required: true}
+  - {name: workstation, type: link, to: workstation, label: {id: Stasiun kerja}, required: true}
+  - {name: setup_minutes, type: float, label: {id: Menit persiapan per batch}}
+  - {name: minutes_per_unit, type: float, label: {id: Menit per satuan hasil}}
+  - {name: hour_rate, type: currency, label: {id: Tarif per jam}, compute: workstation.hour_rate, hidden_for: [outlet_staff]}
+  # unrounded: the rupiah is rounded once, on the BOM's or the SPK's total
+  - {name: setup_cost, type: float, label: {id: Biaya persiapan}, compute: setup_minutes * hour_rate / 60, hidden_for: [outlet_staff]}
+  - {name: run_cost, type: float, label: {id: Biaya per satuan hasil}, compute: minutes_per_unit * hour_rate / 60, hidden_for: [outlet_staff]}

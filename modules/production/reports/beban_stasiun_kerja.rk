@@ -1,0 +1,51 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/report.json
+# Beban stasiun kerja (rangka-apps#171, docs/production-routing.md): per workstation and production day, the minutes
+# the batches' job cards plan and took against the station's capacity (hours_per_day x 60), and the operation cost of
+# the submitted batches. Draft batches count for the load (work planned or under way), not for the cost; cancelled
+# batches count for nothing.
+name: beban_stasiun_kerja
+label: {id: Beban stasiun kerja, en: Workstation load}
+description: {id: 'Menit rencana dan aktual tiap stasiun kerja per hari produksi dibanding kapasitasnya, dan biaya operasinya.'}
+type: query
+models: [production_batch, job_card, workstation]
+roles: [head_office]
+params:
+  - {name: dari, label: {id: Dari tanggal}, type: date, required: true, default: month_start}
+  - {name: sampai, label: {id: Sampai tanggal}, type: date, required: true, default: today}
+  - {name: stasiun, label: {id: Stasiun kerja}, type: link, to: workstation}
+query: |
+  with c as (
+    select j.workstation, b.production_date, b.name as batch, b.docstatus,
+           j.planned_minutes, j.actual_minutes, j.cost
+    from production_batch b
+    join job_card j on j.parent = b.name
+    where b.docstatus in (0, 1)
+      and b.production_date between :dari and :sampai
+      and (:stasiun = '' or :stasiun is null or j.workstation = :stasiun)
+  )
+  select c.workstation, w.workstation_name, w.outlet, c.production_date,
+         count(distinct c.batch) as batch,
+         sum(coalesce(c.planned_minutes, 0)) as menit_rencana,
+         sum(coalesce(c.actual_minutes, 0)) as menit_aktual,
+         coalesce(w.hours_per_day, 0) * 60 as kapasitas_menit,
+         case when coalesce(w.hours_per_day, 0) > 0
+              then round((100 * sum(coalesce(c.planned_minutes, 0)) / (w.hours_per_day * 60))::numeric, 1) end as beban_rencana,
+         case when coalesce(w.hours_per_day, 0) > 0
+              then round((100 * sum(coalesce(c.actual_minutes, 0)) / (w.hours_per_day * 60))::numeric, 1) end as beban_aktual,
+         sum(case when c.docstatus = 1 then coalesce(c.cost, 0) else 0 end) as biaya_operasi
+  from c
+  left join workstation w on w.name = c.workstation
+  group by c.workstation, w.workstation_name, w.outlet, w.hours_per_day, c.production_date
+  order by c.production_date, c.workstation
+columns:
+  - {name: workstation, label: {id: Stasiun kerja}, format: link, to: workstation}
+  - {name: workstation_name, label: {id: Nama stasiun}}
+  - {name: outlet, label: {id: Tempat produksi}, format: link, to: outlet}
+  - {name: production_date, label: {id: Tanggal produksi}, format: date}
+  - {name: batch, label: {id: Batch}, format: int}
+  - {name: menit_rencana, label: {id: Menit rencana}, format: number}
+  - {name: menit_aktual, label: {id: Menit aktual}, format: number}
+  - {name: kapasitas_menit, label: {id: Kapasitas (menit)}, format: number}
+  - {name: beban_rencana, label: {id: Beban rencana (%)}, format: number}
+  - {name: beban_aktual, label: {id: Beban aktual (%)}, format: number}
+  - {name: biaya_operasi, label: {id: Biaya operasi}, format: currency}

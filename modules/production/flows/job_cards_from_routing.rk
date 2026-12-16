@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+# rangka-apps#171: a new batch with no job cards yet gets one per operation of its SPK's routing, in the routing's
+# order, with the routing's setup time and time per unit (the card plans them for the SPK's qty). Outlet staff may
+# read routings, so a batch staff record is drafted the same way. Cards typed with the batch are kept as they are.
+name: job_cards_from_routing
+label: {id: Kartu kerja dari rute produksi}
+on: production_batch.created
+if: "event.routing != null && event.routing != '' && size(event.job_cards) == 0"
+steps:
+  - {find: routing, where: name == event.routing, as: r}
+  - {find: production_batch, where: name == event.name, as: pb}
+  - update: pb
+    if: r != null && pb != null
+    set:
+      job_cards: "r.operations.map(o, {'operation': o.operation, 'workstation': o.workstation, 'setup_minutes': o.setup_minutes, 'minutes_per_unit': o.minutes_per_unit})"
