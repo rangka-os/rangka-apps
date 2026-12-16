@@ -1,0 +1,16 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
+name: appraisal
+version: 1.0.0
+title: {id: Penilaian kinerja, en: Performance appraisal}
+summary:
+  id: Periode penilaian kinerja dengan sasaran berbobot, nilai 1 sampai 5 per sasaran dan nilai akhir per karyawan.
+  en: Appraisal cycles with weighted goals, a 1 to 5 score per goal and a final score per employee.
+category: people
+icon: award-line
+# rangka-apps#173. Head office opens an appraisal_cycle (a period with its shared goals and weights); opening it drafts
+# one appraisal per active worker with the cycle's goals and reviewer (flow appraisal_cycle_open). The reviewer (head
+# office, or the outlet supervisor named on the appraisal) adjusts the goals while the cycle runs, scores each goal 1 to
+# 5 at the end and submits: the final score is the weighted mean, the rating its band. One live appraisal per worker
+# per cycle (flow appraisal_once). The employee reads their own appraisal once it is submitted (member grant, rangka-os
+# contract 0074). Nothing here moves pay. Rules: docs/hr-lifecycle.md.
+requires: {rangka: '>=0.5', users: ^1.0, workforce: ^1.0}

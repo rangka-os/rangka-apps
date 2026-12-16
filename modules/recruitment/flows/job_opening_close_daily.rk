@@ -1,0 +1,19 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: job_opening_close_daily
+label: {id: Lowongan yang lewat tanggal tutup berhenti menerima lamaran}
+description: {id: 'Tiap pagi, lowongan yang tanggal tutup lamarannya sudah lewat tidak lagi menerima lamaran, sehingga formulir lamarannya tidak bisa dibuka.'}
+# Every morning at 01:00, or by head office from the flow list with event.as_of (YYYY-MM-DD): openings still taking
+# applications whose closes_on is before the day are unticked (active false), so their form answers 404 (the anchor rule
+# of rangka-os contract 0109 §1). Reopening one is ticking it again with a later date.
+schedule: '0 1 * * *'
+steps:
+  - find_all: job_opening
+    where: "active && closes_on != '' && closes_on < ('as_of' in event ? event.as_of : today())"
+    limit: 500
+    as: due
+  - for_each: due
+    as: o
+    do:
+      - update: o
+        set:
+          active: 'false'

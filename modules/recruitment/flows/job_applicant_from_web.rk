@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: job_applicant_from_web
+label: {id: Lamaran dari formulir online ditandai}
+# An application sent from the public form lamaran (made by the open link's actor, rangka-os contract 0109): its source
+# is the online form. Head office is told by the page's notify (kernel notice kernel.portal.submitted, contract 0129
+# §4), which carries no name or phone of the applicant.
+on: job_applicant.created
+if: "event.created_by.startsWith('portal:open:')"
+steps:
+  - find: job_applicant
+    where: name == event.name
+    as: me
+  - update: me
+    set:
+      source: "'web'"

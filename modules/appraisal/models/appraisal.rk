@@ -1,0 +1,81 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+name: appraisal
+label: {id: Penilaian kinerja, en: Performance appraisal}
+icon: award-line
+is_submittable: true
+naming: PKJ-{YYYY}-{#####}
+title_field: worker
+# One employee's appraisal in one cycle (rangka-apps#173): drafted by flow appraisal_cycle_open or by head office,
+# scored by the reviewer and submitted (the submit is the final appraisal, while the cycle runs). final_score is the
+# weighted mean of the goal scores (weights adding up to 100, every goal scored 1 to 5), rating its band. One live
+# appraisal per worker and cycle (flow appraisal_once). An outlet supervisor reads, writes and submits only the
+# appraisals naming them as reviewer; the employee reads their own once submitted (member grant, rangka-os contract
+# 0074). Nothing here changes pay.
+permissions:
+  - {role: head_office, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+  - {role: outlet_supervisor, read: true, write: true, submit: true, if: "reviewer == user.name"}
+  - {role: member, read: true, if: "employee == user.name && docstatus == 1"}
+fields:
+  - {name: cycle, type: link, to: appraisal_cycle, label: {id: Periode penilaian, en: Cycle}, required: true, set_once: true, in_list: true}
+  - {name: worker, type: link, to: worker, label: {id: Tenaga kerja, en: Worker}, required: true, set_once: true, in_list: true}
+  - {name: employee, type: link, to: user, label: {id: Karyawan, en: Employee}, compute: worker.employee}
+  - {name: reviewer, type: link, to: user, label: {id: Penilai, en: Reviewer}, in_list: true}
+  - {name: goals, type: table, of: appraisal_goal, label: {id: Sasaran, en: Goals}}
+  - {name: total_weight, type: int, label: {id: Jumlah bobot (%), en: Total weight}, compute: "goals.map(g, g.weight).sum()"}
+  # the weighted mean of the scores, two decimals
+  - name: final_score
+    type: float
+    label: {id: Nilai akhir, en: Final score}
+    compute: "goals.map(g, g.weight).sum() > 0 ? round(goals.map(g, g.weight * g.score).sum() * 100.0 / goals.map(g, g.weight).sum()) / 100.0 : 0"
+    in_list: true
+  - name: rating
+    type: select
+    label: {id: Predikat, en: Rating}
+    in_list: true
+    chip: true
+    compute: >-
+      !goals.all(g, g.score >= 1) || size(goals) == 0 ? ''
+      : (final_score >= 4.5 ? 'outstanding' : (final_score >= 3.5 ? 'good' : (final_score >= 2.5 ? 'meets' : 'improve')))
+    options:
+      - {value: outstanding, label: {id: Istimewa, en: Outstanding}, tone: ok}
+      - {value: good, label: {id: Baik, en: Good}, tone: ok}
+      - {value: meets, label: {id: Cukup, en: Meets expectations}, tone: info}
+      - {value: improve, label: {id: Perlu perbaikan, en: Needs improvement}, tone: warn}
+  - {name: strengths, type: text, label: {id: Yang sudah baik, en: Strengths}}
+  - {name: improvements, type: text, label: {id: Yang perlu ditingkatkan, en: To improve}}
+rules:
+  - name: weights_total
+    on: submit
+    check: size(goals) > 0 && goals.map(g, g.weight).sum() == 100
+    message: {id: 'Jumlah bobot sasaran harus 100%'}
+  - name: all_scored
+    on: submit
+    check: goals.all(g, g.score >= 1 && g.score <= 5)
+    message: {id: 'Beri nilai 1 sampai 5 untuk setiap sasaran sebelum penilaian diajukan'}
+  # nobody submits their own appraisal but the owner (an outlet supervisor or head office who is also appraised gets
+  # another reviewer; the cycle's flow leaves the reviewer's own appraisal without one)
+  - name: no_self_review
+    on: submit
+    check: "employee == '' || employee != user.name || 'owner' in user.roles"
+    message: {id: 'Penilaian kinerjamu sendiri diajukan oleh penilai lain'}
+  - name: cycle_running
+    on: submit
+    check: cycle.status == 'open'
+    message: {id: 'Periode penilaian ini belum berjalan atau sudah selesai'}
+views:
+  list:
+    columns: [name, cycle, worker, reviewer, final_score, rating, status]
+    filters: [cycle, reviewer]
+    sort: -name
+  form:
+    layout:
+      - section: {id: Penilaian}
+        columns:
+          - [cycle, worker, reviewer]
+          - [total_weight, final_score, rating]
+      - section: {id: Sasaran}
+        fields: [goals]
+      - section: {id: Catatan penilai}
+        columns:
+          - [strengths]
+          - [improvements]

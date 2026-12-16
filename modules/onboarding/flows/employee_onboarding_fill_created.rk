@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: employee_onboarding_fill_created
+label: {id: Tugas orientasi diisi dari templat}
+# A checklist saved with a template and no tasks gets the template's tasks (copied, so a later change of the template
+# leaves it alone). A checklist with tasks keeps them. The same fill runs on an update (employee_onboarding_fill_updated).
+on: employee_onboarding.created
+if: "event.template != '' && size(event.tasks) == 0"
+steps:
+  - find: onboarding_template
+    where: name == event.template
+    as: tpl
+  - if: tpl != null
+    find: employee_onboarding
+    where: name == event.name
+    as: me
+  - if: tpl != null
+    update: me
+    set:
+      tasks: "tpl.tasks.map(t, {'task': t.task, 'owner_role': t.owner_role, 'due_day': t.due_day, 'notes': t.notes})"
+

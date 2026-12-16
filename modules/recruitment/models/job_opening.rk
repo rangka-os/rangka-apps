@@ -1,0 +1,49 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+name: job_opening
+label: {id: Lowongan kerja, en: Job opening}
+icon: briefcase-line
+naming: LOW-{YY}{MM}-{###}
+title_field: title
+# A position the business is hiring for (rangka-apps#173). Head office writes it and switches its application form on
+# in Halaman publik (portal page lamaran, anchored on the opening: each opening has its own address). The form answers
+# 404 once the opening stops taking applications (active false, the anchor rule of rangka-os contract 0109 §1): head
+# office unticks it, or flow job_opening_close_daily does on the morning after closes_on.
+permissions:
+  - {role: head_office, read: true, create: true, write: true, delete: true, export: true}
+  - {role: outlet_supervisor, read: true}
+fields:
+  - {name: title, type: data, label: {id: Posisi, en: Position}, required: true, in_list: true}
+  - {name: location, type: data, label: {id: Lokasi kerja, en: Work location}, in_list: true}
+  - name: employment
+    type: select
+    label: {id: Jenis pekerjaan, en: Employment}
+    default: "'permanent'"
+    options:
+      - {value: permanent, label: {id: Karyawan tetap, en: Permanent}}
+      - {value: contract, label: {id: Kontrak (PKWT), en: Fixed-term contract}}
+      - {value: daily, label: {id: Harian lepas, en: Daily worker}}
+      - {value: internship, label: {id: Magang, en: Internship}}
+  - {name: openings, type: int, label: {id: Jumlah dibutuhkan, en: Openings}, default: '1', min: 1, max: 500}
+  - {name: description, type: text, label: {id: Tentang pekerjaan, en: About the job}}
+  - {name: requirements, type: text, label: {id: Syarat, en: Requirements}}
+  # The last day applications are taken; the morning after, flow job_opening_close_daily unticks active.
+  - {name: closes_on, type: date, label: {id: Lamaran ditutup, en: Applications close}, in_list: true}
+  - name: active
+    type: check
+    label: {id: Menerima lamaran, en: Taking applications}
+    help: {id: 'Kalau tidak dicentang, formulir lamaran lowongan ini tidak bisa dibuka lagi.'}
+    default: 'true'
+    in_list: true
+views:
+  list:
+    columns: [name, title, location, employment, closes_on, active]
+    filters: [active, employment]
+    sort: -name
+  form:
+    layout:
+      - section: {id: Lowongan}
+        columns:
+          - [title, location, employment, openings]
+          - [closes_on, active]
+      - section: {id: Isi lowongan}
+        fields: [description, requirements]

@@ -1,0 +1,25 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+name: onboarding_template
+label: {id: Templat orientasi, en: Onboarding template}
+icon: list-check-3
+naming: TOR-{###}
+title_field: template_name
+# A checklist head office reuses for every new hire of a kind (kitchen, shop, office). The template marked default is
+# the one a hire from module recruitment gets. Changing a template never changes the checklists already made from it.
+permissions:
+  - {role: head_office, read: true, create: true, write: true, delete: true, export: true}
+  - {role: outlet_supervisor, read: true}
+fields:
+  - {name: template_name, type: data, label: {id: Nama templat, en: Template name}, required: true, unique: true, in_list: true}
+  - {name: is_default, type: check, label: {id: Dipakai untuk karyawan baru dari rekrutmen, en: Default for new hires}, default: 'false', in_list: true}
+  - {name: active, type: check, label: {id: Aktif}, default: 'true', in_list: true}
+  - {name: tasks, type: table, of: onboarding_template_task, label: {id: Tugas, en: Tasks}}
+rules:
+  - name: has_tasks
+    on: save
+    check: size(tasks) > 0
+    message: {id: Templat orientasi butuh paling sedikit satu tugas}
+views:
+  list:
+    columns: [template_name, is_default, active]
+    sort: template_name

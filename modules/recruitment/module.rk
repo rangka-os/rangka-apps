@@ -1,0 +1,20 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
+name: recruitment
+version: 1.0.0
+title: {id: Rekrutmen, en: Recruitment}
+summary:
+  id: Lowongan kerja, formulir lamaran publik dengan CV, dan tahap pelamar sampai diterima jadi karyawan.
+  en: Job openings, a public application form with a CV, and applicant stages through to hiring.
+category: people
+icon: user-search-line
+# rangka-apps#173. Head office opens a job_opening and switches its public application form on (portal page lamaran,
+# one address per opening: /p/<org>/lamaran/@<slug>, rangka-os contracts 0109 and 0129: rate limits per address and per
+# day, honeypot, CV as attachments, consent to personal data). Each form sent is one job_applicant, moved through its
+# stages by head office or the interviewer; marking it hired makes its worker record (module workforce) and, with
+# module onboarding, the new hire's onboarding checklist. Applicant data is personal data under UU PDP: the fields
+# about the person are personal: true (rangka-os contract 0128), so an applicant's request to see, correct or erase
+# them goes through Permintaan data pribadi, and the form asks for consent. Rules and sources: docs/hr-lifecycle.md.
+# Needs rangka-os v0.5.0-alpha.37 or later (open portal pages) and the kernel of contract 0129 (attachments, consent,
+# notify on intake pages).
+requires: {rangka: '>=0.5', users: ^1.0, workforce: ^1.0}
+optional: {onboarding: ^1.0}

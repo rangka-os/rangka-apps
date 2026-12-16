@@ -1,0 +1,27 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: appraisal_cycle_open_on_create
+label: {id: Penilaian dibuat saat periode langsung berjalan}
+description: {id: 'Saat periode penilaian dibuat langsung berjalan, setiap tenaga kerja aktif dibuatkan draf penilaian dengan sasaran bersama dan penilainya.'}
+# appraisal_cycle_open for a cycle created with status open (a flow has one trigger).
+on: appraisal_cycle.created
+if: "event.status == 'open'"
+steps:
+  - find_all: worker
+    where: active
+    sort: name
+    limit: 1000
+    as: workers
+  - find_all: appraisal
+    where: cycle == event.name && docstatus != 2
+    as: have
+  - for_each: "workers.filter(w, !have.exists(a, a.worker == w.name))"
+    as: w
+    do:
+      - create: appraisal
+        set:
+          cycle: event.name
+          worker: w.name
+          # the reviewer's own appraisal gets no reviewer (head office reviews it): nobody scores themself
+          reviewer: "w.employee != '' && w.employee == event.reviewer ? '' : event.reviewer"
+          goals: "event.goals.map(g, {'goal': g.goal, 'target': g.target, 'weight': g.weight})"
+

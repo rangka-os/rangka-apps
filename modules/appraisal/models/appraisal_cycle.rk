@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+name: appraisal_cycle
+label: {id: Periode penilaian, en: Appraisal cycle}
+icon: award-line
+naming: PNL-{YYYY}-{##}
+title_field: cycle_name
+# One appraisal period (a half year, a year). Head office writes its shared goals (their weights add up to 100) and the
+# default reviewer, then sets status Berjalan: flow appraisal_cycle_open drafts one appraisal per active worker that
+# has none in the cycle, with the goals and the reviewer copied (a later change of the cycle leaves those drafts
+# alone; workers added later get theirs when the cycle is saved again while it runs). Selesai stops new submits.
+permissions:
+  - {role: head_office, read: true, create: true, write: true, delete: true, export: true}
+  - {role: outlet_supervisor, read: true}
+fields:
+  - {name: cycle_name, type: data, label: {id: Nama periode, en: Cycle name}, required: true, unique: true, in_list: true}
+  - {name: period_from, type: date, label: {id: Dari, en: From}, required: true, in_list: true}
+  - {name: period_to, type: date, label: {id: Sampai, en: To}, required: true, in_list: true}
+  - name: status
+    type: select
+    label: {id: Status, en: Status}
+    default: "'draft'"
+    in_list: true
+    chip: true
+    options:
+      - {value: draft, label: {id: Disiapkan, en: Draft}, tone: muted}
+      - {value: open, label: {id: Berjalan, en: Open}, tone: info}
+      - {value: closed, label: {id: Selesai, en: Closed}, tone: ok}
+  - {name: reviewer, type: link, to: user, label: {id: Penilai utama, en: Default reviewer}}
+  - {name: goals, type: table, of: appraisal_cycle_goal, label: {id: Sasaran bersama, en: Shared goals}}
+  - {name: total_weight, type: int, label: {id: Jumlah bobot (%), en: Total weight}, compute: "goals.map(g, g.weight).sum()"}
+rules:
+  - name: dates_in_order
+    on: save
+    check: period_to >= period_from
+    message: {id: Tanggal sampai tidak boleh sebelum tanggal dari}
+  - name: weights_total
+    on: save
+    check: size(goals) == 0 || goals.map(g, g.weight).sum() == 100
+    message: {id: 'Jumlah bobot sasaran harus 100%'}
+  - name: open_has_goals
+    on: save
+    check: status == 'draft' || size(goals) > 0
+    message: {id: 'Tulis sasaran bersama dulu sebelum periode penilaian berjalan'}
+views:
+  list:
+    columns: [cycle_name, period_from, period_to, status]
+    sort: -period_from
+  form:
+    layout:
+      - section: {id: Periode penilaian}
+        columns:
+          - [cycle_name, period_from, period_to]
+          - [status, reviewer, total_weight]
+      - section: {id: Sasaran bersama}
+        fields: [goals]

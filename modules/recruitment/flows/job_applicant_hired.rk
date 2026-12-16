@@ -1,0 +1,46 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/flow.json
+name: job_applicant_hired
+label: {id: Pelamar diterima jadi tenaga kerja}
+description: {id: 'Saat pelamar ditandai diterima, data tenaga kerjanya dibuat dari nama, nomor WhatsApp dan posisi lowongannya, lalu daftar orientasi karyawan baru dibuat dari daftar orientasi utama.'}
+# Head office marks an applicant hired (stage hired): one worker record (module workforce) with the applicant's name,
+# phone and the opening's position, linked back on the applicant (worker, which rule hired_stays then keeps), and with
+# module onboarding one employee_onboarding from the default template (is_default, active). Pay data, the employee
+# account and the leave profile stay finance's and head office's to add (docs/hr-lifecycle.md). Runs as the person
+# saving: head office may create workers; an interviewer who is not head office cannot hire (the worker create is
+# refused and the save rolls back). The worker link makes it run once.
+on: job_applicant.updated
+if: "event.stage == 'hired' && event.worker == ''"
+steps:
+  - find: job_opening
+    where: name == event.job_opening
+    as: jo
+  - create: worker
+    set:
+      worker_name: event.applicant_name
+      phone: event.phone
+      role_title: "jo != null ? jo.title : ''"
+      active: "true"
+    as: w
+  - find: job_applicant
+    where: name == event.name
+    as: me
+  - update: me
+    set:
+      worker: w.name
+  # module onboarding: the new hire's checklist from the default template (a flow's writes start no flows, so the
+  # tasks are copied here and not by onboarding's own fill)
+  - if: "app_installed('onboarding')"
+    then:
+      - find_all: onboarding_template
+        where: active && is_default
+        sort: name
+        limit: 1
+        as: tpl
+      - create: employee_onboarding
+        set:
+          worker: w.name
+          start_date: today()
+          template: "size(tpl) > 0 ? tpl[0].name : ''"
+          origin: "'Pelamar ' + event.name"
+          tasks: "size(tpl) > 0 ? tpl[0].tasks.map(t, {'task': t.task, 'owner_role': t.owner_role, 'due_day': t.due_day, 'notes': t.notes}) : []"
+

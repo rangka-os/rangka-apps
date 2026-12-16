@@ -1,0 +1,62 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+name: employee_onboarding
+label: {id: Orientasi karyawan baru, en: Employee onboarding}
+icon: list-check-3
+is_submittable: true
+naming: ORI-{YY}{MM}-{####}
+title_field: worker
+# One new hire's onboarding checklist (rangka-apps#173). Made by head office, or by module recruitment when an
+# applicant is hired; the tasks are copied from the template when it is saved with a template and no tasks (flows
+# employee_onboarding_fill_created and _updated), then edited and ticked off by head office or the outlet supervisor.
+# A task is late when it is not done and the day count since start_date has passed its due_day (overdue_count). The
+# submit is "Selesai": refused while a task is open (rule all_done). The new employee reads their own checklist (member
+# grant, rangka-os contract 0074).
+permissions:
+  - {role: head_office, read: true, create: true, write: true, delete: true, submit: true, cancel: true, amend: true, export: true, print: true}
+  - {role: outlet_supervisor, read: true, write: true}
+  - {role: finance_manager, read: true}
+  - {role: member, read: true, if: "employee == user.name"}
+fields:
+  - {name: worker, type: link, to: worker, label: {id: Tenaga kerja, en: Worker}, required: true, in_list: true}
+  - {name: employee, type: link, to: user, label: {id: Karyawan, en: Employee}, compute: worker.employee}
+  - {name: start_date, type: date, label: {id: Mulai kerja, en: Start date}, required: true, default: today(), in_list: true}
+  - {name: template, type: link, to: onboarding_template, label: {id: Templat orientasi, en: Template}}
+  # what made it (the applicant from module recruitment), written by the flow that made it
+  - {name: origin, type: data, label: {id: Asal, en: Origin}, read_only: true}
+  - {name: tasks, type: table, of: onboarding_task, label: {id: Tugas, en: Tasks}}
+  - {name: task_count, type: int, label: {id: Jumlah tugas, en: Tasks}, compute: size(tasks)}
+  - {name: done_count, type: int, label: {id: Tugas selesai, en: Tasks done}, compute: "tasks.filter(t, t.done).size()", in_list: true}
+  - name: progress
+    type: percent
+    label: {id: Kemajuan, en: Progress}
+    compute: "size(tasks) > 0 ? round(tasks.filter(t, t.done).size() * 100.0 / size(tasks)) : 0"
+    in_list: true
+  # reads today(): recomputed on every read
+  - name: overdue_count
+    type: int
+    label: {id: Tugas terlambat, en: Late tasks}
+    compute: "tasks.filter(t, !t.done && days_between(start_date, today()) > t.due_day).size()"
+    in_list: true
+  - {name: notes, type: text, label: {id: Catatan, en: Notes}}
+rules:
+  - name: done_has_date
+    on: save
+    check: "tasks.all(t, !t.done || t.done_on != '')"
+    message: {id: 'Isi tanggal selesai untuk tugas yang dicentang selesai'}
+  - name: all_done
+    on: submit
+    check: "size(tasks) > 0 && tasks.all(t, t.done)"
+    message: {id: 'Orientasi baru bisa ditandai selesai kalau semua tugasnya sudah selesai'}
+views:
+  list:
+    columns: [name, worker, start_date, done_count, progress, overdue_count, status]
+    filters: [worker]
+    sort: -start_date
+  form:
+    layout:
+      - section: {id: Karyawan baru}
+        columns:
+          - [worker, start_date, template]
+          - [progress, done_count, overdue_count, origin]
+      - section: {id: Tugas orientasi}
+        fields: [tasks, notes]

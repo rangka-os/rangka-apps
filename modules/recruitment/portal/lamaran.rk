@@ -1,0 +1,35 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/portal.json
+# "Lamar kerja" (rangka-os contracts 0109 and 0129, intake): head office switches a public address on per job opening
+# (/p/<org>/lamaran/@<opening-slug>); anyone opens it without an account and sends one application with their CV. The
+# kernel writes one job_applicant with the opening (the anchor), the visitor fields and the fields below, nothing else,
+# and answers the thanks only: the applicant gets no link to the record. An opening no longer taking applications
+# (active false) answers 404. Abuse limits are the kernel's (0109 §5: 5 sends per address then one every 30 s, a
+# honeypot, a form token, 8 KB per send) plus daily_max per opening; the CV goes through the upload route (0129 §2:
+# PDF or photo, sniffed, 5 MB each). Applicant data is personal data (UU PDP): the visitor ticks the consent below, whose
+# hash the kernel keeps in the audit entry of the send.
+type: intake
+model: job_applicant
+label: {id: Lamar kerja, en: Apply for a job}
+anchor: {model: job_opening, field: job_opening, title: title}
+intro: {id: "Isi data dirimu dan lampirkan CV. Kami hubungi lewat WhatsApp atau email kalau lamaranmu cocok."}
+visitor:
+  name:  {field: applicant_name, required: true}
+  phone: {field: phone, required: true}
+  email: {field: email}
+fields:
+  - {field: city, required: true}
+  - {field: education, required: true}
+  - {field: experience}
+  - {field: expected_salary}
+  - {field: message}
+attachments:
+  label: {id: CV dan berkas pendukung}
+  max_files: 3
+  max_mb: 5
+  accept: [pdf, image]
+  required: true
+consent: {id: "Saya setuju data diri dan berkas lamaran ini disimpan dan dipakai usaha ini hanya untuk proses rekrutmen, termasuk menghubungi saya. Saya bisa minta data ini dilihat, diperbaiki, atau dihapus."}
+thanks: {id: "Terima kasih, lamaranmu sudah kami terima. Kami hubungi kamu kalau lamaranmu cocok."}
+daily_max: 100
+notify: [head_office]
+share: [head_office]

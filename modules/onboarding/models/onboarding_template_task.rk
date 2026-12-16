@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+name: onboarding_template_task
+is_child: true
+# One task of an onboarding checklist template: what, who does it, by which day counted from the start date (0 = the
+# first day).
+fields:
+  - {name: task, type: data, label: {id: Tugas, en: Task}, required: true}
+  - name: owner_role
+    type: select
+    label: {id: Dikerjakan oleh, en: Done by}
+    default: "'head_office'"
+    options:
+      - {value: head_office, label: {id: Kantor pusat, en: Head office}}
+      - {value: outlet_supervisor, label: {id: Kepala outlet, en: Outlet supervisor}}
+      - {value: finance_manager, label: {id: Keuangan, en: Finance}}
+      - {value: employee, label: {id: Karyawan baru, en: New employee}}
+  - {name: due_day, type: int, label: {id: Paling lambat hari ke-, en: By day}, default: '0', min: 0, max: 365}
+  - {name: notes, type: data, label: {id: Catatan, en: Notes}}

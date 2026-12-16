@@ -1,0 +1,115 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+name: job_applicant
+label: {id: Pelamar, en: Job applicant}
+icon: user-search-line
+naming: PLM-{YY}{MM}-{#####}
+title_field: applicant_name
+# One application for one job_opening (rangka-apps#173). Made by the public form lamaran (rangka-os contract 0109,
+# intake, as the open link's actor portal:open:<link id>: the opening is the link's anchor, the visitor fields and the
+# declared fields only, the CV as the record's attachments, contract 0129) or typed by head office for someone who
+# came in person. Head office (and the interviewer named on it) move it through the stages; marking it hired makes
+# the worker record and, with module onboarding, the onboarding checklist (flow job_applicant_hired).
+#
+# Personal data (UU PDP, rangka-os contract 0128): every field about the person is personal: true, so a request to see,
+# correct or erase them is handled in Permintaan data pribadi and an erasure clears them and the CV. The expected pay
+# and the stage are the business's own records and stay.
+permissions:
+  - {role: head_office, read: true, create: true, write: true, delete: true, export: true, print: true}
+  # the interviewer reads and writes the applications they were given, nothing else (row scope)
+  - {role: outlet_supervisor, read: true, write: true, if: "interviewer == user.name"}
+fields:
+  - name: job_opening
+    type: link
+    to: job_opening
+    label: {id: Lowongan, en: Job opening}
+    required: true
+    set_once: true
+    in_list: true
+  - {name: applicant_name, type: data, label: {id: Nama lengkap, en: Full name}, required: true, personal: true, in_list: true}
+  - {name: phone, type: phone, label: {id: Nomor WhatsApp, en: WhatsApp number}, personal: true, in_list: true}
+  - {name: email, type: email, label: {id: Email}, personal: true}
+  - {name: city, type: data, label: {id: Kota tempat tinggal, en: City}, personal: true}
+  - name: education
+    type: select
+    label: {id: Pendidikan terakhir, en: Education}
+    personal: true
+    options:
+      - {value: sd, label: {id: SD}}
+      - {value: smp, label: {id: SMP}}
+      - {value: sma, label: {id: SMA atau SMK}}
+      - {value: diploma, label: {id: Diploma (D1 sampai D4)}}
+      - {value: s1, label: {id: S1}}
+      - {value: s2, label: {id: S2 atau lebih}}
+  - {name: experience, type: text, label: {id: Pengalaman kerja, en: Work experience}, personal: true}
+  - {name: expected_salary, type: currency, label: {id: Gaji yang diharapkan per bulan, en: Expected monthly pay}, min: 0}
+  - {name: message, type: text, label: {id: Ceritakan tentang dirimu, en: About you}, personal: true}
+  # Where the application came from: the public form sets web (flow job_applicant_from_web); typed by head office it
+  # stays what they picked.
+  - name: source
+    type: select
+    label: {id: Sumber lamaran, en: Source}
+    default: "'walk_in'"
+    options:
+      - {value: web, label: {id: Formulir lamaran online, en: Online form}}
+      - {value: walk_in, label: {id: Datang langsung, en: Walk-in}}
+      - {value: referral, label: {id: Rekomendasi karyawan, en: Referral}}
+      - {value: job_board, label: {id: Situs lowongan, en: Job board}}
+      - {value: other, label: {id: Lainnya, en: Other}}
+  - name: stage
+    type: select
+    label: {id: Tahap, en: Stage}
+    default: "'new'"
+    in_list: true
+    chip: true
+    options:
+      - {value: new, label: {id: Baru, en: New}, tone: info}
+      - {value: screening, label: {id: Diseleksi, en: Screening}, tone: info}
+      - {value: interview, label: {id: Wawancara, en: Interview}, tone: warn}
+      - {value: offer, label: {id: Ditawari kerja, en: Offer}, tone: warn}
+      - {value: hired, label: {id: Diterima, en: Hired}, tone: ok}
+      - {value: rejected, label: {id: Tidak dilanjutkan, en: Rejected}, tone: muted}
+      - {value: withdrawn, label: {id: Mengundurkan diri, en: Withdrawn}, tone: muted}
+  - {name: interview_at, type: datetime, label: {id: Jadwal wawancara, en: Interview at}}
+  - {name: interviewer, type: link, to: user, label: {id: Pewawancara, en: Interviewer}}
+  - {name: rating, type: rating, label: {id: Nilai wawancara, en: Interview rating}, max: 5}
+  - {name: review_notes, type: text, label: {id: Catatan seleksi, en: Review notes}, personal: true}
+  # The worker record made when the applicant was hired (flow job_applicant_hired); nobody types it.
+  - {name: worker, type: link, to: worker, label: {id: Tenaga kerja, en: Worker}, read_only: true}
+  - {name: received_at, type: datetime, label: {id: Lamaran masuk, en: Received}, default: now(), read_only: true, in_list: true}
+rules:
+  - name: reach
+    on: save
+    check: phone != '' || email != ''
+    message: {id: Isi nomor WhatsApp atau email supaya kami bisa menghubungi kamu}
+  # Hiring makes the worker record, which is head office's (module workforce): an interviewer's hire is refused here,
+  # with a message, before the flow would be refused the create.
+  - name: hire_by_head_office
+    on: save
+    check: "stage != 'hired' || worker != '' || 'head_office' in user.roles || 'owner' in user.roles"
+    message: {id: 'Hanya kantor pusat yang menandai pelamar diterima (data tenaga kerjanya dibuat saat itu)'}
+  # Hiring is not undone here: the worker record exists (deactivate it in Tenaga kerja instead).
+  - name: hired_stays
+    on: save
+    check: worker == '' || stage == 'hired'
+    message: {id: 'Pelamar ini sudah diterima dan punya data tenaga kerja; nonaktifkan tenaga kerjanya kalau batal'}
+  - name: interview_needs_time
+    on: save
+    check: stage != 'interview' || interview_at != ''
+    message: {id: Isi jadwal wawancara dulu}
+views:
+  list:
+    columns: [received_at, applicant_name, job_opening, phone, stage, rating]
+    filters: [job_opening, stage, source]
+    sort: -received_at
+  form:
+    layout:
+      - section: {id: Pelamar}
+        columns:
+          - [job_opening, applicant_name, phone, email, city]
+          - [education, expected_salary, source, received_at]
+      - section: {id: Tentang pelamar}
+        fields: [experience, message]
+      - section: {id: Seleksi}
+        columns:
+          - [stage, interview_at, interviewer, rating]
+          - [review_notes, worker]

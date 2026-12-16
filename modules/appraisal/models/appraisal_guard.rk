@@ -1,0 +1,24 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
+name: appraisal_guard
+label: {id: Penjaga penilaian, en: Appraisal guard}
+icon: check
+naming: AGD-{######}
+title_field: reason
+# Never stored (the pattern of payroll_guard): a flow that must refuse the action it runs in creates one, and the rule
+# of its reason fails with that message, which rolls the whole save or submit back.
+permissions:
+  - {role: head_office, create: true}
+  - {role: outlet_supervisor, create: true}
+fields:
+  - name: reason
+    type: select
+    label: {id: Alasan}
+    required: true
+    options:
+      - {value: duplicate, label: {id: Sudah ada penilaian di periode ini}}
+  - {name: document, type: data, label: {id: Dokumen}}
+rules:
+  - name: duplicate
+    on: save
+    check: reason != 'duplicate'
+    message: {id: 'Tenaga kerja ini sudah punya penilaian di periode penilaian ini'}

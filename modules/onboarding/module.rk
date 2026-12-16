@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
+name: onboarding
+version: 1.0.0
+title: {id: Orientasi karyawan baru, en: Employee onboarding}
+summary:
+  id: Daftar tugas orientasi karyawan baru dari templat, siapa mengerjakan apa sampai hari ke berapa.
+  en: New-hire onboarding checklists from templates, who does what by which day.
+category: people
+icon: list-check-3
+# rangka-apps#173. Head office keeps checklist templates (onboarding_template: the tasks, who does each, by which day
+# after the start). A new hire's employee_onboarding copies a template's tasks (flow employee_onboarding_fill_*; module
+# recruitment makes one when an applicant is hired) and is ticked off by head office or the outlet supervisor; its
+# submit is "Selesai", once every task is done. The new employee reads their own checklist from the phone (member
+# grant, rangka-os contract 0074). Rules: docs/hr-lifecycle.md.
+requires: {rangka: '>=0.5', users: ^1.0, workforce: ^1.0}
