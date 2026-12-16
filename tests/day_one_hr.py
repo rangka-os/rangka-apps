@@ -507,6 +507,7 @@ def scenario_hr_appraisal(api):
     check("a second appraisal of Ayu in the cycle is refused", st == 422 and "duplicate" in rules_of(resp), (st, resp))
     mine = lambda who: next((d["name"] for d in drafts if d["worker"] == workers[who]), "x")
     AY, BG = mine("USR-003"), mine("USR-004")
+    AY0 = AY  # Ayu's draft name: submitting renames it, and the closed-cycle check below must not pick that old name
     hq.patch("appraisal", BG, {"reviewer": "USR-002"})
     eq("Citra reads the appraisals she reviews, not Bagas's (reviewed by Dodi)",
        (AY in [x["name"] for x in citra.find("appraisal", "true")], BG in [x["name"] for x in citra.find("appraisal", "true")]), (True, False))
@@ -529,7 +530,7 @@ def scenario_hr_appraisal(api):
     eq("Ayu reads her own submitted appraisal; Bagas does not", ([x["name"] for x in ayu.find("appraisal", "true")], len(bagas.find("appraisal", f"name == '{AY}'"))),
        ([AY], 0))
     hq.patch("appraisal_cycle", C, {"status": "closed"})
-    other = next((d["name"] for d in drafts if d["name"] not in (AY, BG)), "x")
+    other = next((d["name"] for d in drafts if d["name"] not in (AY0, AY, BG)), "x")
     og = hq.get("appraisal", other).get("goals", [])
     hq.patch("appraisal", other, {"goals": [dict(x, score=3) for x in og]})
     st, resp = hq.verb("appraisal", other, "submit")
