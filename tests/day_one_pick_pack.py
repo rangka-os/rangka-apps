@@ -9,17 +9,18 @@ tests/day_one.py --site demo-grosir runs scenario_pick_pack without Biteship (th
 
 Known numbers. Two lot items at the warehouse (OUT-01): Sirup has lot PP-OLD (5, expired 3 days ago), PP-A1 (6,
 expires in 30 days) and PP-A2 (10, in 60 days); Vitamin has PP-B1 (4, in 90 days). Bins: Vitamin A-01-3, Sirup B-02-1,
-Mi instan none. Order 1 wants Sirup 8, Vitamin 3, Mi 2; order 2 Sirup 7, Vitamin 2. Susun daftar ambil gives seven lines
-in bin order: Vitamin PP-B1 3 (order 1), PP-B1 1 (order 2), Vitamin without lot 1 (order 2, short); Sirup PP-A1 6 and
-PP-A2 2 (order 1), PP-A2 7 (order 2); Mi 2 without lot (order 1); PP-OLD is skipped and named in the message. An
+Mi instan none. Order 1 wants Sirup 8, Vitamin 3, Mi 2; order 2 Sirup 7, Vitamin 2. Susun daftar ambil gives seven
+lines in bin order: Vitamin PP-B1 3 (order 1), PP-B1 1 (order 2), Vitamin without lot 1 (order 2, short); Sirup PP-A1
+6 and PP-A2 2 (order 1), PP-A2 7 (order 2); Mi 2 without lot (order 1); PP-OLD is skipped and named in the message. An
 expired lot, another item's lot, or more than asked is refused on the pick list. The picker takes 0 of the short line;
 the submit drafts two notes with exactly the picked lots. A note from the pick list refuses another lot or more than
 picked. Order 1's note is packed into two packages, 2500 g (30 x 20 x 15 cm) and 1200 g: the weight 3700 lands on the
 note; an incomplete slip or a changed weight refuses the submit (packing_mismatch); the submit takes the stock from
-the picked lots (PP-A1 0, PP-A2 8, PP-B1 1, PP-OLD untouched); the slip is then locked. Order 2's note (own driver,
-no slip) submits as before (PP-A2 1, PP-B1 0). Cek ongkir and Pesan kurir send the two packages to Biteship with the
-note's value split by weight. A cancelled pick list leaves its draft note unsubmittable; a note made by hand still
-takes a picked expired lot as before (non-breaking). Prints of the pick list and the packing slip.
+the picked lots (PP-A1 0, PP-A2 8, PP-B1 1, PP-OLD untouched); the slip is then locked. Note 2 dated after PP-A2
+expires is refused. Order 2's note (own driver, no slip) submits as before (PP-A2 1, PP-B1 0). Cek ongkir and Pesan
+kurir send the two packages to Biteship with the note's value split by weight. A cancelled pick list leaves its draft
+note unsubmittable; a note made by hand still takes a picked expired lot as before (non-breaking). Prints of the pick
+list and the packing slip.
 
 Each check is ok or fail (tests/day_one.py helpers); the last line reads `N ok · M gaps · K failed`, exit 1 on a fail.
 """
@@ -274,6 +275,8 @@ def scenario_pick_pack(api, bs=None):
     eq("the slip follows the note's number", api.get("packing_slip", K)["delivery_note"], D1)
     st, r = wh.patch("packing_slip", K, {"packed_by": "Lain"})
     check("the slip of a submitted note is kept -> 422 note_draft", refused(st, r, "note_draft"), (st, r))
+    st, r = wh.patch("delivery_note", dn2["name"], {"delivery_date": day(61)})
+    check("note 2 dated after PP-A2 expires -> 422 picked_lot_fresh", refused(st, r, "picked_lot_fresh"), (st, r))
     st, r = wh.verb("delivery_note", dn2["name"], "submit")
     check("note 2 (own driver, no slip) submits as before -> 200", st == 200, (st, r))
     eq("the stock after both notes (PP-A2 1, PP-B1 0)", (lots(api, S), lots(api, V)), ({"PP-OLD": 5, "PP-A1": 0, "PP-A2": 1}, {"PP-B1": 0}))

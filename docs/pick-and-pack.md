@@ -104,6 +104,7 @@ parts add up to the value exactly. A note without a slip goes as one package of 
   bucket as usual.
 - **A short line has no lot to take.** Taking it anyway sends the quantity from the no-lot bucket (it may go negative,
   flagged as today); usually the picker takes 0 and the order stays open for a later pick list.
+- At most 2000 order lines and 2000 pick lines per pick list (one flow run, `for_each`'s limit); split larger waves.
 - Serial items are picked by quantity; their serial numbers are typed on the note as before.
 - Bins are one code per location and item; an item spread over several bins lists its first code only.
 - One label per shipment (Label paket); the packages are not labelled one by one.
@@ -116,5 +117,5 @@ orders batch-picked (the exact seven lines, the skipped lot and the short line i
 list's refusals (expired lot, another item's lot, more than asked, an order not submitted or twice), the two draft notes
 with the picked lots and the note's refusals (another lot, more than picked), a slip of two packages (2500 g with size,
 1200 g), the weight onto the note, an incomplete slip and a changed weight refused at submit, the lot balances after
-both notes, the slip locked, a cancelled pick list's note refused, a note by hand unchanged, both prints, and Cek ongkir
+both notes, the slip locked, a lot expired by the delivery date refused, a cancelled pick list's note refused, a note by hand unchanged, both prints, and Cek ongkir
 and Pesan kurir sending the two packages with the value split by weight.
