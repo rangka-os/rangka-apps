@@ -36,6 +36,20 @@ fields:
     label: {id: Pusat biaya baris}
     help: {id: 'Kosongkan bila sama dengan pusat biaya tagihan'}
     depends_on: app_installed('accounting')
+  # module accounting (rangka-apps#167): a line paid for months to come (a year's rent or insurance) is an expense
+  # month by month: its share of the cost waits on 1-1600 Biaya dibayar di muka and Pengakuan bulanan recognises it
+  # from defer_start (empty: the bill's month). 0 = expense at once, as before.
+  - name: defer_months
+    type: int
+    label: {id: Diakui selama (bulan)}
+    help: {id: 'Untuk bayar di muka, misalnya sewa setahun. 0 = langsung diakui'}
+    default: '0'
+    depends_on: app_installed('accounting')
+  - name: defer_start
+    type: date
+    label: {id: Mulai diakui bulan}
+    help: {id: 'Kosongkan bila mulai bulan tagihan'}
+    depends_on: app_installed('accounting') && defer_months > 0
 
   - {name: rate_fx, type: money, currency_field: currency, rate_field: exchange_rate, label: {id: Harga (valas)}, default: '0'}
   - {name: amount_fx, type: money, currency_field: currency, rate_field: exchange_rate, label: {id: Jumlah (valas)}, compute: "round(qty * rate_fx, 2)"}

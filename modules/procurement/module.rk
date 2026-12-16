@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: procurement
-version: 1.9.0
+version: 1.10.0
 title: {id: Pembelian, en: Procurement}
 summary:
   id: Permintaan dan pesanan pembelian, barang datang dan tagihan pemasok.
@@ -21,6 +21,10 @@ optional: {outlets: ^1.0, currency: ^1.0, stock: ^1.8, projects: ^1.0, fixed_ass
 # 1.9 (month one, docs/taxes.md): PPh 4(2) final withheld on a vendor bill (pph42_amount, object code, base and rate;
 # rent of land or a building 10%, 28-403-01), on 2-1340 Utang PPh 4(2) (accounting 1.16), never with PPh 23 on the same
 # bill; query report pph_dipotong lists the PPh 23 and PPh 4(2) withheld in a period, what the business deposits.
+# 1.10 (rangka-apps#167, docs/fx-and-deferrals.md): vendor_bill_item.defer_months and defer_start: a line of a bill
+# booked as an expense, paid for months to come (a year's rent or insurance), is expensed month by month by the
+# accounting module (1.24: 1-1600 Biaya dibayar di muka, Pengakuan bulanan); rule defer_where_it_applies keeps it to
+# expense bills. 0 (the default, and every line saved before) is an expense at once, as before.
 hooks: [procurement.make_po, procurement.receive, procurement.post_payable, procurement.reverse_payable, stock.reverse_moves, payments.allocate, payments.unallocate]
 # What this module tells people (contract 0066 §1.1). reorder_draft: flow reorder_draft_po made a draft purchase order
 # for items below their reorder level; only roles that may read purchase orders are told.

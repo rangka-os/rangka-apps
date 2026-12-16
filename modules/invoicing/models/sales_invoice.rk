@@ -407,6 +407,16 @@ fields:
     hidden: true
     compute: "customer != '' && customer.outstanding + amount_due > customer.credit_limit"
 rules:
+  # module accounting (rangka-apps#167): lines billed for months to come, at most 120 months each, and only where the
+  # line's share is revenue or an expense (a deferral of goods, a fixed asset or a down payment would leave the books)
+  - name: defer_months_range
+    on: save
+    check: "items.map(i, i.defer_months < 0 || i.defer_months > 120 ? 1 : 0).sum() == 0"
+    message: {id: 'Diakui selama diisi 0 sampai 120 bulan'}
+  - name: defer_where_it_applies
+    on: save
+    check: "kind == 'regular' || items.map(i, i.defer_months > 0 ? 1 : 0).sum() == 0"
+    message: {id: 'Pendapatan di muka (Diakui selama) hanya untuk faktur biasa, bukan faktur uang muka, retensi atau saldo awal'}
   # A distributor bills what was delivered (module delivery): per item, no more than delivered, less returns and
   # earlier invoices of the order (order_fulfilment). The flow invoice_qty_from_deliveries sets the draft that way.
   - name: invoice_within_delivered

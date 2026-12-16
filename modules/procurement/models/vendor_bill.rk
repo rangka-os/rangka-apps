@@ -236,6 +236,16 @@ fields:
   - {name: grand_total_fx, type: money, currency_field: currency, rate_field: exchange_rate, label: {id: Total (valas)}, compute: "dpp_fx + ppn_fx"}
   - {name: amount_due_fx, type: money, currency_field: currency, rate_field: exchange_rate, label: {id: Tagihan bersih (valas)}, compute: "currency != '' && currency != 'IDR' ? round(grand_total_fx - (pph23_amount + pph42_amount) / exchange_rate, 2) : 0"}  # pph23_amount and pph42_amount are entered in rupiah only
 rules:
+  # module accounting (rangka-apps#167): lines billed for months to come, at most 120 months each, and only where the
+  # line's share is revenue or an expense (a deferral of goods, a fixed asset or a down payment would leave the books)
+  - name: defer_months_range
+    on: save
+    check: "items.map(i, i.defer_months < 0 || i.defer_months > 120 ? 1 : 0).sum() == 0"
+    message: {id: 'Diakui selama diisi 0 sampai 120 bulan'}
+  - name: defer_where_it_applies
+    on: save
+    check: "posting == 'expense' || items.map(i, i.defer_months > 0 ? 1 : 0).sum() == 0"
+    message: {id: 'Biaya di muka (Diakui selama) hanya untuk tagihan yang dicatat sebagai beban'}
   - name: posting_stock_needs_stock
     on: save
     check: posting != 'stock' || app_installed('stock')

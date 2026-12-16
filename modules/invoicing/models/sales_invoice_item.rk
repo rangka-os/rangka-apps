@@ -61,6 +61,20 @@ fields:
     label: {id: Pusat biaya baris}
     help: {id: 'Kosongkan bila sama dengan pusat biaya faktur'}
     depends_on: app_installed('accounting')
+  # module accounting (rangka-apps#167): a line billed for months to come (a 12-month contract) is revenue month by
+  # month: its share of the revenue waits on 2-1700 Pendapatan diterima di muka and Pengakuan bulanan recognises it
+  # from defer_start (empty: the invoice's month). 0 = revenue at once, as before.
+  - name: defer_months
+    type: int
+    label: {id: Diakui selama (bulan)}
+    help: {id: 'Untuk tagihan di muka, misalnya kontrak 12 bulan. 0 = langsung diakui'}
+    default: '0'
+    depends_on: app_installed('accounting')
+  - name: defer_start
+    type: date
+    label: {id: Mulai diakui bulan}
+    help: {id: 'Kosongkan bila mulai bulan faktur'}
+    depends_on: app_installed('accounting') && defer_months > 0
 
   - {name: rate_fx, type: money, currency_field: currency, rate_field: exchange_rate, label: {id: Harga (valas)}, default: '0'}
   - {name: amount_fx, type: money, currency_field: currency, rate_field: exchange_rate, label: {id: Jumlah (valas)}, compute: "round(qty * rate_fx * (1 - discount / 100), 2)"}
