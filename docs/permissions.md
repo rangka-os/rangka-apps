@@ -118,6 +118,7 @@ masters (`item`, `item_category`, `uom`, `outlet`, `user`: r).
 | pick_bin (delivery 1.4; warehouse_staff: r c w d) | r | | r c w d e i | | |
 | bom | | | r c w d e p | r p | |
 | production_stage | | | r c w d e | r | |
+| workstation, routing (hourly rates and costs hidden from outlet_staff) | | | r c w d e | r | |
 | work_order | | | all | r p | |
 | production_batch | | | all | r c w s p (own outlet) | |
 | wage_sheet (made by the flow of whoever submits a batch; only head office reads wages) | | | r c w e p | c | |

@@ -190,6 +190,10 @@ def expected_pl(api, d0, d1):
     for b in docs(api, "production_batch"):
         if inm(b["production_date"]):
             e["direct_labour"] += b["labour_cost"] or 0
+            # rangka-apps#171: job cards at the workstations' rates, applied factory overhead: into cost of revenue,
+            # out of operating expenses (6-1990)
+            e["factory_overhead"] += b.get("operation_cost") or 0
+            e["operating_expenses"] -= b.get("operation_cost") or 0
     for c in docs(api, "payroll_close"):                 # employer cost above the attendance already booked
         if inm(c["period_to"]):                          # a business's own staff: Beban gaji kantor (wage_account 61100)
             e["operating_expenses" if c.get("wage_account") == "61100" else "direct_labour"] += c["extra_cost"]
@@ -264,7 +268,7 @@ def expected_pl(api, d0, d1):
     for r in docs(api, "fx_revaluation"):
         e["other_income"] += (r["total_gain"] if inm(r["posting_date"]) else 0) - (r["total_gain"] if inm(r["reversal_date"]) else 0)
     e["net_revenue"] = e["revenue"] - e["sales_returns"]
-    e["net_profit"] = (e["net_revenue"] - e["cogs"] - e["stock_loss"] - e["direct_labour"] - e["project_costs"]
+    e["net_profit"] = (e["net_revenue"] - e["cogs"] - e["stock_loss"] - e["direct_labour"] - e["project_costs"] - e["factory_overhead"]
                        - e["operating_expenses"] - e["tax_expense"] + e["other_income"])
     return e
 
@@ -420,7 +424,7 @@ def scenario_accounting(api):
     if not check(f"accounting: Laporan keuangan {d0}..{d1} created", st in (200, 201) and rep.get("computed_at"), (st, rep)):
         return
     exp = expected_pl(api, d0, d1)
-    for f in ("revenue", "sales_returns", "net_revenue", "cogs", "stock_loss", "direct_labour", "project_costs",
+    for f in ("revenue", "sales_returns", "net_revenue", "cogs", "stock_loss", "direct_labour", "project_costs", "factory_overhead",
               "operating_expenses", "other_income", "tax_expense", "net_profit"):
         eq(f"accounting: {f} {d0[:7]} = manual calculation from the documents", rep.get(f), exp[f])
     # a factory site sells through another app (grosir): its month can have no revenue, but it always has journal lines

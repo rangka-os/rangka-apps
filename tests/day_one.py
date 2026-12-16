@@ -3202,6 +3202,8 @@ MATRIX = {
     # a batch's wage sheet is made by the flow of whoever submits it, but only head office reads wages
     **{m: {"head_office": {"read", "create", "write", "delete", "export", "print"}, "outlet_staff": _RP} for m in ("bom",)},
     "production_stage": {"head_office": {"read", "create", "write", "delete", "export"}, "outlet_staff": _R},
+    # rangka-apps#171: workstations and routings are head office's; production staff read them (rates hidden)
+    **{m: {"head_office": {"read", "create", "write", "delete", "export"}, "outlet_staff": _R} for m in ("workstation", "routing")},
     "work_order": {"head_office": _ALL, "outlet_staff": _RP},
     "production_batch": {"head_office": _ALL, "outlet_staff": {"read", "create", "write", "submit", "print"}},
     "production_guard": {"head_office": {"create"}},   # never stored (a flow's refusal of a batch cancel)

@@ -301,6 +301,185 @@ def scenario_produksi_staff(api):
     check("production staff submits the batch -> 200", st == 200, (st, resp))
 
 
+def _gl(api, voucher):
+    """The journal lines a document posted, summed per account (+ debit, - credit)."""
+    out = {}
+    for g in api.find("gl_entry", f"voucher == '{voucher}' && entry == 'post'"):
+        out[g["account"]] = out.get(g["account"], 0) + g["amount"]
+    return out
+
+
+def scenario_produksi_routing(api):
+    """rangka-apps#171: workstations with an hourly rate, a routing of two operations on the dimsum BOM, job cards with
+    actual times on the batch, and the operation cost in the BOM's standard cost, the SPK's plan, the batch's HPP and the
+    journal (5-1500 Biaya overhead pabrik against 6-1990 dibebankan), to the rupiah. A batch without job cards costs and
+    books as before."""
+    hq, staff = CTX.get("hq"), CTX.get("staff")
+    if hq is None or staff is None:
+        fail("routing: members signed in", CTX.get("login_error"))
+        return
+    # the dimsum batch of scenario_produksi_batch has no routing: nothing changed for it
+    old = CTX.get("dimsum_batch")
+    if old:
+        b = api.get("production_batch", old)
+        eq("a batch without a routing has no job cards and no operation cost", (b.get("job_cards") or [], b.get("operation_cost") or 0), ([], 0))
+        eq("its HPP is still materials + wages + overhead", b.get("hpp_total"), b["material_cost"] + 110_000 + 80_000)
+        check("its journal has no factory overhead lines", not {"51500", "61990"} & set(_gl(api, old)), _gl(api, old))
+    # workstations: Rp 60.000 and Rp 45.000 an hour in the production room, one in the materials store
+    ws = {}
+    for key, body in (("mixer", {"workstation_name": "Mixer giling", "outlet": PRODUKSI, "hour_rate": 60_000}),
+                      ("cetak", {"workstation_name": "Mesin cetak", "outlet": PRODUKSI, "hour_rate": 45_000, "hours_per_day": 7}),
+                      ("gudang", {"workstation_name": "Meja timbang gudang", "outlet": BAHAN, "hour_rate": 20_000})):
+        st, w = api.create("workstation", body)
+        if not check(f"workstation {body['workstation_name']} -> 201", st == 201, (st, w)):
+            return
+        ws[key] = w["name"]
+    st, resp = staff.create("workstation", {"workstation_name": "Liar", "hour_rate": 1})
+    check("production staff cannot add a workstation -> 403", denied(st, resp), (st, resp))
+    seen = staff.get("workstation", ws["mixer"])
+    check("production staff read a workstation without its hourly rate", seen.get("workstation_name") and "hour_rate" not in seen, seen)
+    st, resp = api.create("workstation", {"workstation_name": "Minus", "hour_rate": -1})
+    check("a negative hourly rate is refused -> 422", st == 422, (st, resp))
+    # routing: Giling 15 min setup + 0,3 min per pack on the mixer; Cetak 10 min + 0,5 min per pack on the moulder
+    st, rt = api.create("routing", {"routing_name": "Rute dimsum", "operations": [
+        {"operation": "Giling dan aduk", "workstation": ws["mixer"], "setup_minutes": 15, "minutes_per_unit": 0.3},
+        {"operation": "Cetak", "workstation": ws["cetak"], "setup_minutes": 10, "minutes_per_unit": 0.5}]})
+    if not check("routing of two operations -> 201", st == 201, (st, rt)):
+        return
+    rt = api.get("routing", rt["name"])
+    eq("routing totals: 25 min setup, 0,8 min per pack", (rt["setup_minutes"], round(rt["minutes_per_unit"], 6)), (25, 0.8))
+    eq("routing cost: setup 15/60 x 60.000 + 10/60 x 45.000 = 22.500; per pack 300 + 375 = 675",
+       (round(rt["setup_cost"], 6), round(rt["run_cost_per_unit"], 6)), (22_500, 675))
+    st, resp = api.create("routing", {"routing_name": "Kosong", "operations": [{"operation": "Diam", "workstation": ws["mixer"]}]})
+    check("an operation without any time is refused -> 422", st == 422, (st, resp))
+    # BOM-0003 (dimsum, 100 packs per batch) takes the routing: operation cost 22.500 + 100 x 675 = 90.000, 900 a pack
+    before = api.get("bom", "BOM-0003")
+    st, resp = api.patch("bom", "BOM-0003", {"routing": rt["name"]})
+    bom = api.get("bom", "BOM-0003")
+    eq("BOM operation cost for 100 packs = 90.000", bom.get("operation_cost"), 90_000)
+    eq("BOM standard unit cost goes up by 900 a pack", bom.get("unit_cost"), before["unit_cost"] + 900)
+    # SPK of 100 packs: 25 + 0,8 x 100 = 105 planned minutes, 90.000 planned operation cost
+    st, wo = api.create("work_order", {"item": DIMSUM, "qty": 100, "outlet": PRODUKSI, "start_date": "2026-11-06"})
+    if not check("SPK for 100 packs with the routing -> 201", st == 201, (st, wo)):
+        return
+    wo = api.get("work_order", wo["name"])
+    eq("SPK takes the BOM's routing", wo.get("routing"), rt["name"])
+    eq("SPK planned operation time and cost", (wo.get("planned_minutes"), wo.get("planned_operation_cost")), (105, 90_000))
+    st, wo = api.verb("work_order", wo["name"], "submit")
+    if not check("SPK released -> 200", st == 200, (st, wo)):
+        return
+    check("production staff read the SPK's planned minutes, not its planned cost",
+          "planned_operation_cost" not in staff.get("work_order", wo["name"]) and staff.get("work_order", wo["name"]).get("planned_minutes") == 105,
+          staff.get("work_order", wo["name"]))
+    st, nug = api.create("work_order", {"item": NUGGET, "qty": 10, "outlet": PRODUKSI})
+    nug = api.get("work_order", (nug or {}).get("name", "x"))
+    eq("an SPK whose BOM has no routing plans no operation time", (nug.get("routing") or "", nug.get("planned_minutes") or 0, nug.get("planned_operation_cost") or 0), ("", 0, 0))
+    api.call("DELETE", f"/api/v1/r/work_order/{Api.q(nug.get('name', 'x'))}")
+    # the batch: job cards drafted from the routing, one per operation, planned for the SPK's 100 packs
+    st, pb = hq.create("production_batch", {"work_order": wo["name"], "output_outlet": JADI, "production_date": "2026-11-06"})
+    if not check("batch draft -> 201", st == 201, (st, pb)):
+        return
+    pb = api.get("production_batch", pb["name"])
+    cards = pb.get("job_cards") or []
+    eq("job cards drafted from the routing, in its order", [(c["operation"], c["workstation"]) for c in cards],
+       [("Giling dan aduk", ws["mixer"]), ("Cetak", ws["cetak"])])
+    eq("planned minutes per card: 15 + 0,3 x 100 = 45 and 10 + 0,5 x 100 = 60", [c.get("planned_minutes") for c in cards], [45, 60])
+    st, resp = hq.verb("production_batch", pb["name"], "submit")
+    check("a batch whose job cards have no actual time cannot be submitted -> 422", st == 422, (st, resp))
+    bad = [dict(cards[0], started_at="2026-11-06T09:00:00+07:00", finished_at="2026-11-06T08:00:00+07:00"), cards[1]]
+    st, resp = hq.patch("production_batch", pb["name"], {"job_cards": bad})
+    check("a job card finishing before it started is refused -> 422", st == 422, (st, resp))
+    away = [cards[0], dict(cards[1], workstation=ws["gudang"])]
+    st, resp = hq.patch("production_batch", pb["name"], {"job_cards": away})
+    check("a job card on a workstation of another outlet is refused -> 422", st == 422, (st, resp))
+    # actual: Giling 08:00-08:50 (50 min) by WRK-0001 = 50.000; Cetak 62 minutes typed by WRK-0002 = 46.500
+    done = [dict(cards[0], operator="WRK-0001", started_at="2026-11-06T08:00:00+07:00", finished_at="2026-11-06T08:50:00+07:00"),
+            dict(cards[1], operator="WRK-0002", minutes_entered=62)]
+    st, resp = hq.patch("production_batch", pb["name"], {"job_cards": done})
+    if not check("actual times on the job cards -> 200", st == 200, (st, resp)):
+        return
+    pb = api.get("production_batch", pb["name"])
+    cards = pb["job_cards"]
+    eq("actual minutes: from the clock (50) and typed (62)", [c.get("actual_minutes") for c in cards], [50, 62])
+    eq("card cost = actual hours x the workstation's rate", [c.get("cost") for c in cards], [50_000, 46_500])
+    eq("batch operation time: 105 planned, 112 actual", (pb.get("planned_minutes"), pb.get("actual_minutes")), (105, 112))
+    st, resp = hq.verb("production_batch", pb["name"], "submit")
+    if not check("batch with job cards submitted -> 200", st == 200, (st, resp)):
+        return
+    pb = resp
+    CTX["routing_batch"] = pb["name"]
+    eq("operation cost = 50.000 + 46.500", pb.get("operation_cost"), 96_500)
+    eq("HPP = materials + wages + overhead + operations", pb.get("hpp_total"),
+       round(pb["material_cost"] * pb["main_share"] / 100) + pb["labour_cost"] + pb["overhead_cost"] + 96_500)
+    eq("overhead = 100 x 800, no wages on this batch", (pb["overhead_cost"], pb["labour_cost"]), (80_000, 0))
+    eq("HPP per pack includes the operations", pb.get("hpp_per_unit"), round(pb["hpp_total"] / 100))
+    eq("finished goods still come in at the material value (operations are in the HPP, not the stock value)",
+       sum(m["value"] for m in api.find("stock_move", f"voucher == '{pb['name']}' && qty > 0")), pb["material_cost"])
+    gl = _gl(api, pb["name"])
+    if gl:
+        eq("journal: Dr 5-1500 Biaya overhead pabrik 96.500, Cr 6-1990 dibebankan 96.500", (gl.get("51500"), gl.get("61990")), (96_500, -96_500))
+        eq("journal: the batch's voucher adds up to 0", sum(gl.values()), 0)
+        check("journal: no wages line on a batch without wages", "51300" not in gl and "21500" not in gl, gl)
+    # workload report: per workstation and day, against its capacity
+    st, rep = api.call("GET", f"/api/v1/reports/beban_stasiun_kerja?p.dari=2026-11-06&p.sampai=2026-11-06")
+    cols = [c["name"] for c in (rep or {}).get("columns", [])] if st == 200 and isinstance(rep, dict) else []
+    rows = {x["workstation"]: x for x in (dict(zip(cols, r)) for r in rep.get("rows", []))} if cols else {}
+    if check("report beban_stasiun_kerja -> 200", st == 200 and rows, (st, rep)):
+        m, c = rows.get(ws["mixer"], {}), rows.get(ws["cetak"], {})
+        eq("mixer: 45 planned, 50 actual of 480 minutes, cost 50.000",
+           (m.get("menit_rencana"), m.get("menit_aktual"), m.get("kapasitas_menit"), m.get("biaya_operasi")), (45, 50, 480, 50_000))
+        eq("moulder: 60 planned, 62 actual of 420 minutes, cost 46.500",
+           (c.get("menit_rencana"), c.get("menit_aktual"), c.get("kapasitas_menit"), c.get("biaya_operasi")), (60, 62, 420, 46_500))
+        eq("moulder load: 62 of 420 minutes = 14,8%", float(c.get("beban_aktual") or 0), 14.8)
+    st, resp = staff.call("GET", "/api/v1/reports/beban_stasiun_kerja?p.dari=2026-11-01&p.sampai=2026-11-30")
+    check("production staff cannot read the workstation costs report -> 403", st == 403, (st, resp))
+    # production staff: cards drafted for their batch too, no rates or costs shown; far over the plan waits for head office
+    st, wo2 = api.create("work_order", {"item": DIMSUM, "qty": 10, "outlet": PRODUKSI, "start_date": "2026-11-07"})
+    st, wo2 = api.verb("work_order", (wo2 or {}).get("name", "x"), "submit")
+    st, d = staff.create("production_batch", {"work_order": (wo2 or {}).get("name", "x"), "output_outlet": JADI, "production_date": "2026-11-07",
+                                              "materials": [{"item": KULIT, "qty": 1.2}, {"item": ISI, "qty": 3}, {"item": "BRG-0008", "qty": 10}],
+                                              "outputs": [{"item": DIMSUM, "qty": 10, "cost_share": 100}]})
+    if check("production staff record a batch with a routing -> 201", st == 201, (st, d)):
+        mine = staff.get("production_batch", d["name"])
+        cards = mine.get("job_cards") or []
+        eq("staff's batch gets the routing's job cards, planned for 10 packs", [c.get("planned_minutes") for c in cards], [18, 15])
+        hidden = sorted({k for c in cards for k in ("hour_rate", "cost") if k in c} | ({"operation_cost"} & set(mine)))
+        check("production staff see the job cards without rates or costs", cards and not hidden, hidden)
+        slow = [dict(c, minutes_entered=300) for c in cards]
+        st, resp = staff.patch("production_batch", d["name"], {"job_cards": slow})
+        st, resp = staff.verb("production_batch", d["name"], "submit")
+        pol = [a.get("policy") for a in (resp or {}).get("approvals", [])] if isinstance(resp, dict) else []
+        check("operations far over the planned time wait for head office -> 202 (operation_time_above_plan)",
+              st == 202 and "operation_time_above_plan" in pol, (st, pol))
+        api.call("DELETE", f"/api/v1/r/production_batch/{Api.q(d['name'])}")
+    # cancel: the reversal takes the overhead lines back on the same date
+    st, resp = hq.verb("production_batch", pb["name"], "cancel")
+    if check("cancel the batch with job cards -> 200", st == 200, (st, resp)):
+        rev = {}
+        for g in api.find("gl_entry", f"voucher == '{pb['name']}' && entry == 'reverse'"):
+            rev[g["account"]] = rev.get(g["account"], 0) + g["amount"]
+        if gl:
+            eq("cancel: 5-1500 and 6-1990 reversed", (rev.get("51500"), rev.get("61990")), (-96_500, 96_500))
+    # a second batch stays submitted so the month's books (scenario_accounting) carry the factory overhead
+    st, pb2 = hq.create("production_batch", {"work_order": wo["name"], "output_outlet": JADI, "production_date": "2026-11-06",
+                                             "job_cards": [{"operation": "Giling dan aduk", "workstation": ws["mixer"], "minutes_entered": 45},
+                                                           {"operation": "Cetak", "workstation": ws["cetak"], "minutes_entered": 60}]})
+    if check("a batch with job cards typed by hand -> 201", st == 201, (st, pb2)):
+        pb2 = api.get("production_batch", pb2["name"])
+        eq("cards typed with the batch are kept (not replaced from the routing)", [c.get("planned_minutes") for c in pb2.get("job_cards", [])], [0, 0])
+        # head office is the approver of operation_time_above_plan (no time planned on typed cards): its submit passes
+        st, resp = hq.verb("production_batch", pb2["name"], "submit")
+        if check("head office submits the batch with typed job cards -> 200", st == 200, (st, resp)):
+            eq("operation cost = 45 min x 60.000 + 60 min x 45.000 = 45.000 + 45.000", resp.get("operation_cost"), 90_000)
+            gl2 = _gl(api, resp["name"])
+            eq("its journal books the operations", (gl2.get("51500"), gl2.get("61990")), (90_000, -90_000))
+    # the routing taken off the BOM: a new SPK and its batch plan no operations, as before (later sites' scenarios
+    # make dimsum batches from BOM-0003 without job cards)
+    st, resp = api.patch("bom", "BOM-0003", {"routing": ""})
+    bom = api.get("bom", "BOM-0003")
+    eq("routing taken off the BOM: standard unit cost back to what it was", (bom.get("routing") or "", bom.get("unit_cost")), ("", before["unit_cost"]))
+
+
 def scenario_dashboards_produksi(api):
     ws = dashboard(api, "produksi_overview")
     for w in ("batches", "yield_avg", "hpp_total", "reject_batches", "recent_batches", "perlu_kedaluwarsa", "open_work_orders"):
@@ -321,4 +500,4 @@ def scenario_dashboards_produksi(api):
 
 
 SCENARIOS = [scenario_produksi_fixtures, scenario_produksi_bom_cost, scenario_produksi_work_order, scenario_produksi_batch,
-             scenario_produksi_staff, scenario_dashboards_produksi]
+             scenario_produksi_staff, scenario_produksi_routing, scenario_dashboards_produksi]
