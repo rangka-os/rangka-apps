@@ -1,6 +1,7 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/model.json
-# The owner's choices for the Google Calendar sync (one record per business, contract 0112 single model). Read by the
-# flows of module calendar_sync as the record named calendar_sync_setting (a find: flows have no settings.<model> at run time); before the first save the flows use the same defaults.
+# The owner's choices for the Google Calendar sync (one record per business, contract 0112 single model). The flows of
+# module calendar_sync read it as settings.calendar_sync_setting (rangka-os contract 0112 §6; a flow reads settings at
+# run time from rangka-os abd6f336); before the first save that is the defaults below.
 name: calendar_sync_setting
 label: {id: Pengaturan Google Calendar, en: Google Calendar settings}
 icon: calendar-line

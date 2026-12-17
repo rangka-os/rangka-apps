@@ -9,13 +9,11 @@ description: {id: 'Saat janji dibatalkan, acaranya di Google Calendar ikut dibat
 on: appointment.cancelled
 idempotency: "event.name + ':calendar_cancel'"
 steps:
-  # the settings (single model: its one record is named after the model; null before the first save)
-  - {find: calendar_sync_setting, where: "name == 'calendar_sync_setting'", as: cfg}
   - {find: calendar_event_link, where: appointment == event.name, as: link}
   - call: google_calendar.update_event
     if: link != null && link.state != 'cancelled' && !link.calendar_deleted
     with:
-      calendar_id: "(cfg != null ? cfg.calendar_id : 'primary')"
+      calendar_id: settings.calendar_sync_setting.calendar_id
       event_id: link.event_id
       status: "'cancelled'"
   - update: link

@@ -191,6 +191,7 @@ keys no longer live in sidecars: every model is one file. `bank_account` (invoic
 and `replace()` (rangka-os#67, main at faa7262 or later): on an older kernel those rules cannot be evaluated and do not block, so an invalid QRIS
 would be accepted. Hook behaviour: [docs/kernel-hooks.md](docs/kernel-hooks.md).
 The open portal pages `katalog` (module `online_order`) and `kontak` (module `pipeline`) need rangka-os v0.5.0-alpha.37 or later (contract 0109); an older kernel refuses the page types at validate (`portal_type_unbuilt`).
+Module `calendar_sync` 1.0.1 reads `settings.calendar_sync_setting` in its flows, which needs rangka-os main at abd6f336 or later (contract 0112 §6 at run time); an older kernel fails those flows, and with them the appointment submit and cancel.
 CI (`.github/workflows/day-one.yml`) runs `scripts/validate.sh` and the three `day_one` sites against rangka-os `main` on every push and pull request.
 
 ## Data

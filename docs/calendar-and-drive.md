@@ -22,6 +22,17 @@ calendar id (README of the connector), and fills Pengaturan Google Calendar (`ca
 The inbound flow `calendar_event_in` runs on the connector's poll trigger `event_changed` (every 5 minutes, incremental
 with a sync token); its idempotency key is event id + etag, so the poll's repeats run once.
 
+The flows read the settings as `settings.calendar_sync_setting` (rangka-os contract 0112 §6); before the first save
+that is the model's defaults (calendar `primary`, import on, no customer, service or table, so a new Calendar event
+becomes no draft and head office is told).
+
+### Upgrading
+
+- To 1.0.1 (from 1.0.0): the flows read `settings.calendar_sync_setting` instead of finding the record by name. Same
+  behaviour, no data change. Needs rangka-os main at abd6f336 or later, whose flows read `settings` at run time: on an
+  older kernel the flows fail with "undeclared reference to 'settings'", which would refuse every appointment submit
+  and cancel. Deploy the kernel first.
+
 ## drive_export
 
 A `drive_upload` record (Kirim ke drive) holds the file (an attachment), the name, the drive (`google_drive` or

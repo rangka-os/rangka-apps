@@ -32,6 +32,7 @@ KURSI1, KURSI2, MEJA1 = "TMP-001", "TMP-002", "TMP-004"
 AYU, BIMA, DARMA = "CUST-0001", "CUST-0002", "CUST-0004"
 OKI, PUTRI = "USR-003", "USR-004"
 SALON, KAFE = "OUT-01", "OUT-02"
+SALON_CAL = "salon.contoh@group.calendar.google.com"
 
 _R = {"read"}
 MATRIX = {
@@ -190,7 +191,8 @@ def scenario_calendar_in(api):
           and not api.find("appointment", "external_ref == 'google_calendar:calfirst00001'") and len(got) == before + 1, (st, out))
     check("its link row is review", (link(api, "calfirst00001") or {}).get("state") == "review", link(api, "calfirst00001"))
 
-    st, s = maya.call("POST", "/api/v1/r/calendar_sync_setting", {"customer": DARMA, "service": POTONG, "staff": PUTRI, "resource": KURSI1, "outlet": SALON})
+    st, s = maya.call("POST", "/api/v1/r/calendar_sync_setting", {"customer": DARMA, "service": POTONG, "staff": PUTRI, "resource": KURSI1, "outlet": SALON,
+                                                                "calendar_id": SALON_CAL})
     check("Maya fills the Google Calendar settings -> 201", st in (200, 201), (st, s))
     st, s = rudi.call("POST", "/api/v1/r/calendar_sync_setting", {"customer": AYU})
     check("Rudi (sales manager) may not change them", st == 403 or st == 409, (st, s))
@@ -226,7 +228,8 @@ def scenario_calendar_in(api):
           and len(reviews(maya)) == n + 1 and link(api, "calbima000001").get("state") == "review", (out, link(api, "calbima000001")))
     st, r = rudi.verb("appointment", ap["name"], "cancel")
     up = [u for u in calls(api, "update_event") if u.get("event_id") == "calbima000001"]
-    check("cancelling it in Rangka cancels the Calendar event (its own id)", st == 200 and len(up) == 1 and up[0].get("status") == "cancelled", (st, r, up))
+    check("cancelling it in Rangka cancels the Calendar event (its own id, on the settings' calendar)",
+          st == 200 and len(up) == 1 and up[0].get("status") == "cancelled" and up[0].get("calendar_id") == SALON_CAL, (st, r, up))
 
     # no known guest: the settings' customer; no staff member set: a table reservation for the event's length
     st, s = maya.call("PATCH", "/api/v1/r/calendar_sync_setting/calendar_sync_setting", {"staff": "", "table": KURSI1})
@@ -239,13 +242,22 @@ def scenario_calendar_in(api):
     t = rows[0] if len(rows) == 1 else {}
     check("an event without a known guest goes on the settings' customer, as a 120-minute reservation of table 1",
           t.get("customer") == DARMA and t.get("kind") == "table" and t.get("resource") == MEJA1 and t.get("table_minutes") == 120 and t.get("start_time") == "18:00"
-          and t.get("docstatus") == 0, (st, out, rows))
+          and t.get("outlet") == KAFE and t.get("docstatus") == 0, (st, out, rows))
     st, out = changed(api, event_id="calmeja000001", etag='"m2"', cancelled=True)
     check("deleted in Calendar: the draft is deleted, the link cancelled",
           st == 200 and not api.find("appointment", "external_ref == 'google_calendar:calmeja000001'")
           and (link(api, "calmeja000001") or {}).get("state") == "cancelled", (st, out, link(api, "calmeja000001")))
     st, out = changed(api, event_id="calallday0001", etag='"a1"', summary="Libur", start_date=d, end_date=day(7))
     check("an all-day event is skipped", st == 200 and (out.get("returned") or {}).get("skipped") == "all_day" and not link(api, "calallday0001"), out)
+
+    # import off: a new Calendar event stays in Calendar
+    st, s = maya.call("PATCH", "/api/v1/r/calendar_sync_setting/calendar_sync_setting", {"import_events": False})
+    check("Maya turns the import of new Calendar events off", st == 200, (st, s))
+    st, out = changed(api, event_id="calnoimport01", etag='"n1"', summary="Rapat", start_at=f"{d}T02:00:00Z", end_at=f"{d}T03:00:00Z")
+    check("with the import off, a new Calendar event becomes no draft and no link", st == 200 and (out.get("returned") or {}).get("synced") == "calendar"
+          and not api.find("appointment", "external_ref == 'google_calendar:calnoimport01'") and not link(api, "calnoimport01"), (st, out))
+    st, s = maya.call("PATCH", "/api/v1/r/calendar_sync_setting/calendar_sync_setting", {"import_events": True})
+    check("Maya turns the import back on", st == 200, (st, s))
 
 
 def scenario_drive_export(api):

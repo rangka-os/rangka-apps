@@ -17,8 +17,6 @@ description: {id: 'Acara baru di Google Calendar jadi draf janji temu; acara yan
 on: google_calendar.event_changed
 idempotency: "event.event_id + ':' + (event.etag != null ? event.etag : 'none')"
 steps:
-  # the settings (single model: its one record is named after the model; null before the first save)
-  - {find: calendar_sync_setting, where: "name == 'calendar_sync_setting'", as: cfg}
   - {find: calendar_event_link, where: event_id == event.event_id, as: link}
   # ---- Rangka's own event
   # Rangka's own event: rangka_ref names the booking; a deletion carries only the id, so the link row names it then.
@@ -111,14 +109,16 @@ steps:
       summary: "event.summary != null ? event.summary : link.summary"
       state: "ap != null && ap.docstatus == 1 && truncate(timestamp(epoch(event.start_at) + 25200), 16) != ap.date + 'T' + ap.start_time ? 'review' : link.state"
   - return: "{'synced': 'calendar'}"
-    if: "link != null || ap != null || (cfg != null && !cfg.import_events)"
+    if: "link != null || ap != null || !settings.calendar_sync_setting.import_events"
   # new in Calendar: a draft appointment
   # no guest email: look for ' ', which no customer's email is
   - find: customer
     where: "email == (event.attendees != null && size(event.attendees) > 0 && has(event.attendees[0].email) && event.attendees[0].email != '' ? event.attendees[0].email : ' ')"
     as: guest
   - notify: head_office
-    if: "(guest == null && (cfg == null || cfg.customer == '')) || cfg == null || ((cfg.service == '' || cfg.staff == '') && cfg.table == '')"
+    if: >-
+      (guest == null && settings.calendar_sync_setting.customer == '')
+      || ((settings.calendar_sync_setting.service == '' || settings.calendar_sync_setting.staff == '') && settings.calendar_sync_setting.table == '')
     notice: calendar_change_review
     channel: in_app
     id: "'gcal:' + event.event_id + ':new'"
@@ -128,7 +128,9 @@ steps:
       tamunya tidak cocok dengan pelanggan mana pun tanpa pelanggan pengganti, atau Pengaturan Google Calendar belum
       punya layanan dan staf, atau meja. Buat janjinya sendiri, atau lengkapi pengaturannya.
   - create: calendar_event_link
-    if: "(guest == null && (cfg == null || cfg.customer == '')) || cfg == null || ((cfg.service == '' || cfg.staff == '') && cfg.table == '')"
+    if: >-
+      (guest == null && settings.calendar_sync_setting.customer == '')
+      || ((settings.calendar_sync_setting.service == '' || settings.calendar_sync_setting.staff == '') && settings.calendar_sync_setting.table == '')
     set:
       event_id: event.event_id
       summary: "event.summary != null ? event.summary : event.event_id"
@@ -138,17 +140,20 @@ steps:
       start_at: event.start_at
       note: "'Pelanggan, layanan dan staf, atau meja untuk acara ini belum ada di pengaturan'"
   - return: "{'skipped': 'no_settings'}"
-    if: "(guest == null && (cfg == null || cfg.customer == '')) || cfg == null || ((cfg.service == '' || cfg.staff == '') && cfg.table == '')"
+    if: >-
+      (guest == null && settings.calendar_sync_setting.customer == '')
+      || ((settings.calendar_sync_setting.service == '' || settings.calendar_sync_setting.staff == '') && settings.calendar_sync_setting.table == '')
+  # a link field of settings reads as a link: the line literal takes its name, string(...); a set: field takes it as is
   - create: appointment
     set:
-      customer: "guest != null ? guest.name : (cfg != null ? cfg.customer : '')"
-      kind: "cfg != null && cfg.service != '' && cfg.staff != '' ? 'service' : 'table'"
-      outlet: "app_installed('outlets') ? (cfg != null ? cfg.outlet : '') : ''"
+      customer: "guest != null ? guest.name : settings.calendar_sync_setting.customer"
+      kind: "settings.calendar_sync_setting.service != '' && settings.calendar_sync_setting.staff != '' ? 'service' : 'table'"
+      outlet: "app_installed('outlets') ? settings.calendar_sync_setting.outlet : ''"
       date: truncate(timestamp(epoch(event.start_at) + 25200), 10)
       start_time: timestamp(epoch(event.start_at) + 25200).substring(11, 16)
-      staff: "cfg != null && cfg.service != '' && cfg.staff != '' ? cfg.staff : ''"
-      resource: "cfg.service != '' && cfg.staff != '' ? cfg.resource : cfg.table"
-      lines: "cfg != null && cfg.service != '' && cfg.staff != '' ? [{'service': cfg.service}] : []"
+      staff: "settings.calendar_sync_setting.service != '' && settings.calendar_sync_setting.staff != '' ? settings.calendar_sync_setting.staff : ''"
+      resource: "settings.calendar_sync_setting.service != '' && settings.calendar_sync_setting.staff != '' ? settings.calendar_sync_setting.resource : settings.calendar_sync_setting.table"
+      lines: "settings.calendar_sync_setting.service != '' && settings.calendar_sync_setting.staff != '' ? [{'service': string(settings.calendar_sync_setting.service)}] : []"
       table_minutes: >-
         event.end_at != null
         ? max(15, min(720, min((epoch(event.end_at) - epoch(event.start_at)) / 60,

@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://rangka-os.github.io/rangka-os/schema/0.5/module.json
 name: calendar_sync
-version: 1.0.0
+version: 1.0.1
 title: {id: Sinkron janji temu dengan Google Calendar, en: Appointment sync with Google Calendar}
 summary:
   id: Janji temu yang diajukan muncul di Google Calendar, dan acara yang dibuat di Google Calendar masuk sebagai draf janji.
